@@ -1,0 +1,151 @@
+package com.menupro.mesadigital.network
+
+import io.ktor.client.*
+import io.ktor.client.call.*
+import io.ktor.client.engine.android.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.plugins.logging.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class ApiClient @Inject constructor() {
+    
+    // Server IP - change to your server's IP on the network
+    // TODO: Move to BuildConfig or settings
+    private val baseUrl = "http://10.0.2.2:8080" // Android emulator localhost alias
+    
+    private val client = HttpClient(Android) {
+        install(ContentNegotiation) {
+            json(Json {
+                ignoreUnknownKeys = true
+                isLenient = true
+                prettyPrint = false
+            })
+        }
+        install(Logging) {
+            level = LogLevel.BODY
+        }
+    }
+    
+    suspend fun getCategories(): ApiResponse<List<CategoriaApi>> {
+        return try {
+            client.get("$baseUrl/api/categorias").body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun getProducts(): ApiResponse<List<ProdutoApi>> {
+        return try {
+            client.get("$baseUrl/api/produtos").body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun createOrder(request: CriarPedidoRequest): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/pedidos") {
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun getOrders(): ApiResponse<List<PedidoApi>> {
+        return try {
+            client.get("$baseUrl/api/pedidos").body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+}
+
+// API Response DTOs
+@Serializable
+data class ApiResponse<T>(
+    val success: Boolean,
+    val data: T? = null,
+    val message: String? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class CategoriaApi(
+    val id: String,
+    val nome: String,
+    val descricao: String? = null,
+    val ordemExibicao: Int = 0,
+    val imagemUrl: String? = null,
+    val ativa: Boolean = true
+)
+
+@Serializable
+data class ProdutoApi(
+    val id: String,
+    val categoriaId: String? = null,
+    val categoriaNome: String? = null,
+    val nome: String,
+    val descricao: String? = null,
+    val preco: Double,
+    val precoPromocional: Double? = null,
+    val imagemUrl: String? = null,
+    val tempoPreparoEstimado: Int? = null,
+    val disponivel: Boolean = true,
+    val destaque: Boolean = false
+)
+
+@Serializable
+data class CriarPedidoRequest(
+    val mesaId: String? = null,
+    val mesaNumero: Int? = null,
+    val clienteNome: String,
+    val clienteTelefone: String? = null,
+    val itens: List<ItemPedidoRequest>,
+    val subtotal: Double,
+    val taxaServico: Double = 0.0,
+    val desconto: Double = 0.0,
+    val total: Double,
+    val observacoes: String? = null
+)
+
+@Serializable
+data class ItemPedidoRequest(
+    val produtoId: String,
+    val nomeProduto: String,
+    val quantidade: Int,
+    val precoUnitario: Double,
+    val precoTotal: Double,
+    val observacao: String? = null,
+    val variacoes: List<VariacaoRequest> = emptyList()
+)
+
+@Serializable
+data class VariacaoRequest(
+    val nomeVariacao: String,
+    val nomeOpcao: String,
+    val precoAdicional: Double = 0.0
+)
+
+@Serializable
+data class PedidoApi(
+    val id: String,
+    val numeroPedido: Int,
+    val mesaNumero: Int? = null,
+    val clienteNome: String?,
+    val status: String,
+    val subtotal: Double,
+    val taxaServico: Double,
+    val desconto: Double,
+    val total: Double,
+    val horaPedido: String,
+    val observacoes: String? = null
+)

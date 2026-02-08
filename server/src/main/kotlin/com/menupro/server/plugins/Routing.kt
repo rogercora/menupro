@@ -1,0 +1,24 @@
+package com.menupro.server.plugins
+
+import com.menupro.server.routes.pedidosRoutes
+import com.menupro.server.routes.produtosRoutes
+import io.ktor.server.application.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+
+fun Application.configureRouting() {
+    routing {
+        // Health check
+        get("/") {
+            call.respondText("MesaDigital Server is running!")
+        }
+        
+        get("/health") {
+            call.respond(mapOf("status" to "ok", "version" to "1.0.0"))
+        }
+        
+        // API Routes
+        produtosRoutes()
+        pedidosRoutes()
+    }
+}

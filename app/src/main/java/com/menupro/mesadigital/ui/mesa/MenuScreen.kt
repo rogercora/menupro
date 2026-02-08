@@ -1,0 +1,324 @@
+package com.menupro.mesadigital.ui.mesa
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
+import com.menupro.mesadigital.R
+import com.menupro.mesadigital.data.model.Product
+import com.menupro.mesadigital.ui.cart.CartViewModel
+import com.menupro.mesadigital.ui.waiter.CallWaiterDialog
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MenuScreen(
+    onNavigateToCart: () -> Unit,
+    onNavigateBack: () -> Unit,
+    onNavigateToOrders: (() -> Unit)? = null,
+    cartViewModel: CartViewModel = hiltViewModel(),
+    menuViewModel: MenuViewModel = hiltViewModel()
+) {
+    val cartState by cartViewModel.state.collectAsState()
+    val products by menuViewModel.products.collectAsState()
+    val isLoading by menuViewModel.isLoading.collectAsState()
+    
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var showCallWaiterDialog by remember { mutableStateOf(false) }
+    
+    val categories = products.map { it.category }.distinct()
+    val filteredProducts = if (selectedCategory != null) {
+        products.filter { it.category == selectedCategory }
+    } else {
+        products
+    }
+    
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showAddedMessage by remember { mutableStateOf(false) }
+    
+    LaunchedEffect(showAddedMessage) {
+        if (showAddedMessage) {
+            snackbarHostState.showSnackbar(
+                message = "Item adicionado ao carrinho!",
+                duration = SnackbarDuration.Short
+            )
+            showAddedMessage = false
+        }
+    }
+    
+    // Call Waiter Dialog
+    if (showCallWaiterDialog) {
+        CallWaiterDialog(
+            tableNumber = cartState.tableNumber,
+            onDismiss = { showCallWaiterDialog = false },
+            onConfirm = { reason ->
+                // TODO: Send to server via API
+            }
+        )
+    }
+    
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { 
+                    Text(
+                        text = stringResource(R.string.menu_cardapio),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                actions = {
+                    IconButton(onClick = onNavigateToCart) {
+                        BadgedBox(
+                            badge = {
+                                if (cartState.itemCount > 0) {
+                                    Badge { Text("${cartState.itemCount}") }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.ShoppingCart, contentDescription = "Carrinho")
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            )
+        },
+        bottomBar = {
+            BottomAppBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    FilledTonalButton(
+                        onClick = { showCallWaiterDialog = true },
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Notifications, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.menu_chamar_garcom))
+                    }
+                    
+                    FilledTonalButton(
+                        onClick = { onNavigateToOrders?.invoke() },
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Receipt, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.menu_meus_pedidos))
+                        if (cartState.pendingOrders.isNotEmpty()) {
+                            Spacer(Modifier.width(4.dp))
+                            Badge { Text("${cartState.pendingOrders.size}") }
+                        }
+                    }
+                    
+                    Button(
+                        onClick = { /* TODO: Close bill */ },
+                        modifier = Modifier.weight(1f).padding(start = 8.dp)
+                    ) {
+                        Icon(Icons.Default.CreditCard, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.menu_fechar_conta))
+                    }
+                }
+            }
+        }
+    ) { paddingValues ->
+        if (isLoading) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(16.dp))
+                    Text("Carregando cardápio...")
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(paddingValues)
+            ) {
+                // Category sidebar
+                NavigationRail(
+                    modifier = Modifier.width(100.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Spacer(Modifier.height(16.dp))
+                    
+                    NavigationRailItem(
+                        selected = selectedCategory == null,
+                        onClick = { selectedCategory = null },
+                        icon = { Icon(Icons.Default.Restaurant, null) },
+                        label = { Text("Todos") }
+                    )
+                    
+                    categories.forEach { category ->
+                        NavigationRailItem(
+                            selected = selectedCategory == category,
+                            onClick = { selectedCategory = category },
+                            icon = {
+                                Icon(
+                                    imageVector = when {
+                                        category.contains("Hamburguer", ignoreCase = true) -> Icons.Default.LunchDining
+                                        category.contains("Acompanhamento", ignoreCase = true) -> Icons.Default.SetMeal
+                                        category.contains("Bebida", ignoreCase = true) -> Icons.Default.LocalDrink
+                                        category.contains("Sobremesa", ignoreCase = true) -> Icons.Default.Cake
+                                        else -> Icons.Default.Restaurant
+                                    },
+                                    contentDescription = null
+                                )
+                            },
+                            label = { 
+                                Text(category, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        )
+                    }
+                }
+                
+                // Menu items grid
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(280.dp),
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(filteredProducts, key = { it.id }) { product ->
+                        ProductCard(
+                            product = product,
+                            onAddToCart = {
+                                cartViewModel.addToCart(product)
+                                showAddedMessage = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductCard(
+    product: Product,
+    onAddToCart: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().height(180.dp),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Product image with Coil
+            Box(
+                modifier = Modifier
+                    .width(140.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!product.imageUrl.isNullOrEmpty()) {
+                    AsyncImage(
+                        model = product.imageUrl,
+                        contentDescription = product.name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    // Fallback icon when no image
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = when {
+                                    product.category.contains("Hamburguer", ignoreCase = true) -> Icons.Default.LunchDining
+                                    product.category.contains("Acompanhamento", ignoreCase = true) -> Icons.Default.SetMeal
+                                    product.category.contains("Bebida", ignoreCase = true) -> Icons.Default.LocalDrink
+                                    product.category.contains("Sobremesa", ignoreCase = true) -> Icons.Default.Cake
+                                    else -> Icons.Default.Restaurant
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(64.dp),
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
+            }
+            
+            // Content
+            Column(
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = product.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = product.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "R$ %.2f".format(product.price),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    
+                    FilledIconButton(
+                        onClick = onAddToCart,
+                        modifier = Modifier.size(48.dp),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Adicionar",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,322 @@
+package com.menupro.mesadigital.ui.cart
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.menupro.mesadigital.R
+import com.menupro.mesadigital.data.model.CartItem
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CartScreen(
+    onNavigateBack: () -> Unit,
+    onOrderSent: () -> Unit,
+    viewModel: CartViewModel = hiltViewModel()
+) {
+    val state by viewModel.state.collectAsState()
+    
+    LaunchedEffect(state.orderSent) {
+        if (state.orderSent) {
+            viewModel.dismissOrderSentMessage()
+            onOrderSent()
+        }
+    }
+    
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.cart_title), fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                    }
+                },
+                actions = {
+                    if (!state.isEmpty) {
+                        TextButton(onClick = { viewModel.clearCart() }) {
+                            Text("Limpar", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            )
+        }
+    ) { paddingValues ->
+        if (state.isEmpty) {
+            EmptyCartContent(
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
+                onBackToMenu = onNavigateBack
+            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(paddingValues)
+            ) {
+                // Cart items list
+                LazyColumn(
+                    modifier = Modifier.weight(1f).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(state.items, key = { it.product.id }) { item ->
+                        CartItemCard(
+                            item = item,
+                            onQuantityChange = { newQty ->
+                                viewModel.updateQuantity(item.product.id, newQty)
+                            },
+                            onRemove = { viewModel.removeFromCart(item.product.id) }
+                        )
+                    }
+                }
+                
+                // Order summary
+                OrderSummaryCard(
+                    subtotal = state.subtotal,
+                    serviceFee = state.serviceFee,
+                    total = state.total,
+                    isLoading = state.isLoading,
+                    onConfirmOrder = { viewModel.sendOrder() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyCartContent(
+    modifier: Modifier = Modifier,
+    onBackToMenu: () -> Unit
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.ShoppingCart,
+            contentDescription = null,
+            modifier = Modifier.size(120.dp),
+            tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+        )
+        Spacer(Modifier.height(24.dp))
+        Text(
+            text = stringResource(R.string.cart_empty),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.cart_empty_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.outline
+        )
+        Spacer(Modifier.height(32.dp))
+        FilledTonalButton(onClick = onBackToMenu) {
+            Icon(Icons.Default.Restaurant, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.cart_back_to_menu))
+        }
+    }
+}
+
+@Composable
+private fun CartItemCard(
+    item: CartItem,
+    onQuantityChange: (Int) -> Unit,
+    onRemove: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Product info
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.product.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "R$ %.2f cada".format(item.product.price),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (item.notes != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Obs: ${item.notes}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            
+            // Quantity controls
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconButton(
+                    onClick = { onQuantityChange(item.quantity - 1) },
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Diminuir")
+                }
+                
+                Text(
+                    text = "${item.quantity}",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                
+                IconButton(
+                    onClick = { onQuantityChange(item.quantity + 1) },
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Aumentar")
+                }
+            }
+            
+            Spacer(Modifier.width(16.dp))
+            
+            // Total price
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "R$ %.2f".format(item.totalPrice),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                IconButton(
+                    onClick = onRemove,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Remover",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrderSummaryCard(
+    subtotal: Double,
+    serviceFee: Double,
+    total: Double,
+    isLoading: Boolean,
+    onConfirmOrder: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shadowElevation = 16.dp,
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp)
+        ) {
+            // Summary rows
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Subtotal", style = MaterialTheme.typography.bodyLarge)
+                Text("R$ %.2f".format(subtotal), style = MaterialTheme.typography.bodyLarge)
+            }
+            
+            Spacer(Modifier.height(8.dp))
+            
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "Taxa de serviço (10%)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "R$ %.2f".format(serviceFee),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(16.dp))
+            
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "Total",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "R$ %.2f".format(total),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            
+            Spacer(Modifier.height(24.dp))
+            
+            Button(
+                onClick = onConfirmOrder,
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                enabled = !isLoading,
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Icon(Icons.Default.Send, null, Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "ENVIAR PEDIDO",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,9 @@
+# MesaDigital Pro - Local Configuration
+# Copy this file to local.properties and adjust values
+
+# SDK location (auto-generated, don't commit)
+# sdk.dir=/path/to/android/sdk
+
+# Server configuration (override defaults)
+# API_BASE_URL=http://192.168.1.100:8080
+# MQTT_BROKER_URL=tcp://192.168.1.100:1883

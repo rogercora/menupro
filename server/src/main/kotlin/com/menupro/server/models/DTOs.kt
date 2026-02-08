@@ -1,0 +1,93 @@
+package com.menupro.server.models
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class CategoriaDTO(
+    val id: String,
+    val nome: String,
+    val descricao: String? = null,
+    val ordemExibicao: Int = 0,
+    val imagemUrl: String? = null,
+    val ativa: Boolean = true
+)
+
+@Serializable
+data class ProdutoDTO(
+    val id: String,
+    val categoriaId: String? = null,
+    val categoriaNome: String? = null,
+    val nome: String,
+    val descricao: String? = null,
+    val preco: Double,
+    val precoPromocional: Double? = null,
+    val imagemUrl: String? = null,
+    val tempoPreparoEstimado: Int? = null,
+    val disponivel: Boolean = true,
+    val destaque: Boolean = false
+)
+
+@Serializable
+data class MesaDTO(
+    val id: String,
+    val numero: Int,
+    val status: String = "livre",
+    val capacidade: Int = 4,
+    val localizacao: String? = null
+)
+
+@Serializable
+data class ItemPedidoDTO(
+    val produtoId: String,
+    val nomeProduto: String,
+    val quantidade: Int,
+    val precoUnitario: Double,
+    val precoTotal: Double,
+    val observacao: String? = null,
+    val variacoes: List<VariacaoSelecionadaDTO> = emptyList()
+)
+
+@Serializable
+data class VariacaoSelecionadaDTO(
+    val nomeVariacao: String,
+    val nomeOpcao: String,
+    val precoAdicional: Double = 0.0
+)
+
+@Serializable
+data class CriarPedidoRequest(
+    val mesaId: String? = null,
+    val mesaNumero: Int? = null,
+    val clienteNome: String,
+    val clienteTelefone: String? = null,
+    val itens: List<ItemPedidoDTO>,
+    val subtotal: Double,
+    val taxaServico: Double = 0.0,
+    val desconto: Double = 0.0,
+    val total: Double,
+    val observacoes: String? = null
+)
+
+@Serializable
+data class PedidoDTO(
+    val id: String,
+    val numeroPedido: Int,
+    val mesaNumero: Int? = null,
+    val clienteNome: String?,
+    val status: String,
+    val itens: List<ItemPedidoDTO>,
+    val subtotal: Double,
+    val taxaServico: Double,
+    val desconto: Double,
+    val total: Double,
+    val horaPedido: String,
+    val observacoes: String? = null
+)
+
+@Serializable
+data class ApiResponse<T>(
+    val success: Boolean,
+    val data: T? = null,
+    val message: String? = null,
+    val error: String? = null
+)

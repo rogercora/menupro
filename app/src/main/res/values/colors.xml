@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Primary Brand Colors - Restaurant Theme -->
+    <color name="primary">#D84315</color>
+    <color name="primary_variant">#BF360C</color>
+    <color name="on_primary">#FFFFFF</color>
+    
+    <!-- Secondary Colors -->
+    <color name="secondary">#FFA726</color>
+    <color name="secondary_variant">#FF9800</color>
+    <color name="on_secondary">#000000</color>
+    
+    <!-- Background Colors -->
+    <color name="background">#FAFAFA</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="on_background">#212121</color>
+    <color name="on_surface">#212121</color>
+    
+    <!-- Status Colors -->
+    <color name="status_pending">#FFC107</color>
+    <color name="status_preparing">#2196F3</color>
+    <color name="status_ready">#4CAF50</color>
+    <color name="status_delivered">#8BC34A</color>
+    <color name="status_cancelled">#F44336</color>
+    
+    <!-- Queue Colors -->
+    <color name="queue_mesa">#4CAF50</color>
+    <color name="queue_delivery">#FF9800</color>
+    <color name="queue_para_levar">#9C27B0</color>
+    
+    <!-- Alert Colors -->
+    <color name="alert_warning">#FFC107</color>
+    <color name="alert_attention">#FF9800</color>
+    <color name="alert_critical">#F44336</color>
+    <color name="alert_emergency">#B71C1C</color>
+    
+    <!-- Text Colors -->
+    <color name="text_primary">#212121</color>
+    <color name="text_secondary">#757575</color>
+    <color name="text_disabled">#BDBDBD</color>
+</resources>

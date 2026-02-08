@@ -1,0 +1,23 @@
+# Gradle
+.gradle/
+build/
+app/build/
+server/build/
+
+# IDEA / Android Studio
+.idea/
+*.iml
+local.properties
+.DS_Store
+
+# Server
+server/.env
+server/hs_err_pid*
+
+# Android
+*.hprof
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.ap_
