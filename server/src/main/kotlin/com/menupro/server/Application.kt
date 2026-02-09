@@ -21,7 +21,9 @@ fun Application.module() {
     // Configure plugins
     configureSerialization()
     configureCORS()
+    configureAuth()      // JWT Authentication
     configureRouting()
     
     log.info("MesaDigital Server started on port ${System.getenv("SERVER_PORT") ?: 8080}")
 }
+

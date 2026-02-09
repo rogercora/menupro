@@ -1,0 +1,44 @@
+package com.menupro.mesadigital.data.model
+
+import kotlinx.serialization.Serializable
+
+// ==================== AUTH DTOs ====================
+
+@Serializable
+data class LoginRequest(
+    val email: String,
+    val senha: String
+)
+
+@Serializable
+data class LoginResponse(
+    val success: Boolean,
+    val token: String? = null,
+    val usuario: UsuarioDTO? = null,
+    val message: String? = null
+)
+
+@Serializable
+data class UsuarioDTO(
+    val id: String,
+    val nome: String,
+    val email: String? = null,
+    val perfil: String,
+    val lojaId: String
+)
+
+// User profile enum
+enum class UserProfile(val value: String) {
+    MESA("cliente_mesa"),
+    GARCOM("garcom"),
+    COZINHA("cheff"),
+    CAIXA("caixa"),
+    GERENTE("gerente"),
+    ADMIN("admin");
+    
+    companion object {
+        fun fromValue(value: String): UserProfile {
+            return entries.find { it.value == value } ?: MESA
+        }
+    }
+}

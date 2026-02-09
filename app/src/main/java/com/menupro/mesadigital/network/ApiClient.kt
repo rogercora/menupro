@@ -1,5 +1,7 @@
 package com.menupro.mesadigital.network
 
+import com.menupro.mesadigital.data.model.LoginRequest
+import com.menupro.mesadigital.data.model.LoginResponse
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.android.*
@@ -17,8 +19,16 @@ import javax.inject.Singleton
 class ApiClient @Inject constructor() {
     
     // Server IP - change to your server's IP on the network
-    // TODO: Move to BuildConfig or settings
-    private val baseUrl = "http://10.0.2.2:8080" // Android emulator localhost alias
+    // Android emulator localhost alias: 10.0.2.2
+    // Physical device: use your PC's local IP (e.g., 192.168.1.100)
+    private val baseUrl = "http://10.0.2.2:8080"
+    
+    // Token provider - will be set by AuthRepository
+    private var authToken: String? = null
+    
+    fun setAuthToken(token: String?) {
+        authToken = token
+    }
     
     private val client = HttpClient(Android) {
         install(ContentNegotiation) {
@@ -33,9 +43,44 @@ class ApiClient @Inject constructor() {
         }
     }
     
+    // Helper to add auth header
+    private fun HttpRequestBuilder.addAuthHeader() {
+        authToken?.let {
+            header(HttpHeaders.Authorization, "Bearer $it")
+        }
+    }
+    
+    // ==================== AUTH ENDPOINTS ====================
+    
+    suspend fun login(request: LoginRequest): LoginResponse {
+        return try {
+            client.post("$baseUrl/api/auth/login") {
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }.body()
+        } catch (e: Exception) {
+            LoginResponse(success = false, message = "Erro de conexão: ${e.message}")
+        }
+    }
+    
+    suspend fun logout() {
+        try {
+            client.post("$baseUrl/api/auth/logout") {
+                addAuthHeader()
+            }
+        } catch (_: Exception) {
+            // Ignore errors on logout
+        }
+        authToken = null
+    }
+    
+    // ==================== DATA ENDPOINTS ====================
+    
     suspend fun getCategories(): ApiResponse<List<CategoriaApi>> {
         return try {
-            client.get("$baseUrl/api/categorias").body()
+            client.get("$baseUrl/api/categorias") {
+                addAuthHeader()
+            }.body()
         } catch (e: Exception) {
             ApiResponse(success = false, error = e.message)
         }
@@ -43,7 +88,9 @@ class ApiClient @Inject constructor() {
     
     suspend fun getProducts(): ApiResponse<List<ProdutoApi>> {
         return try {
-            client.get("$baseUrl/api/produtos").body()
+            client.get("$baseUrl/api/produtos") {
+                addAuthHeader()
+            }.body()
         } catch (e: Exception) {
             ApiResponse(success = false, error = e.message)
         }
@@ -53,6 +100,7 @@ class ApiClient @Inject constructor() {
         return try {
             client.post("$baseUrl/api/pedidos") {
                 contentType(ContentType.Application.Json)
+                addAuthHeader()
                 setBody(request)
             }.body()
         } catch (e: Exception) {
@@ -62,7 +110,9 @@ class ApiClient @Inject constructor() {
     
     suspend fun getOrders(): ApiResponse<List<PedidoApi>> {
         return try {
-            client.get("$baseUrl/api/pedidos").body()
+            client.get("$baseUrl/api/pedidos") {
+                addAuthHeader()
+            }.body()
         } catch (e: Exception) {
             ApiResponse(success = false, error = e.message)
         }

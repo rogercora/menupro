@@ -25,6 +25,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.menupro.mesadigital.ui.auth.LoginScreen
 import com.menupro.mesadigital.ui.cart.CartScreen
 import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.mesa.MenuScreen
@@ -34,6 +35,9 @@ import com.menupro.mesadigital.ui.mesa.WelcomeScreen
  * Navigation routes for MesaDigital Pro
  */
 object Routes {
+    // Authentication
+    const val LOGIN = "login"
+    
     // Mesa (Customer) routes
     const val WELCOME = "welcome"
     const val MENU = "menu"
@@ -43,7 +47,6 @@ object Routes {
     const val PAYMENT = "payment"
     
     // Staff routes
-    const val LOGIN = "login"
     const val KITCHEN = "kitchen"
     const val WAITER = "waiter"
     const val CASHIER = "cashier"
@@ -53,12 +56,24 @@ object Routes {
 
 @Composable
 fun MesaDigitalNavHost(
-    navController: NavHostController = rememberNavController()
+    navController: NavHostController = rememberNavController(),
+    startWithLogin: Boolean = false
 ) {
     NavHost(
         navController = navController,
-        startDestination = Routes.WELCOME
+        startDestination = if (startWithLogin) Routes.LOGIN else Routes.WELCOME
     ) {
+        // Login screen
+        composable(Routes.LOGIN) {
+            LoginScreen(
+                onLoginSuccess = {
+                    navController.navigate(Routes.WELCOME) {
+                        popUpTo(Routes.LOGIN) { inclusive = true }
+                    }
+                }
+            )
+        }
+        
         // Customer (Mesa) flow
         composable(Routes.WELCOME) {
             WelcomeScreen(
