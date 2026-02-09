@@ -25,9 +25,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.menupro.mesadigital.network.ApiClient
-import com.menupro.mesadigital.ui.theme.Color(0xFF121212)
-import com.menupro.mesadigital.ui.theme.Color(0xFF1A1A1A)
-import com.menupro.mesadigital.ui.theme.Color(0xFFFF6B35)
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

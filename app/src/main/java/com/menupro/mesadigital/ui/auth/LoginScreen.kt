@@ -30,9 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.menupro.mesadigital.R
-import com.menupro.mesadigital.ui.theme.Primary
-import com.menupro.mesadigital.ui.theme.Color(0xFF1A1A1A)
-import com.menupro.mesadigital.ui.theme.Color(0xFFFF6B35)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
