@@ -2,8 +2,10 @@ package com.menupro.server.plugins
 
 import com.menupro.server.routes.authRoutes
 import com.menupro.server.routes.cozinhaRoutes
+import com.menupro.server.routes.mesasRoutes
 import com.menupro.server.routes.pedidosRoutes
 import com.menupro.server.routes.produtosRoutes
+import com.menupro.server.routes.usuariosRoutes
 import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -20,7 +22,9 @@ fun Application.configureRouting() {
         }
         
         // API Routes
-        authRoutes()      // Auth (login, logout, users)
+        authRoutes()      // Auth (login, logout)
+        usuariosRoutes()  // CRUD Usuarios
+        mesasRoutes()     // CRUD Mesas
         produtosRoutes()  // Produtos e Categorias
         pedidosRoutes()   // Pedidos
         cozinhaRoutes()   // Cozinha (fila, status)

@@ -1,0 +1,527 @@
+package com.menupro.mesadigital.ui.admin
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.ui.theme.Color(0xFF121212)
+import com.menupro.mesadigital.ui.theme.Color(0xFF1A1A1A)
+import com.menupro.mesadigital.ui.theme.Color(0xFFFF6B35)
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class TableDto(
+    val id: String = "",
+    val numero: Int = 0,
+    val capacidade: Int = 4,
+    val localizacao: String = "",
+    val status: String = "livre",
+    val qrCode: String = "",
+    val ativa: Boolean = true
+)
+
+data class TablesUiState(
+    val tables: List<TableDto> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val showAddDialog: Boolean = false,
+    val showEditDialog: Boolean = false,
+    val selectedTable: TableDto? = null
+)
+
+@HiltViewModel
+class TablesViewModel @Inject constructor(
+    private val apiClient: ApiClient
+) : ViewModel() {
+    
+    private val _uiState = MutableStateFlow(TablesUiState())
+    val uiState: StateFlow<TablesUiState> = _uiState.asStateFlow()
+    
+    init {
+        loadTables()
+    }
+    
+    fun loadTables() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val response = apiClient.getTables()
+                if (response.success) {
+                    val tables = response.data?.map { t ->
+                        TableDto(
+                            id = t.id,
+                            numero = t.numero,
+                            capacidade = t.capacidade,
+                            localizacao = t.localizacao,
+                            status = t.status,
+                            qrCode = t.qrCode,
+                            ativa = t.ativa
+                        )
+                    } ?: emptyList()
+                    _uiState.value = _uiState.value.copy(
+                        tables = tables,
+                        isLoading = false
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = response.message,
+                        isLoading = false
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = e.message,
+                    isLoading = false
+                )
+            }
+        }
+    }
+    
+    fun showAddDialog() {
+        _uiState.value = _uiState.value.copy(showAddDialog = true)
+    }
+    
+    fun hideAddDialog() {
+        _uiState.value = _uiState.value.copy(showAddDialog = false)
+    }
+    
+    fun showEditDialog(table: TableDto) {
+        _uiState.value = _uiState.value.copy(showEditDialog = true, selectedTable = table)
+    }
+    
+    fun hideEditDialog() {
+        _uiState.value = _uiState.value.copy(showEditDialog = false, selectedTable = null)
+    }
+    
+    fun createTable(numero: Int, capacidade: Int, localizacao: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val response = apiClient.createTable(numero, capacidade, localizacao)
+                if (response.success) {
+                    hideAddDialog()
+                    loadTables()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
+            }
+        }
+    }
+    
+    fun updateTable(id: String, numero: Int, capacidade: Int, localizacao: String, ativa: Boolean) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val response = apiClient.updateTable(id, numero, capacidade, localizacao, ativa)
+                if (response.success) {
+                    hideEditDialog()
+                    loadTables()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
+            }
+        }
+    }
+    
+    fun deleteTable(id: String) {
+        viewModelScope.launch {
+            try {
+                val response = apiClient.deleteTable(id)
+                if (response.success) {
+                    loadTables()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.message)
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
+    }
+    
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(error = null)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TablesManagementScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: TablesViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Gerenciar Mesas") },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.loadTables() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF1A1A1A),
+                    titleContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White
+                )
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { viewModel.showAddDialog() },
+                containerColor = Color(0xFF2196F3)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFF1A1A1A), Color(0xFF121212))
+                    )
+                )
+                .padding(padding)
+        ) {
+            if (uiState.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = Color(0xFFFF6B35)
+                )
+            } else if (uiState.tables.isEmpty()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        Icons.Default.TableBar,
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        tint = Color.White.copy(alpha = 0.5f)
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("Nenhuma mesa cadastrada", color = Color.White.copy(alpha = 0.7f))
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 150.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(uiState.tables) { table ->
+                        TableCard(
+                            table = table,
+                            onEdit = { viewModel.showEditDialog(table) },
+                            onDelete = { viewModel.deleteTable(table.id) }
+                        )
+                    }
+                }
+            }
+            
+            if (uiState.error != null) {
+                Snackbar(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp),
+                    action = {
+                        TextButton(onClick = { viewModel.clearError() }) {
+                            Text("OK", color = Color.White)
+                        }
+                    }
+                ) {
+                    Text(uiState.error ?: "")
+                }
+            }
+        }
+    }
+    
+    if (uiState.showAddDialog) {
+        AddTableDialog(
+            onDismiss = { viewModel.hideAddDialog() },
+            onConfirm = { numero, capacidade, localizacao ->
+                viewModel.createTable(numero, capacidade, localizacao)
+            }
+        )
+    }
+    
+    if (uiState.showEditDialog && uiState.selectedTable != null) {
+        EditTableDialog(
+            table = uiState.selectedTable!!,
+            onDismiss = { viewModel.hideEditDialog() },
+            onConfirm = { numero, capacidade, localizacao, ativa ->
+                viewModel.updateTable(uiState.selectedTable!!.id, numero, capacidade, localizacao, ativa)
+            }
+        )
+    }
+}
+
+@Composable
+private fun TableCard(
+    table: TableDto,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    
+    val statusColor = when (table.status) {
+        "livre" -> Color(0xFF4CAF50)
+        "ocupada" -> Color(0xFFFF9800)
+        "reservada" -> Color(0xFF2196F3)
+        else -> Color.Gray
+    }
+    
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (table.ativa) Color.White.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.05f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Table number
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .background(statusColor.copy(alpha = 0.2f), RoundedCornerShape(32.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${table.numero}",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = statusColor
+                )
+            }
+            
+            Spacer(modifier = Modifier.height(12.dp))
+            
+            // Status badge
+            Text(
+                text = table.status.uppercase(),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = statusColor,
+                modifier = Modifier
+                    .background(statusColor.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            // Info
+            Text(
+                text = "${table.capacidade} lugares",
+                fontSize = 14.sp,
+                color = Color.White.copy(alpha = 0.8f)
+            )
+            Text(
+                text = table.localizacao,
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.5f)
+            )
+            
+            if (!table.ativa) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "INATIVA",
+                    fontSize = 10.sp,
+                    color = Color.Red
+                )
+            }
+            
+            Spacer(modifier = Modifier.height(12.dp))
+            
+            // Actions
+            Row {
+                IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35), modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { showDeleteConfirm = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = Color.Red, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+    
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Confirmar exclusão") },
+            text = { Text("Deseja realmente excluir a Mesa ${table.numero}?") },
+            confirmButton = {
+                TextButton(onClick = { showDeleteConfirm = false; onDelete() }) {
+                    Text("Excluir", color = Color.Red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AddTableDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (numero: Int, capacidade: Int, localizacao: String) -> Unit
+) {
+    var numero by remember { mutableStateOf("") }
+    var capacidade by remember { mutableStateOf("4") }
+    var localizacao by remember { mutableStateOf("Salão Principal") }
+    
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nova Mesa") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = numero,
+                    onValueChange = { numero = it.filter { c -> c.isDigit() } },
+                    label = { Text("Número da Mesa") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = capacidade,
+                    onValueChange = { capacidade = it.filter { c -> c.isDigit() } },
+                    label = { Text("Capacidade (lugares)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = localizacao,
+                    onValueChange = { localizacao = it },
+                    label = { Text("Localização") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { 
+                    onConfirm(
+                        numero.toIntOrNull() ?: 0, 
+                        capacidade.toIntOrNull() ?: 4, 
+                        localizacao
+                    ) 
+                },
+                enabled = numero.isNotBlank()
+            ) {
+                Text("Criar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+@Composable
+private fun EditTableDialog(
+    table: TableDto,
+    onDismiss: () -> Unit,
+    onConfirm: (numero: Int, capacidade: Int, localizacao: String, ativa: Boolean) -> Unit
+) {
+    var numero by remember { mutableStateOf(table.numero.toString()) }
+    var capacidade by remember { mutableStateOf(table.capacidade.toString()) }
+    var localizacao by remember { mutableStateOf(table.localizacao) }
+    var ativa by remember { mutableStateOf(table.ativa) }
+    
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar Mesa ${table.numero}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = numero,
+                    onValueChange = { numero = it.filter { c -> c.isDigit() } },
+                    label = { Text("Número da Mesa") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = capacidade,
+                    onValueChange = { capacidade = it.filter { c -> c.isDigit() } },
+                    label = { Text("Capacidade (lugares)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = localizacao,
+                    onValueChange = { localizacao = it },
+                    label = { Text("Localização") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ativa")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(checked = ativa, onCheckedChange = { ativa = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { 
+                    onConfirm(
+                        numero.toIntOrNull() ?: table.numero,
+                        capacidade.toIntOrNull() ?: table.capacidade,
+                        localizacao,
+                        ativa
+                    )
+                },
+                enabled = numero.isNotBlank()
+            ) {
+                Text("Salvar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}

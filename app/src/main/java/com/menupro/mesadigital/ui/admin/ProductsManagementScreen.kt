@@ -1,0 +1,698 @@
+package com.menupro.mesadigital.ui.admin
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import coil.compose.AsyncImage
+import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.ui.theme.Color(0xFF121212)
+import com.menupro.mesadigital.ui.theme.Color(0xFF1A1A1A)
+import com.menupro.mesadigital.ui.theme.Color(0xFFFF6B35)
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class ProductDto(
+    val id: String = "",
+    val nome: String = "",
+    val descricao: String = "",
+    val preco: Double = 0.0,
+    val categoriaId: String = "",
+    val categoriaNome: String = "",
+    val imagemUrl: String = "",
+    val tempoPreparo: Int = 15,
+    val disponivel: Boolean = true,
+    val ativo: Boolean = true,
+    val destaque: Boolean = false
+)
+
+data class CategoryDto(
+    val id: String = "",
+    val nome: String = ""
+)
+
+data class ProductsUiState(
+    val products: List<ProductDto> = emptyList(),
+    val categories: List<CategoryDto> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val showAddDialog: Boolean = false,
+    val showEditDialog: Boolean = false,
+    val selectedProduct: ProductDto? = null
+)
+
+@HiltViewModel
+class ProductsViewModel @Inject constructor(
+    private val apiClient: ApiClient
+) : ViewModel() {
+    
+    private val _uiState = MutableStateFlow(ProductsUiState())
+    val uiState: StateFlow<ProductsUiState> = _uiState.asStateFlow()
+    
+    init {
+        loadData()
+    }
+    
+    fun loadData() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val productsResponse = apiClient.getProducts()
+                val categoriesResponse = apiClient.getCategories()
+                
+                val products = if (productsResponse.success) {
+                    productsResponse.data?.map { p ->
+                        ProductDto(
+                            id = p.id,
+                            nome = p.nome,
+                            descricao = p.descricao ?: "",
+                            preco = p.preco,
+                            categoriaId = p.categoriaId ?: "",
+                            categoriaNome = p.categoriaNome ?: "",
+                            imagemUrl = p.imagemUrl ?: "",
+                            tempoPreparo = p.tempoPreparoEstimado ?: 15,
+                            disponivel = p.disponivel,
+                            ativo = true,
+                            destaque = p.destaque
+                        )
+                    } ?: emptyList()
+                } else emptyList()
+                
+                val categories = if (categoriesResponse.success) {
+                    categoriesResponse.data?.map { c ->
+                        CategoryDto(id = c.id, nome = c.nome)
+                    } ?: emptyList()
+                } else emptyList()
+                
+                _uiState.value = _uiState.value.copy(
+                    products = products,
+                    categories = categories,
+                    isLoading = false,
+                    error = if (!productsResponse.success) productsResponse.message else null
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = e.message,
+                    isLoading = false
+                )
+            }
+        }
+    }
+    
+    fun showAddDialog() {
+        _uiState.value = _uiState.value.copy(showAddDialog = true)
+    }
+    
+    fun hideAddDialog() {
+        _uiState.value = _uiState.value.copy(showAddDialog = false)
+    }
+    
+    fun showEditDialog(product: ProductDto) {
+        _uiState.value = _uiState.value.copy(showEditDialog = true, selectedProduct = product)
+    }
+    
+    fun hideEditDialog() {
+        _uiState.value = _uiState.value.copy(showEditDialog = false, selectedProduct = null)
+    }
+    
+    fun createProduct(
+        nome: String, descricao: String, preco: Double, categoriaId: String,
+        imagemUrl: String, tempoPreparo: Int, destaque: Boolean
+    ) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val response = apiClient.createProduct(nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque)
+                if (response.success) {
+                    hideAddDialog()
+                    loadData()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
+            }
+        }
+    }
+    
+    fun updateProduct(
+        id: String, nome: String, descricao: String, preco: Double, categoriaId: String,
+        imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean
+    ) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val response = apiClient.updateProduct(id, nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, disponivel, ativo, destaque)
+                if (response.success) {
+                    hideEditDialog()
+                    loadData()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
+            }
+        }
+    }
+    
+    fun deleteProduct(id: String) {
+        viewModelScope.launch {
+            try {
+                val response = apiClient.deleteProduct(id)
+                if (response.success) {
+                    loadData()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.message)
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
+    }
+    
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(error = null)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProductsManagementScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: ProductsViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Gerenciar Produtos") },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.loadData() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF1A1A1A),
+                    titleContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White
+                )
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { viewModel.showAddDialog() },
+                containerColor = Color(0xFFFF9800)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFF1A1A1A), Color(0xFF121212))
+                    )
+                )
+                .padding(padding)
+        ) {
+            if (uiState.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = Color(0xFFFF6B35)
+                )
+            } else if (uiState.products.isEmpty()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        Icons.Default.Restaurant,
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        tint = Color.White.copy(alpha = 0.5f)
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("Nenhum produto cadastrado", color = Color.White.copy(alpha = 0.7f))
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(uiState.products) { product ->
+                        ProductCard(
+                            product = product,
+                            onEdit = { viewModel.showEditDialog(product) },
+                            onDelete = { viewModel.deleteProduct(product.id) }
+                        )
+                    }
+                }
+            }
+            
+            if (uiState.error != null) {
+                Snackbar(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp),
+                    action = {
+                        TextButton(onClick = { viewModel.clearError() }) {
+                            Text("OK", color = Color.White)
+                        }
+                    }
+                ) {
+                    Text(uiState.error ?: "")
+                }
+            }
+        }
+    }
+    
+    if (uiState.showAddDialog) {
+        AddProductDialog(
+            categories = uiState.categories,
+            onDismiss = { viewModel.hideAddDialog() },
+            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque ->
+                viewModel.createProduct(nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque)
+            }
+        )
+    }
+    
+    if (uiState.showEditDialog && uiState.selectedProduct != null) {
+        EditProductDialog(
+            product = uiState.selectedProduct!!,
+            categories = uiState.categories,
+            onDismiss = { viewModel.hideEditDialog() },
+            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, disponivel, ativo, destaque ->
+                viewModel.updateProduct(
+                    uiState.selectedProduct!!.id, nome, descricao, preco, categoriaId,
+                    imagemUrl, tempoPreparo, disponivel, ativo, destaque
+                )
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProductCard(
+    product: ProductDto,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (product.ativo) Color.White.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.05f)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Image
+            AsyncImage(
+                model = product.imagemUrl,
+                contentDescription = product.nome,
+                modifier = Modifier
+                    .size(80.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+                contentScale = ContentScale.Crop
+            )
+            
+            Spacer(modifier = Modifier.width(12.dp))
+            
+            // Info
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = product.nome,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    if (product.destaque) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            Icons.Default.Star,
+                            contentDescription = "Destaque",
+                            tint = Color(0xFFFFD700),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = product.descricao,
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.6f),
+                    maxLines = 2
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "R$ %.2f".format(product.preco),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF4CAF50)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = product.categoriaNome,
+                        fontSize = 11.sp,
+                        color = Color(0xFFFF6B35),
+                        modifier = Modifier
+                            .background(Color(0xFFFF6B35).copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                if (!product.disponivel || !product.ativo) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row {
+                        if (!product.disponivel) {
+                            Text(
+                                text = "INDISPONÍVEL",
+                                fontSize = 10.sp,
+                                color = Color.Red,
+                                modifier = Modifier
+                                    .background(Color.Red.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        if (!product.ativo) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "INATIVO",
+                                fontSize = 10.sp,
+                                color = Color.Gray
+                            )
+                        }
+                    }
+                }
+            }
+            
+            // Actions
+            Column {
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35), modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = { showDeleteConfirm = true }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = Color.Red, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+    
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Confirmar exclusão") },
+            text = { Text("Deseja realmente excluir ${product.nome}?") },
+            confirmButton = {
+                TextButton(onClick = { showDeleteConfirm = false; onDelete() }) {
+                    Text("Excluir", color = Color.Red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddProductDialog(
+    categories: List<CategoryDto>,
+    onDismiss: () -> Unit,
+    onConfirm: (nome: String, descricao: String, preco: Double, categoriaId: String, imagemUrl: String, tempoPreparo: Int, destaque: Boolean) -> Unit
+) {
+    var nome by remember { mutableStateOf("") }
+    var descricao by remember { mutableStateOf("") }
+    var preco by remember { mutableStateOf("") }
+    var categoriaId by remember { mutableStateOf(categories.firstOrNull()?.id ?: "") }
+    var imagemUrl by remember { mutableStateOf("") }
+    var tempoPreparo by remember { mutableStateOf("15") }
+    var destaque by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
+    
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Novo Produto") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = nome,
+                    onValueChange = { nome = it },
+                    label = { Text("Nome") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = descricao,
+                    onValueChange = { descricao = it },
+                    label = { Text("Descrição") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = preco,
+                    onValueChange = { preco = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Preço (R$)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { expanded = !expanded }
+                ) {
+                    OutlinedTextField(
+                        value = categories.find { it.id == categoriaId }?.nome ?: "Selecione",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Categoria") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        categories.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat.nome) },
+                                onClick = { categoriaId = cat.id; expanded = false }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = imagemUrl,
+                    onValueChange = { imagemUrl = it },
+                    label = { Text("URL da Imagem") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = tempoPreparo,
+                    onValueChange = { tempoPreparo = it.filter { c -> c.isDigit() } },
+                    label = { Text("Tempo de Preparo (min)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Destaque")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(checked = destaque, onCheckedChange = { destaque = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm(
+                        nome, descricao,
+                        preco.toDoubleOrNull() ?: 0.0,
+                        categoriaId, imagemUrl,
+                        tempoPreparo.toIntOrNull() ?: 15,
+                        destaque
+                    )
+                },
+                enabled = nome.isNotBlank() && preco.isNotBlank() && categoriaId.isNotBlank()
+            ) {
+                Text("Criar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditProductDialog(
+    product: ProductDto,
+    categories: List<CategoryDto>,
+    onDismiss: () -> Unit,
+    onConfirm: (nome: String, descricao: String, preco: Double, categoriaId: String, imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean) -> Unit
+) {
+    var nome by remember { mutableStateOf(product.nome) }
+    var descricao by remember { mutableStateOf(product.descricao) }
+    var preco by remember { mutableStateOf(product.preco.toString()) }
+    var categoriaId by remember { mutableStateOf(product.categoriaId) }
+    var imagemUrl by remember { mutableStateOf(product.imagemUrl) }
+    var tempoPreparo by remember { mutableStateOf(product.tempoPreparo.toString()) }
+    var disponivel by remember { mutableStateOf(product.disponivel) }
+    var ativo by remember { mutableStateOf(product.ativo) }
+    var destaque by remember { mutableStateOf(product.destaque) }
+    var expanded by remember { mutableStateOf(false) }
+    
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar Produto") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = nome,
+                    onValueChange = { nome = it },
+                    label = { Text("Nome") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = descricao,
+                    onValueChange = { descricao = it },
+                    label = { Text("Descrição") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = preco,
+                    onValueChange = { preco = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Preço (R$)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { expanded = !expanded }
+                ) {
+                    OutlinedTextField(
+                        value = categories.find { it.id == categoriaId }?.nome ?: "Selecione",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Categoria") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        categories.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat.nome) },
+                                onClick = { categoriaId = cat.id; expanded = false }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = imagemUrl,
+                    onValueChange = { imagemUrl = it },
+                    label = { Text("URL da Imagem") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = tempoPreparo,
+                    onValueChange = { tempoPreparo = it.filter { c -> c.isDigit() } },
+                    label = { Text("Tempo de Preparo (min)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Disponível")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(checked = disponivel, onCheckedChange = { disponivel = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ativo")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(checked = ativo, onCheckedChange = { ativo = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Destaque")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(checked = destaque, onCheckedChange = { destaque = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm(
+                        nome, descricao,
+                        preco.toDoubleOrNull() ?: product.preco,
+                        categoriaId, imagemUrl,
+                        tempoPreparo.toIntOrNull() ?: product.tempoPreparo,
+                        disponivel, ativo, destaque
+                    )
+                },
+                enabled = nome.isNotBlank() && preco.isNotBlank()
+            ) {
+                Text("Salvar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+

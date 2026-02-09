@@ -17,6 +17,21 @@ import java.time.Instant
 
 fun Route.authRoutes() {
     
+    // TEMPORARY: Reset all user passwords to admin123
+    get("/api/auth/reset-passwords") {
+        try {
+            val newHash = BCrypt.hashpw("admin123", BCrypt.gensalt())
+            transaction {
+                Usuarios.update({ Usuarios.email like "%@restaurante.com" }) {
+                    it[senhaHash] = newHash
+                }
+            }
+            call.respondText("OK - senhas resetadas para admin123")
+        } catch (e: Exception) {
+            call.respondText("ERRO: ${e.message}")
+        }
+    }
+    
     // POST /api/auth/login - Login with email and password
     post("/api/auth/login") {
         try {

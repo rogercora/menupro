@@ -30,7 +30,7 @@ class ApiClient @Inject constructor(
     // Server IP - change to your server's IP on the network
     // Android emulator localhost alias: 10.0.2.2
     // Physical device: use your PC's local IP (e.g., 192.168.1.100)
-    private val baseUrl = "http://10.0.2.2:8080"
+    private val baseUrl = "http://192.168.15.29:8080"
     
     // Token provider - will be set by AuthRepository or restored from DataStore
     private var authToken: String? = null
@@ -80,12 +80,23 @@ class ApiClient @Inject constructor(
     
     suspend fun login(request: LoginRequest): LoginResponse {
         return try {
+            Timber.d("Attempting login to $baseUrl/api/auth/login")
             client.post("$baseUrl/api/auth/login") {
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }.body()
         } catch (e: Exception) {
-            LoginResponse(success = false, message = "Erro de conexão: ${e.message}")
+            Timber.e(e, "Login failed")
+            val errorMsg = when {
+                e.message?.contains("Unable to resolve host") == true -> 
+                    "Servidor não encontrado. Verifique se está na mesma rede WiFi."
+                e.message?.contains("Connection refused") == true -> 
+                    "Conexão recusada. O servidor está rodando?"
+                e.message?.contains("timeout") == true -> 
+                    "Tempo esgotado. Servidor não respondeu."
+                else -> "Erro: ${e::class.simpleName} - ${e.message}"
+            }
+            LoginResponse(success = false, message = errorMsg)
         }
     }
     
@@ -144,6 +155,149 @@ class ApiClient @Inject constructor(
         }
     }
     
+    // ==================== ADMIN - USERS ENDPOINTS ====================
+    
+    suspend fun getUsers(): ApiResponse<List<UserApi>> {
+        return try {
+            client.get("$baseUrl/api/usuarios") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun createUser(nome: String, email: String, senha: String, perfil: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/usuarios") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("nome" to nome, "email" to email, "senha" to senha, "perfil" to perfil))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean): ApiResponse<Map<String, String>> {
+        return try {
+            client.put("$baseUrl/api/usuarios/$id") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("nome" to nome, "email" to email, "perfil" to perfil, "ativo" to ativo))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun deleteUser(id: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.delete("$baseUrl/api/usuarios/$id") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    // ==================== ADMIN - TABLES ENDPOINTS ====================
+    
+    suspend fun getTables(): ApiResponse<List<TableApi>> {
+        return try {
+            client.get("$baseUrl/api/mesas") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun createTable(numero: Int, capacidade: Int, localizacao: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/mesas") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("numero" to numero, "capacidade" to capacidade, "localizacao" to localizacao))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun updateTable(id: String, numero: Int, capacidade: Int, localizacao: String, ativa: Boolean): ApiResponse<Map<String, String>> {
+        return try {
+            client.put("$baseUrl/api/mesas/$id") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("numero" to numero, "capacidade" to capacidade, "localizacao" to localizacao, "ativa" to ativa))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun deleteTable(id: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.delete("$baseUrl/api/mesas/$id") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    // ==================== ADMIN - PRODUCTS ENDPOINTS ====================
+    
+    suspend fun createProduct(
+        nome: String, descricao: String, preco: Double, categoriaId: String,
+        imagemUrl: String, tempoPreparo: Int, destaque: Boolean
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/produtos") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf(
+                    "nome" to nome, "descricao" to descricao, "preco" to preco,
+                    "categoriaId" to categoriaId, "imagemUrl" to imagemUrl,
+                    "tempoPreparoEstimado" to tempoPreparo, "destaque" to destaque
+                ))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun updateProduct(
+        id: String, nome: String, descricao: String, preco: Double, categoriaId: String,
+        imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.put("$baseUrl/api/produtos/$id") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf(
+                    "nome" to nome, "descricao" to descricao, "preco" to preco,
+                    "categoriaId" to categoriaId, "imagemUrl" to imagemUrl,
+                    "tempoPreparoEstimado" to tempoPreparo, "disponivel" to disponivel,
+                    "ativo" to ativo, "destaque" to destaque
+                ))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun deleteProduct(id: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.delete("$baseUrl/api/produtos/$id") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
     // ==================== KITCHEN ENDPOINTS ====================
     
     suspend fun getKitchenQueue(): ApiResponse<List<KitchenOrderApi>> {
@@ -176,6 +330,36 @@ data class ApiResponse<T>(
     val data: T? = null,
     val message: String? = null,
     val error: String? = null
+)
+
+@Serializable
+data class UserApi(
+    val id: String,
+    val nome: String,
+    val email: String,
+    val perfil: String,
+    val ativo: Boolean = true
+)
+
+@Serializable
+data class TableApi(
+    val id: String,
+    val numero: Int,
+    val capacidade: Int = 4,
+    val localizacao: String = "",
+    val status: String = "livre",
+    val qrCode: String = "",
+    val ativa: Boolean = true
+)
+
+@Serializable
+data class CategoryApi(
+    val id: String,
+    val nome: String,
+    val descricao: String? = null,
+    val ordemExibicao: Int = 0,
+    val imagemUrl: String? = null,
+    val ativa: Boolean = true
 )
 
 @Serializable

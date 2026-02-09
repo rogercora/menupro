@@ -184,25 +184,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MainContent(authDataStore: AuthDataStore) {
-    val isLoggedIn by authDataStore.isLoggedIn.collectAsState(initial = null)
-    
-    when (isLoggedIn) {
-        null -> {
-            // Loading state
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
-        }
-        true -> {
-            // User is logged in, go to main app
-            MesaDigitalNavHost(startWithLogin = false)
-        }
-        false -> {
-            // User not logged in, show login
-            MesaDigitalNavHost(startWithLogin = true)
-        }
-    }
+    // SEMPRE mostrar login primeiro para testar os diferentes perfis
+    MesaDigitalNavHost(startWithLogin = true, startRoute = null)
 }

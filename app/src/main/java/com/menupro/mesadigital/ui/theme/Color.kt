@@ -2,28 +2,31 @@ package com.menupro.mesadigital.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary Brand Colors - Restaurant Theme (Orange/Red)
-val Primary = Color(0xFFD84315)
-val PrimaryVariant = Color(0xFFBF360C)
+// Primary Brand Colors - Orange accent on dark background
+val Primary = Color(0xFF1A1A1A)           // Dark background
+val PrimaryVariant = Color(0xFF121212)    // Darker background
 val OnPrimary = Color.White
 
-// Secondary Colors
-val Secondary = Color(0xFFFFA726)
-val SecondaryVariant = Color(0xFFFF9800)
+// Secondary Colors - Orange accents
+val Secondary = Color(0xFFFF6B35)         // Bright orange
+val SecondaryVariant = Color(0xFFFF8C00)  // Dark orange
 val OnSecondary = Color.Black
 
-// Background Colors
-val Background = Color(0xFFFAFAFA)
-val Surface = Color.White
-val OnBackground = Color(0xFF212121)
-val OnSurface = Color(0xFF212121)
+// Background Colors - Dark theme
+val Background = Color(0xFF1A1A1A)
+val Surface = Color(0xFF252525)
+val OnBackground = Color(0xFFE0E0E0)
+val OnSurface = Color(0xFFE0E0E0)
 
 // Dark Theme Colors
-val PrimaryDark = Color(0xFFFF7043)
+val PrimaryDark = Color(0xFFFF6B35)
 val BackgroundDark = Color(0xFF121212)
 val SurfaceDark = Color(0xFF1E1E1E)
 val OnBackgroundDark = Color(0xFFE0E0E0)
 val OnSurfaceDark = Color(0xFFE0E0E0)
+
+// Accent color for buttons, highlights
+val AccentOrange = Color(0xFFFF6B35)
 
 // Status Colors
 object StatusColors {

@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -26,6 +30,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.menupro.mesadigital.data.model.UserProfile
+import com.menupro.mesadigital.ui.admin.AdminScreen
+import com.menupro.mesadigital.ui.admin.UsersManagementScreen
+import com.menupro.mesadigital.ui.admin.TablesManagementScreen
+import com.menupro.mesadigital.ui.admin.ProductsManagementScreen
 import com.menupro.mesadigital.ui.auth.LoginScreen
 import com.menupro.mesadigital.ui.auth.LoginViewModel
 import com.menupro.mesadigital.ui.cart.CartScreen
@@ -55,16 +63,32 @@ object Routes {
     const val CASHIER = "cashier"
     const val MANAGER = "manager"
     const val ADMIN = "admin"
+    
+    // Admin sub-routes
+    const val ADMIN_USERS = "admin/users"
+    const val ADMIN_TABLES = "admin/tables"
+    const val ADMIN_PRODUCTS = "admin/products"
+    const val ADMIN_CATEGORIES = "admin/categories"
+    const val ADMIN_ORDERS = "admin/orders"
+    const val ADMIN_REPORTS = "admin/reports"
+    const val ADMIN_SETTINGS = "admin/settings"
 }
 
 @Composable
 fun MesaDigitalNavHost(
     navController: NavHostController = rememberNavController(),
-    startWithLogin: Boolean = false
+    startWithLogin: Boolean = false,
+    startRoute: String? = null
 ) {
+    val startDestination = when {
+        startWithLogin -> Routes.LOGIN
+        startRoute != null -> startRoute
+        else -> Routes.WELCOME
+    }
+    
     NavHost(
         navController = navController,
-        startDestination = if (startWithLogin) Routes.LOGIN else Routes.WELCOME
+        startDestination = startDestination
     ) {
         // Login screen
         composable(Routes.LOGIN) {
@@ -167,7 +191,113 @@ fun MesaDigitalNavHost(
                 }
             )
         }
+        
+        // Admin Panel
+        composable(Routes.ADMIN) {
+            AdminScreen(
+                onNavigateToUsers = { navController.navigate(Routes.ADMIN_USERS) },
+                onNavigateToTables = { navController.navigate(Routes.ADMIN_TABLES) },
+                onNavigateToProducts = { navController.navigate(Routes.ADMIN_PRODUCTS) },
+                onNavigateToCategories = { navController.navigate(Routes.ADMIN_CATEGORIES) },
+                onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
+                onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
+                onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
+                onLogout = {
+                    navController.navigate(Routes.LOGIN) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+        
+        composable(Routes.ADMIN_USERS) {
+            UsersManagementScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        
+        composable(Routes.ADMIN_TABLES) {
+            TablesManagementScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        
+        composable(Routes.ADMIN_PRODUCTS) {
+            ProductsManagementScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        
+        // Placeholder screens for other admin routes
+        composable(Routes.ADMIN_CATEGORIES) {
+            PlaceholderScreen(title = "Categorias", onBack = { navController.popBackStack() })
+        }
+        composable(Routes.ADMIN_ORDERS) {
+            PlaceholderScreen(title = "Pedidos", onBack = { navController.popBackStack() })
+        }
+        composable(Routes.ADMIN_REPORTS) {
+            PlaceholderScreen(title = "Relatórios", onBack = { navController.popBackStack() })
+        }
+        composable(Routes.ADMIN_SETTINGS) {
+            PlaceholderScreen(title = "Configurações", onBack = { navController.popBackStack() })
+        }
+        
+        // Manager goes to Admin for now
+        composable(Routes.MANAGER) {
+            AdminScreen(
+                onNavigateToUsers = { navController.navigate(Routes.ADMIN_USERS) },
+                onNavigateToTables = { navController.navigate(Routes.ADMIN_TABLES) },
+                onNavigateToProducts = { navController.navigate(Routes.ADMIN_PRODUCTS) },
+                onNavigateToCategories = { navController.navigate(Routes.ADMIN_CATEGORIES) },
+                onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
+                onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
+                onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
+                onLogout = {
+                    navController.navigate(Routes.LOGIN) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaceholderScreen(title: String, onBack: () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("$title - Em desenvolvimento")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TopAppBar(
+    title: @Composable () -> Unit,
+    navigationIcon: @Composable () -> Unit
+) {
+    androidx.compose.material3.TopAppBar(
+        title = title,
+        navigationIcon = navigationIcon
+    )
 }
 
 @Composable

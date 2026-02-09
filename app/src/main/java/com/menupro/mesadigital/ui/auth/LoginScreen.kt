@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.menupro.mesadigital.R
+import com.menupro.mesadigital.ui.theme.Primary
+import com.menupro.mesadigital.ui.theme.Color(0xFF1A1A1A)
+import com.menupro.mesadigital.ui.theme.Color(0xFFFF6B35)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,39 +53,55 @@ fun LoginScreen(
         }
     }
     
-    // Show error snackbar
-    val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(uiState.errorMessage) {
-        uiState.errorMessage?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearError()
-        }
-    }
-    
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF1A1A2E),
-                            Color(0xFF16213E),
-                            Color(0xFF0F3460)
-                        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1A1A1A),
+                        Color(0xFF121212),
+                        Color(0xFF0D0D0D)
                     )
                 )
-                .padding(padding)
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
+            // ERROR MESSAGE AT TOP
+            if (uiState.errorMessage != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFFFF4444)
+                    ),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "⚠️ ${uiState.errorMessage}",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { viewModel.clearError() }) {
+                            Text("✕", color = Color.White, fontSize = 18.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+            
+            Spacer(modifier = Modifier.weight(1f))
                 // Logo/Title
                 Text(
                     text = "🍽️",
@@ -152,11 +171,11 @@ fun LoginScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = Color.White,
                                 unfocusedTextColor = Color.White,
-                                focusedBorderColor = Color(0xFF00D4FF),
+                                focusedBorderColor = Color(0xFFFF6B35),
                                 unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                                focusedLabelColor = Color(0xFF00D4FF),
+                                focusedLabelColor = Color(0xFFFF6B35),
                                 unfocusedLabelColor = Color.White.copy(alpha = 0.5f),
-                                cursorColor = Color(0xFF00D4FF)
+                                cursorColor = Color(0xFFFF6B35)
                             )
                         )
                         
@@ -199,11 +218,11 @@ fun LoginScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = Color.White,
                                 unfocusedTextColor = Color.White,
-                                focusedBorderColor = Color(0xFF00D4FF),
+                                focusedBorderColor = Color(0xFFFF6B35),
                                 unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                                focusedLabelColor = Color(0xFF00D4FF),
+                                focusedLabelColor = Color(0xFFFF6B35),
                                 unfocusedLabelColor = Color.White.copy(alpha = 0.5f),
-                                cursorColor = Color(0xFF00D4FF)
+                                cursorColor = Color(0xFFFF6B35)
                             )
                         )
                         
@@ -218,14 +237,14 @@ fun LoginScreen(
                                 .height(56.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF00D4FF),
-                                contentColor = Color(0xFF1A1A2E)
+                                containerColor = Color(0xFFFF6B35),
+                                contentColor = Color(0xFF1A1A1A)
                             )
                         ) {
                             if (uiState.isLoading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(24.dp),
-                                    color = Color(0xFF1A1A2E),
+                                    color = Color(0xFF1A1A1A),
                                     strokeWidth = 2.dp
                                 )
                             } else {
@@ -241,25 +260,26 @@ fun LoginScreen(
                 
                 Spacer(modifier = Modifier.height(24.dp))
                 
-                // Demo credentials hint
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color(0xFF00D4FF).copy(alpha = 0.1f)
-                    ),
-                    shape = RoundedCornerShape(8.dp)
+            // Demo credentials hint
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = Color(0xFFFF6B35).copy(alpha = 0.1f)
+                ),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "Demo: admin@restaurante.com / admin123",
-                            fontSize = 12.sp,
-                            color = Color(0xFF00D4FF)
-                        )
-                    }
+                    Text(
+                        text = "Demo: admin@restaurante.com / admin123",
+                        fontSize = 12.sp,
+                        color = Color(0xFFFF6B35)
+                    )
                 }
             }
+            
+            Spacer(modifier = Modifier.weight(1f))
         }
     }
 }

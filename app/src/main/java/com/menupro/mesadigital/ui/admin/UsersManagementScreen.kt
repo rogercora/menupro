@@ -1,0 +1,586 @@
+package com.menupro.mesadigital.ui.admin
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.ui.theme.Color(0xFF121212)
+import com.menupro.mesadigital.ui.theme.Color(0xFF1A1A1A)
+import com.menupro.mesadigital.ui.theme.Color(0xFFFF6B35)
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class UserDto(
+    val id: String = "",
+    val nome: String = "",
+    val email: String = "",
+    val perfil: String = "",
+    val ativo: Boolean = true
+)
+
+data class UsersUiState(
+    val users: List<UserDto> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val showAddDialog: Boolean = false,
+    val showEditDialog: Boolean = false,
+    val selectedUser: UserDto? = null
+)
+
+@HiltViewModel
+class UsersViewModel @Inject constructor(
+    private val apiClient: ApiClient
+) : ViewModel() {
+    
+    private val _uiState = MutableStateFlow(UsersUiState())
+    val uiState: StateFlow<UsersUiState> = _uiState.asStateFlow()
+    
+    init {
+        loadUsers()
+    }
+    
+    fun loadUsers() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val response = apiClient.getUsers()
+                if (response.success) {
+                    val users = response.data?.map { u ->
+                        UserDto(
+                            id = u.id,
+                            nome = u.nome,
+                            email = u.email,
+                            perfil = u.perfil,
+                            ativo = u.ativo
+                        )
+                    } ?: emptyList()
+                    _uiState.value = _uiState.value.copy(
+                        users = users,
+                        isLoading = false
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = response.message,
+                        isLoading = false
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    error = e.message,
+                    isLoading = false
+                )
+            }
+        }
+    }
+    
+    fun showAddDialog() {
+        _uiState.value = _uiState.value.copy(showAddDialog = true)
+    }
+    
+    fun hideAddDialog() {
+        _uiState.value = _uiState.value.copy(showAddDialog = false)
+    }
+    
+    fun showEditDialog(user: UserDto) {
+        _uiState.value = _uiState.value.copy(showEditDialog = true, selectedUser = user)
+    }
+    
+    fun hideEditDialog() {
+        _uiState.value = _uiState.value.copy(showEditDialog = false, selectedUser = null)
+    }
+    
+    fun createUser(nome: String, email: String, senha: String, perfil: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val response = apiClient.createUser(nome, email, senha, perfil)
+                if (response.success) {
+                    hideAddDialog()
+                    loadUsers()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
+            }
+        }
+    }
+    
+    fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val response = apiClient.updateUser(id, nome, email, perfil, ativo)
+                if (response.success) {
+                    hideEditDialog()
+                    loadUsers()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
+            }
+        }
+    }
+    
+    fun deleteUser(id: String) {
+        viewModelScope.launch {
+            try {
+                val response = apiClient.deleteUser(id)
+                if (response.success) {
+                    loadUsers()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.message)
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
+    }
+    
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(error = null)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UsersManagementScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: UsersViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    
+    LaunchedEffect(uiState.error) {
+        // Auto-clear error after showing
+    }
+    
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Gerenciar Usuários") },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.loadUsers() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF1A1A1A),
+                    titleContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White
+                )
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { viewModel.showAddDialog() },
+                containerColor = Color(0xFF4CAF50)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFF1A1A1A), Color(0xFF121212))
+                    )
+                )
+                .padding(padding)
+        ) {
+            if (uiState.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = Color(0xFFFF6B35)
+                )
+            } else if (uiState.users.isEmpty()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        Icons.Default.People,
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        tint = Color.White.copy(alpha = 0.5f)
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("Nenhum usuário cadastrado", color = Color.White.copy(alpha = 0.7f))
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(uiState.users) { user ->
+                        UserCard(
+                            user = user,
+                            onEdit = { viewModel.showEditDialog(user) },
+                            onDelete = { viewModel.deleteUser(user.id) }
+                        )
+                    }
+                }
+            }
+            
+            // Error snackbar
+            if (uiState.error != null) {
+                Snackbar(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp),
+                    action = {
+                        TextButton(onClick = { viewModel.clearError() }) {
+                            Text("OK", color = Color.White)
+                        }
+                    }
+                ) {
+                    Text(uiState.error ?: "")
+                }
+            }
+        }
+    }
+    
+    // Add User Dialog
+    if (uiState.showAddDialog) {
+        AddUserDialog(
+            onDismiss = { viewModel.hideAddDialog() },
+            onConfirm = { nome, email, senha, perfil ->
+                viewModel.createUser(nome, email, senha, perfil)
+            }
+        )
+    }
+    
+    // Edit User Dialog
+    if (uiState.showEditDialog && uiState.selectedUser != null) {
+        EditUserDialog(
+            user = uiState.selectedUser!!,
+            onDismiss = { viewModel.hideEditDialog() },
+            onConfirm = { nome, email, perfil, ativo ->
+                viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo)
+            }
+        )
+    }
+}
+
+@Composable
+private fun UserCard(
+    user: UserDto,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = Color.White.copy(alpha = 0.1f)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Avatar
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(
+                        getPerfilColor(user.perfil).copy(alpha = 0.2f),
+                        RoundedCornerShape(24.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = getPerfilIcon(user.perfil),
+                    contentDescription = null,
+                    tint = getPerfilColor(user.perfil)
+                )
+            }
+            
+            Spacer(modifier = Modifier.width(16.dp))
+            
+            // Info
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = user.nome,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    if (!user.ativo) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "INATIVO",
+                            fontSize = 10.sp,
+                            color = Color.Red,
+                            modifier = Modifier
+                                .background(Color.Red.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = user.email,
+                    fontSize = 14.sp,
+                    color = Color.White.copy(alpha = 0.7f)
+                )
+                Text(
+                    text = getPerfilLabel(user.perfil),
+                    fontSize = 12.sp,
+                    color = getPerfilColor(user.perfil)
+                )
+            }
+            
+            // Actions
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35))
+            }
+            IconButton(onClick = { showDeleteConfirm = true }) {
+                Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = Color.Red)
+            }
+        }
+    }
+    
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Confirmar exclusão") },
+            text = { Text("Deseja realmente excluir o usuário ${user.nome}?") },
+            confirmButton = {
+                TextButton(onClick = { showDeleteConfirm = false; onDelete() }) {
+                    Text("Excluir", color = Color.Red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddUserDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (nome: String, email: String, senha: String, perfil: String) -> Unit
+) {
+    var nome by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var senha by remember { mutableStateOf("") }
+    var perfil by remember { mutableStateOf("garcom") }
+    var expanded by remember { mutableStateOf(false) }
+    
+    val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
+    
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Novo Usuário") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = nome,
+                    onValueChange = { nome = it },
+                    label = { Text("Nome") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = senha,
+                    onValueChange = { senha = it },
+                    label = { Text("Senha") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { expanded = !expanded }
+                ) {
+                    OutlinedTextField(
+                        value = getPerfilLabel(perfil),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Perfil") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        perfis.forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text(getPerfilLabel(p)) },
+                                onClick = { perfil = p; expanded = false }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(nome, email, senha, perfil) },
+                enabled = nome.isNotBlank() && email.isNotBlank() && senha.isNotBlank()
+            ) {
+                Text("Criar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditUserDialog(
+    user: UserDto,
+    onDismiss: () -> Unit,
+    onConfirm: (nome: String, email: String, perfil: String, ativo: Boolean) -> Unit
+) {
+    var nome by remember { mutableStateOf(user.nome) }
+    var email by remember { mutableStateOf(user.email) }
+    var perfil by remember { mutableStateOf(user.perfil) }
+    var ativo by remember { mutableStateOf(user.ativo) }
+    var expanded by remember { mutableStateOf(false) }
+    
+    val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
+    
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar Usuário") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = nome,
+                    onValueChange = { nome = it },
+                    label = { Text("Nome") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { expanded = !expanded }
+                ) {
+                    OutlinedTextField(
+                        value = getPerfilLabel(perfil),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Perfil") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        perfis.forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text(getPerfilLabel(p)) },
+                                onClick = { perfil = p; expanded = false }
+                            )
+                        }
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Ativo")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(checked = ativo, onCheckedChange = { ativo = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(nome, email, perfil, ativo) },
+                enabled = nome.isNotBlank() && email.isNotBlank()
+            ) {
+                Text("Salvar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+private fun getPerfilLabel(perfil: String): String = when (perfil) {
+    "admin" -> "Administrador"
+    "gerente" -> "Gerente"
+    "cheff" -> "Cozinha"
+    "garcom" -> "Garçom"
+    "caixa" -> "Caixa"
+    else -> perfil
+}
+
+private fun getPerfilColor(perfil: String): Color = when (perfil) {
+    "admin" -> Color(0xFFE91E63)
+    "gerente" -> Color(0xFF9C27B0)
+    "cheff" -> Color(0xFFFF9800)
+    "garcom" -> Color(0xFF4CAF50)
+    "caixa" -> Color(0xFF2196F3)
+    else -> Color.Gray
+}
+
+private fun getPerfilIcon(perfil: String): ImageVector = when (perfil) {
+    "admin" -> Icons.Default.AdminPanelSettings
+    "gerente" -> Icons.Default.SupervisorAccount
+    "cheff" -> Icons.Default.Restaurant
+    "garcom" -> Icons.Default.RoomService
+    "caixa" -> Icons.Default.PointOfSale
+    else -> Icons.Default.Person
+}
