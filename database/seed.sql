@@ -40,3 +40,13 @@ INSERT INTO mesas (id, loja_id, numero, status, capacidade, localizacao, qr_code
 ('c1000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 4, 'livre', 2, 'Varanda', 'MESA4-JKL012', true),
 ('c1000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 5, 'livre', 8, 'Area VIP', 'MESA5-MNO345', true)
 ON CONFLICT (id) DO NOTHING;
+
+-- Insert default users for testing
+-- Password for all users: admin123 (BCrypt hash)
+INSERT INTO usuarios (id, loja_id, email, nome, perfil, senha_hash, ativo) VALUES
+('d1000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'admin@restaurante.com', 'Administrador', 'admin', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZRGdjGj/n3.6hsLbjVLbtzLGjGK.e', true),
+('d1000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'gerente@restaurante.com', 'Gerente Silva', 'gerente', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZRGdjGj/n3.6hsLbjVLbtzLGjGK.e', true),
+('d1000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'cozinha@restaurante.com', 'Chef Carlos', 'cheff', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZRGdjGj/n3.6hsLbjVLbtzLGjGK.e', true),
+('d1000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'garcom@restaurante.com', 'Joao Garcom', 'garcom', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZRGdjGj/n3.6hsLbjVLbtzLGjGK.e', true),
+('d1000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'caixa@restaurante.com', 'Maria Caixa', 'caixa', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZRGdjGj/n3.6hsLbjVLbtzLGjGK.e', true)
+ON CONFLICT (id) DO NOTHING;

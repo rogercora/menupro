@@ -25,9 +25,12 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.menupro.mesadigital.data.model.UserProfile
 import com.menupro.mesadigital.ui.auth.LoginScreen
+import com.menupro.mesadigital.ui.auth.LoginViewModel
 import com.menupro.mesadigital.ui.cart.CartScreen
 import com.menupro.mesadigital.ui.cart.CartViewModel
+import com.menupro.mesadigital.ui.kitchen.KitchenScreen
 import com.menupro.mesadigital.ui.mesa.MenuScreen
 import com.menupro.mesadigital.ui.mesa.WelcomeScreen
 
@@ -65,12 +68,24 @@ fun MesaDigitalNavHost(
     ) {
         // Login screen
         composable(Routes.LOGIN) {
+            val loginViewModel: LoginViewModel = hiltViewModel()
+            
             LoginScreen(
                 onLoginSuccess = {
-                    navController.navigate(Routes.WELCOME) {
+                    // Navigate based on user profile
+                    val destination = when (loginViewModel.uiState.value.userProfile) {
+                        UserProfile.COZINHA -> Routes.KITCHEN
+                        UserProfile.GARCOM -> Routes.WAITER
+                        UserProfile.CAIXA -> Routes.CASHIER
+                        UserProfile.GERENTE -> Routes.MANAGER
+                        UserProfile.ADMIN -> Routes.ADMIN
+                        else -> Routes.WELCOME // Default for MESA profile
+                    }
+                    navController.navigate(destination) {
                         popUpTo(Routes.LOGIN) { inclusive = true }
                     }
-                }
+                },
+                viewModel = loginViewModel
             )
         }
         
@@ -141,6 +156,15 @@ fun MesaDigitalNavHost(
                     navController.popBackStack()
                 },
                 cartViewModel = cartViewModel
+            )
+        }
+        
+        // Staff routes
+        composable(Routes.KITCHEN) {
+            KitchenScreen(
+                onNavigateBack = {
+                    navController.popBackStack()
+                }
             )
         }
     }

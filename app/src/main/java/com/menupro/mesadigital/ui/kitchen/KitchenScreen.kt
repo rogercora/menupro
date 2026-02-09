@@ -1,0 +1,394 @@
+package com.menupro.mesadigital.ui.kitchen
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import java.util.concurrent.TimeUnit
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KitchenScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: KitchenViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    
+    // Auto-refresh timer
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30000) // Refresh every 30 seconds
+            viewModel.loadOrders()
+        }
+    }
+    
+    // Error snackbar
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(uiState.error) {
+        uiState.error?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearError()
+        }
+    }
+    
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.Restaurant,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Cozinha", fontWeight = FontWeight.Bold)
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                    }
+                },
+                actions = {
+                    // Filter chips
+                    FilterChip(
+                        selected = uiState.selectedFilter == null,
+                        onClick = { viewModel.setFilter(null) },
+                        label = { Text("Todos") },
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                    FilterChip(
+                        selected = uiState.selectedFilter == OrderType.MESA,
+                        onClick = { viewModel.setFilter(OrderType.MESA) },
+                        label = { Text("Mesa") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF4CAF50).copy(alpha = 0.2f)
+                        ),
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                    FilterChip(
+                        selected = uiState.selectedFilter == OrderType.DELIVERY,
+                        onClick = { viewModel.setFilter(OrderType.DELIVERY) },
+                        label = { Text("Delivery") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFFFF9800).copy(alpha = 0.2f)
+                        ),
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                    
+                    // Refresh button
+                    IconButton(onClick = { viewModel.loadOrders() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            )
+        }
+    ) { padding ->
+        if (uiState.isLoading && uiState.orders.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+        } else {
+            // Kanban columns
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Pending column
+                KanbanColumn(
+                    title = "Pendente",
+                    count = uiState.pendingOrders.size,
+                    color = Color(0xFFFFA726),
+                    orders = uiState.pendingOrders,
+                    modifier = Modifier.weight(1f),
+                    onStartPreparing = { viewModel.startPreparing(it) }
+                )
+                
+                // Preparing column
+                KanbanColumn(
+                    title = "Preparando",
+                    count = uiState.preparingOrders.size,
+                    color = Color(0xFF42A5F5),
+                    orders = uiState.preparingOrders,
+                    modifier = Modifier.weight(1f),
+                    onMarkReady = { viewModel.markAsReady(it) }
+                )
+                
+                // Ready column
+                KanbanColumn(
+                    title = "Pronto",
+                    count = uiState.readyOrders.size,
+                    color = Color(0xFF66BB6A),
+                    orders = uiState.readyOrders,
+                    modifier = Modifier.weight(1f),
+                    onMarkDelivered = { viewModel.markAsDelivered(it) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun KanbanColumn(
+    title: String,
+    count: Int,
+    color: Color,
+    orders: List<KitchenOrder>,
+    modifier: Modifier = Modifier,
+    onStartPreparing: ((String) -> Unit)? = null,
+    onMarkReady: ((String) -> Unit)? = null,
+    onMarkDelivered: ((String) -> Unit)? = null
+) {
+    Card(
+        modifier = modifier.fillMaxHeight(),
+        colors = CardDefaults.cardColors(
+            containerColor = color.copy(alpha = 0.1f)
+        )
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Column header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(color.copy(alpha = 0.3f))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = title,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = Color.Black
+                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(color),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = count.toString(),
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+            
+            // Orders list
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(orders, key = { it.id }) { order ->
+                    OrderCard(
+                        order = order,
+                        onStartPreparing = onStartPreparing,
+                        onMarkReady = onMarkReady,
+                        onMarkDelivered = onMarkDelivered
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrderCard(
+    order: KitchenOrder,
+    onStartPreparing: ((String) -> Unit)? = null,
+    onMarkReady: ((String) -> Unit)? = null,
+    onMarkDelivered: ((String) -> Unit)? = null
+) {
+    val typeColor = when (order.tipo) {
+        OrderType.MESA -> Color(0xFF4CAF50)
+        OrderType.DELIVERY -> Color(0xFFFF9800)
+        OrderType.PARA_LEVAR -> Color(0xFF9C27B0)
+    }
+    
+    // Calculate elapsed time
+    val elapsedMinutes = remember(order.horaPedido) {
+        val elapsed = System.currentTimeMillis() - order.horaPedido
+        TimeUnit.MILLISECONDS.toMinutes(elapsed)
+    }
+    
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            // Header row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Order number and type badge
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "#${order.numeroPedido}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = typeColor.copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = if (order.tipo == OrderType.MESA) "Mesa ${order.mesaNumero}" else order.tipo.displayName,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = typeColor
+                        )
+                    }
+                }
+                
+                // Timer
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.Timer,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = if (elapsedMinutes > 15) Color.Red else Color.Gray
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "${elapsedMinutes}min",
+                        fontSize = 14.sp,
+                        fontWeight = if (elapsedMinutes > 15) FontWeight.Bold else FontWeight.Normal,
+                        color = if (elapsedMinutes > 15) Color.Red else Color.Gray
+                    )
+                }
+            }
+            
+            // Customer name
+            if (!order.clienteNome.isNullOrBlank()) {
+                Text(
+                    text = order.clienteNome,
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            
+            Divider(modifier = Modifier.padding(vertical = 8.dp))
+            
+            // Items list
+            order.items.forEach { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${item.quantidade}x",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = item.nomeProduto,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (!item.observacao.isNullOrBlank()) {
+                    Text(
+                        text = "→ ${item.observacao}",
+                        fontSize = 12.sp,
+                        color = Color(0xFFE65100),
+                        modifier = Modifier.padding(start = 24.dp),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+            
+            // Action button
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            when (order.status) {
+                OrderStatus.PENDENTE -> {
+                    Button(
+                        onClick = { onStartPreparing?.invoke(order.id) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF42A5F5)
+                        )
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Iniciar Preparo")
+                    }
+                }
+                OrderStatus.PREPARANDO -> {
+                    Button(
+                        onClick = { onMarkReady?.invoke(order.id) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF66BB6A)
+                        )
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Marcar Pronto")
+                    }
+                }
+                OrderStatus.PRONTO -> {
+                    Button(
+                        onClick = { onMarkDelivered?.invoke(order.id) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF9E9E9E)
+                        )
+                    ) {
+                        Icon(Icons.Default.Done, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Entregue")
+                    }
+                }
+            }
+        }
+    }
+}

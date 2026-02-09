@@ -1,5 +1,6 @@
 package com.menupro.mesadigital.di
 
+import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.network.ApiClient
 import dagger.Module
 import dagger.Provides
@@ -13,7 +14,7 @@ object NetworkModule {
     
     @Provides
     @Singleton
-    fun provideApiClient(): ApiClient {
-        return ApiClient()
+    fun provideApiClient(authDataStore: AuthDataStore): ApiClient {
+        return ApiClient(authDataStore)
     }
 }

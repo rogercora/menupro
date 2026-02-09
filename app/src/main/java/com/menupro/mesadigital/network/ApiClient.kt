@@ -1,5 +1,6 @@
 package com.menupro.mesadigital.network
 
+import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.data.model.LoginRequest
 import com.menupro.mesadigital.data.model.LoginResponse
 import io.ktor.client.*
@@ -10,21 +11,45 @@ import io.ktor.client.plugins.logging.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class ApiClient @Inject constructor() {
+class ApiClient @Inject constructor(
+    private val authDataStore: AuthDataStore
+) {
     
     // Server IP - change to your server's IP on the network
     // Android emulator localhost alias: 10.0.2.2
     // Physical device: use your PC's local IP (e.g., 192.168.1.100)
     private val baseUrl = "http://10.0.2.2:8080"
     
-    // Token provider - will be set by AuthRepository
+    // Token provider - will be set by AuthRepository or restored from DataStore
     private var authToken: String? = null
+    
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    
+    init {
+        // Restore token from DataStore on initialization
+        scope.launch {
+            try {
+                authToken = authDataStore.getToken()
+                if (authToken != null) {
+                    Timber.d("Auth token restored from DataStore")
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to restore auth token")
+            }
+        }
+    }
     
     fun setAuthToken(token: String?) {
         authToken = token
@@ -43,9 +68,10 @@ class ApiClient @Inject constructor() {
         }
     }
     
-    // Helper to add auth header
-    private fun HttpRequestBuilder.addAuthHeader() {
-        authToken?.let {
+    // Helper to add auth header - also checks DataStore if token is null
+    private suspend fun HttpRequestBuilder.addAuthHeader() {
+        val token = authToken ?: authDataStore.getToken()
+        token?.let {
             header(HttpHeaders.Authorization, "Bearer $it")
         }
     }
@@ -112,6 +138,30 @@ class ApiClient @Inject constructor() {
         return try {
             client.get("$baseUrl/api/pedidos") {
                 addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    // ==================== KITCHEN ENDPOINTS ====================
+    
+    suspend fun getKitchenQueue(): ApiResponse<List<KitchenOrderApi>> {
+        return try {
+            client.get("$baseUrl/api/cozinha/fila") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun updateKitchenOrderStatus(orderId: String, status: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.patch("$baseUrl/api/cozinha/$orderId/status") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("status" to status))
             }.body()
         } catch (e: Exception) {
             ApiResponse(success = false, error = e.message)
@@ -198,4 +248,26 @@ data class PedidoApi(
     val total: Double,
     val horaPedido: String,
     val observacoes: String? = null
+)
+
+// ==================== KITCHEN DTOs ====================
+
+@Serializable
+data class KitchenOrderApi(
+    val id: String,
+    val numeroPedido: Int,
+    val tipo: String,
+    val mesaNumero: Int? = null,
+    val clienteNome: String? = null,
+    val status: String,
+    val itens: List<KitchenOrderItemApi>,
+    val horaPedido: Long
+)
+
+@Serializable
+data class KitchenOrderItemApi(
+    val id: String,
+    val nomeProduto: String,
+    val quantidade: Int,
+    val observacao: String? = null
 )
