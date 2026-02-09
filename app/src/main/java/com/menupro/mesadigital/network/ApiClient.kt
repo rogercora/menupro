@@ -6,6 +6,7 @@ import com.menupro.mesadigital.data.model.LoginResponse
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.android.*
+import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.logging.*
 import io.ktor.client.request.*
@@ -65,6 +66,11 @@ class ApiClient @Inject constructor(
         }
         install(Logging) {
             level = LogLevel.BODY
+        }
+        install(HttpTimeout) {
+            requestTimeoutMillis = 15000  // 15 seconds
+            connectTimeoutMillis = 10000  // 10 seconds
+            socketTimeoutMillis = 15000   // 15 seconds
         }
     }
     
@@ -159,45 +165,73 @@ class ApiClient @Inject constructor(
     
     suspend fun getUsers(): ApiResponse<List<UserApi>> {
         return try {
-            client.get("$baseUrl/api/usuarios") {
+            Timber.d("Fetching users from $baseUrl/api/usuarios")
+            val response = client.get("$baseUrl/api/usuarios") {
                 addAuthHeader()
-            }.body()
+            }
+            Timber.d("Users response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout fetching users")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error fetching users")
+            ApiResponse(success = false, error = "Erro: ${e.message}")
         }
     }
     
     suspend fun createUser(nome: String, email: String, senha: String, perfil: String): ApiResponse<Map<String, String>> {
         return try {
-            client.post("$baseUrl/api/usuarios") {
+            Timber.d("Creating user: $nome, $email, $perfil")
+            val response = client.post("$baseUrl/api/usuarios") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
                 setBody(mapOf("nome" to nome, "email" to email, "senha" to senha, "perfil" to perfil))
-            }.body()
+            }
+            Timber.d("Create user response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout creating user")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error creating user")
+            ApiResponse(success = false, error = "Erro ao criar usuário: ${e.message}")
         }
     }
     
     suspend fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean): ApiResponse<Map<String, String>> {
         return try {
-            client.put("$baseUrl/api/usuarios/$id") {
+            Timber.d("Updating user: $id")
+            val response = client.put("$baseUrl/api/usuarios/$id") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
                 setBody(mapOf("nome" to nome, "email" to email, "perfil" to perfil, "ativo" to ativo))
-            }.body()
+            }
+            Timber.d("Update user response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout updating user")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error updating user")
+            ApiResponse(success = false, error = "Erro ao atualizar: ${e.message}")
         }
     }
     
     suspend fun deleteUser(id: String): ApiResponse<Map<String, String>> {
         return try {
-            client.delete("$baseUrl/api/usuarios/$id") {
+            Timber.d("Deleting user: $id")
+            val response = client.delete("$baseUrl/api/usuarios/$id") {
                 addAuthHeader()
-            }.body()
+            }
+            Timber.d("Delete user response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout deleting user")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error deleting user")
+            ApiResponse(success = false, error = "Erro ao excluir: ${e.message}")
         }
     }
     
@@ -205,45 +239,73 @@ class ApiClient @Inject constructor(
     
     suspend fun getTables(): ApiResponse<List<TableApi>> {
         return try {
-            client.get("$baseUrl/api/mesas") {
+            Timber.d("Fetching tables")
+            val response = client.get("$baseUrl/api/mesas") {
                 addAuthHeader()
-            }.body()
+            }
+            Timber.d("Tables response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout fetching tables")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error fetching tables")
+            ApiResponse(success = false, error = "Erro: ${e.message}")
         }
     }
     
     suspend fun createTable(numero: Int, capacidade: Int, localizacao: String): ApiResponse<Map<String, String>> {
         return try {
-            client.post("$baseUrl/api/mesas") {
+            Timber.d("Creating table: $numero")
+            val response = client.post("$baseUrl/api/mesas") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
                 setBody(mapOf("numero" to numero, "capacidade" to capacidade, "localizacao" to localizacao))
-            }.body()
+            }
+            Timber.d("Create table response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout creating table")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error creating table")
+            ApiResponse(success = false, error = "Erro ao criar mesa: ${e.message}")
         }
     }
     
     suspend fun updateTable(id: String, numero: Int, capacidade: Int, localizacao: String, ativa: Boolean): ApiResponse<Map<String, String>> {
         return try {
-            client.put("$baseUrl/api/mesas/$id") {
+            Timber.d("Updating table: $id")
+            val response = client.put("$baseUrl/api/mesas/$id") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
                 setBody(mapOf("numero" to numero, "capacidade" to capacidade, "localizacao" to localizacao, "ativa" to ativa))
-            }.body()
+            }
+            Timber.d("Update table response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout updating table")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error updating table")
+            ApiResponse(success = false, error = "Erro ao atualizar: ${e.message}")
         }
     }
     
     suspend fun deleteTable(id: String): ApiResponse<Map<String, String>> {
         return try {
-            client.delete("$baseUrl/api/mesas/$id") {
+            Timber.d("Deleting table: $id")
+            val response = client.delete("$baseUrl/api/mesas/$id") {
                 addAuthHeader()
-            }.body()
+            }
+            Timber.d("Delete table response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout deleting table")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error deleting table")
+            ApiResponse(success = false, error = "Erro ao excluir: ${e.message}")
         }
     }
     
@@ -254,7 +316,8 @@ class ApiClient @Inject constructor(
         imagemUrl: String, tempoPreparo: Int, destaque: Boolean
     ): ApiResponse<Map<String, String>> {
         return try {
-            client.post("$baseUrl/api/produtos") {
+            Timber.d("Creating product: $nome")
+            val response = client.post("$baseUrl/api/produtos") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
                 setBody(mapOf(
@@ -262,9 +325,15 @@ class ApiClient @Inject constructor(
                     "categoriaId" to categoriaId, "imagemUrl" to imagemUrl,
                     "tempoPreparoEstimado" to tempoPreparo, "destaque" to destaque
                 ))
-            }.body()
+            }
+            Timber.d("Create product response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout creating product")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error creating product")
+            ApiResponse(success = false, error = "Erro ao criar produto: ${e.message}")
         }
     }
     
@@ -273,7 +342,8 @@ class ApiClient @Inject constructor(
         imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean
     ): ApiResponse<Map<String, String>> {
         return try {
-            client.put("$baseUrl/api/produtos/$id") {
+            Timber.d("Updating product: $id")
+            val response = client.put("$baseUrl/api/produtos/$id") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
                 setBody(mapOf(
@@ -282,19 +352,32 @@ class ApiClient @Inject constructor(
                     "tempoPreparoEstimado" to tempoPreparo, "disponivel" to disponivel,
                     "ativo" to ativo, "destaque" to destaque
                 ))
-            }.body()
+            }
+            Timber.d("Update product response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout updating product")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error updating product")
+            ApiResponse(success = false, error = "Erro ao atualizar: ${e.message}")
         }
     }
     
     suspend fun deleteProduct(id: String): ApiResponse<Map<String, String>> {
         return try {
-            client.delete("$baseUrl/api/produtos/$id") {
+            Timber.d("Deleting product: $id")
+            val response = client.delete("$baseUrl/api/produtos/$id") {
                 addAuthHeader()
-            }.body()
+            }
+            Timber.d("Delete product response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout deleting product")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            Timber.e(e, "Error deleting product")
+            ApiResponse(success = false, error = "Erro ao excluir: ${e.message}")
         }
     }
     

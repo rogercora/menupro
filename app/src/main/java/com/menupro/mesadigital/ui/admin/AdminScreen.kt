@@ -38,16 +38,27 @@ fun AdminScreen(
     onNavigateToOrders: () -> Unit,
     onNavigateToReports: () -> Unit,
     onNavigateToSettings: () -> Unit,
+    onNavigateToKitchen: () -> Unit = {},
+    onNavigateToWaiter: () -> Unit = {},
+    onNavigateToCashier: () -> Unit = {},
     onLogout: () -> Unit
 ) {
-    val menuItems = listOf(
+    // Operational items (quick access)
+    val operationalItems = listOf(
+        AdminMenuItem("Cozinha", "Ver fila de pedidos", Icons.Default.Restaurant, "kitchen", Color(0xFFFF9800)),
+        AdminMenuItem("Garçom", "Visão das mesas", Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
+        AdminMenuItem("Caixa", "Pagamentos", Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),
+    )
+    
+    // Admin items (configuration)
+    val adminItems = listOf(
         AdminMenuItem("Usuários", "Gerenciar funcionários", Icons.Default.People, "users", Color(0xFF4CAF50)),
         AdminMenuItem("Mesas", "Configurar mesas", Icons.Default.TableBar, "tables", Color(0xFF2196F3)),
-        AdminMenuItem("Produtos", "Cardápio e preços", Icons.Default.Restaurant, "products", Color(0xFFFF9800)),
+        AdminMenuItem("Produtos", "Cardápio e preços", Icons.Default.MenuBook, "products", Color(0xFFFF9800)),
         AdminMenuItem("Categorias", "Organizar cardápio", Icons.Default.Category, "categories", Color(0xFF9C27B0)),
         AdminMenuItem("Pedidos", "Histórico de pedidos", Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
-        AdminMenuItem("Relatórios", "Vendas e estatísticas", Icons.Default.BarChart, "reports", Color(0xFFE91E63)),
-        AdminMenuItem("Configurações", "Sistema e loja", Icons.Default.Settings, "settings", Color(0xFF607D8B)),
+        AdminMenuItem("Relatórios", "Vendas e estatísticas", Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
+        AdminMenuItem("Configurações", "Sistema e loja", Icons.Default.Settings, "settings", Color(0xFF795548)),
     )
 
     Scaffold(
@@ -87,7 +98,42 @@ fun AdminScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                items(menuItems) { item ->
+                // Section: Operacional
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        "Operacional",
+                        color = Color(0xFFFF6B35),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+                
+                items(operationalItems) { item ->
+                    AdminMenuCard(
+                        item = item,
+                        onClick = {
+                            when (item.route) {
+                                "kitchen" -> onNavigateToKitchen()
+                                "waiter" -> onNavigateToWaiter()
+                                "cashier" -> onNavigateToCashier()
+                            }
+                        }
+                    )
+                }
+                
+                // Section: Administração
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        "Administração",
+                        color = Color(0xFFFF6B35),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                    )
+                }
+                
+                items(adminItems) { item ->
                     AdminMenuCard(
                         item = item,
                         onClick = {

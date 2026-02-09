@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit
 @Composable
 fun KitchenScreen(
     onNavigateBack: () -> Unit,
+    onLogout: () -> Unit = {},
     viewModel: KitchenViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -96,6 +97,11 @@ fun KitchenScreen(
                     // Refresh button
                     IconButton(onClick = { viewModel.loadOrders() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                    }
+                    
+                    // Logout button
+                    IconButton(onClick = onLogout) {
+                        Icon(Icons.Default.Logout, contentDescription = "Sair", tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

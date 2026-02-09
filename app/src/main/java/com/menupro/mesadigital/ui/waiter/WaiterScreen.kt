@@ -1,0 +1,437 @@
+package com.menupro.mesadigital.ui.waiter
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import kotlinx.coroutines.delay
+
+data class TableStatus(
+    val id: String,
+    val numero: Int,
+    val status: String, // livre, ocupada, aguardando, conta_pedida
+    val clienteNome: String? = null,
+    val pedidosAtivos: Int = 0,
+    val tempoOcupacao: Int = 0, // minutos
+    val chamandoGarcom: Boolean = false
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WaiterScreen(
+    onLogout: () -> Unit,
+    viewModel: WaiterViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    
+    // Auto-refresh
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15000) // Refresh every 15 seconds
+            viewModel.loadTables()
+        }
+    }
+    
+    val snackbarHostState = remember { SnackbarHostState() }
+    
+    LaunchedEffect(uiState.error) {
+        uiState.error?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearError()
+        }
+    }
+    
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Garçom", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Visão das Mesas",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
+                    }
+                },
+                actions = {
+                    // Filter for tables calling waiter
+                    if (uiState.tables.any { it.chamandoGarcom }) {
+                        Badge(
+                            containerColor = Color.Red
+                        ) {
+                            Text(
+                                uiState.tables.count { it.chamandoGarcom }.toString(),
+                                color = Color.White
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            Icons.Default.NotificationsActive,
+                            contentDescription = "Chamados",
+                            tint = Color.Red
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    
+                    IconButton(onClick = { viewModel.loadTables() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                    }
+                    
+                    IconButton(onClick = onLogout) {
+                        Icon(Icons.Default.Logout, contentDescription = "Sair", tint = Color.Red)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF1A1A1A),
+                    titleContentColor = Color.White
+                )
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFF1A1A1A), Color(0xFF121212))
+                    )
+                )
+                .padding(padding)
+        ) {
+            if (uiState.isLoading && uiState.tables.isEmpty()) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = Color(0xFFFF6B35)
+                )
+            } else if (uiState.tables.isEmpty()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        Icons.Default.TableBar,
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        tint = Color.Gray
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        "Nenhuma mesa cadastrada",
+                        color = Color.Gray,
+                        fontSize = 16.sp
+                    )
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Summary row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        StatusSummaryChip(
+                            label = "Livres",
+                            count = uiState.tables.count { it.status == "livre" },
+                            color = Color(0xFF4CAF50)
+                        )
+                        StatusSummaryChip(
+                            label = "Ocupadas",
+                            count = uiState.tables.count { it.status == "ocupada" },
+                            color = Color(0xFF2196F3)
+                        )
+                        StatusSummaryChip(
+                            label = "Aguardando",
+                            count = uiState.tables.count { it.status == "aguardando" },
+                            color = Color(0xFFFF9800)
+                        )
+                        StatusSummaryChip(
+                            label = "Conta",
+                            count = uiState.tables.count { it.status == "conta_pedida" },
+                            color = Color(0xFFE91E63)
+                        )
+                    }
+                    
+                    // Tables grid
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 150.dp),
+                        contentPadding = PaddingValues(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(uiState.tables.sortedBy { it.numero }) { table ->
+                            TableCard(
+                                table = table,
+                                onClick = { viewModel.selectTable(table) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    // Table detail dialog
+    uiState.selectedTable?.let { table ->
+        TableDetailDialog(
+            table = table,
+            onDismiss = { viewModel.clearSelectedTable() },
+            onMarkAttended = { viewModel.markWaiterAttended(table.id) },
+            onRequestBill = { viewModel.requestBill(table.id) }
+        )
+    }
+}
+
+@Composable
+private fun StatusSummaryChip(
+    label: String,
+    count: Int,
+    color: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = color.copy(alpha = 0.2f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(color),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    count.toString(),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                label,
+                color = Color.White,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun TableCard(
+    table: TableStatus,
+    onClick: () -> Unit
+) {
+    val statusColor = when (table.status) {
+        "livre" -> Color(0xFF4CAF50)
+        "ocupada" -> Color(0xFF2196F3)
+        "aguardando" -> Color(0xFFFF9800)
+        "conta_pedida" -> Color(0xFFE91E63)
+        else -> Color.Gray
+    }
+    
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(120.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (table.chamandoGarcom) 
+                Color.Red.copy(alpha = 0.3f) 
+            else 
+                Color.White.copy(alpha = 0.1f)
+        ),
+        border = if (table.chamandoGarcom) 
+            androidx.compose.foundation.BorderStroke(2.dp, Color.Red)
+        else null
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Calling waiter indicator
+            if (table.chamandoGarcom) {
+                Icon(
+                    Icons.Default.NotificationsActive,
+                    contentDescription = "Chamando",
+                    tint = Color.Red,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(20.dp)
+                )
+            }
+            
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = "Mesa ${table.numero}",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(statusColor.copy(alpha = 0.3f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = when (table.status) {
+                                "livre" -> "Livre"
+                                "ocupada" -> "Ocupada"
+                                "aguardando" -> "Aguardando"
+                                "conta_pedida" -> "Conta"
+                                else -> table.status
+                            },
+                            fontSize = 10.sp,
+                            color = statusColor,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                
+                Column {
+                    if (table.pedidosAtivos > 0) {
+                        Text(
+                            text = "${table.pedidosAtivos} pedido(s)",
+                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.7f)
+                        )
+                    }
+                    if (table.status != "livre" && table.tempoOcupacao > 0) {
+                        Text(
+                            text = "${table.tempoOcupacao} min",
+                            fontSize = 12.sp,
+                            color = if (table.tempoOcupacao > 60) Color(0xFFFF9800) else Color.White.copy(alpha = 0.5f)
+                        )
+                    }
+                }
+            }
+            
+            // Status indicator bar at bottom
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(statusColor)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TableDetailDialog(
+    table: TableStatus,
+    onDismiss: () -> Unit,
+    onMarkAttended: () -> Unit,
+    onRequestBill: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.TableBar, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Mesa ${table.numero}")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (table.clienteNome != null) {
+                    Text("Cliente: ${table.clienteNome}")
+                }
+                Text("Status: ${table.status}")
+                if (table.pedidosAtivos > 0) {
+                    Text("Pedidos ativos: ${table.pedidosAtivos}")
+                }
+                if (table.tempoOcupacao > 0) {
+                    Text("Tempo: ${table.tempoOcupacao} minutos")
+                }
+                if (table.chamandoGarcom) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        color = Color.Red.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.NotificationsActive,
+                                contentDescription = null,
+                                tint = Color.Red
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Cliente chamando!", color = Color.Red)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                if (table.chamandoGarcom) {
+                    Button(
+                        onClick = {
+                            onMarkAttended()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
+                    ) {
+                        Text("Atendi")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                if (table.status == "ocupada") {
+                    Button(
+                        onClick = {
+                            onRequestBill()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE91E63))
+                    ) {
+                        Text("Pedir Conta")
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Fechar")
+            }
+        }
+    )
+}

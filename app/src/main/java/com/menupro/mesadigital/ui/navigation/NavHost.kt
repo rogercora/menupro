@@ -20,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -38,9 +39,13 @@ import com.menupro.mesadigital.ui.auth.LoginScreen
 import com.menupro.mesadigital.ui.auth.LoginViewModel
 import com.menupro.mesadigital.ui.cart.CartScreen
 import com.menupro.mesadigital.ui.cart.CartViewModel
+import com.menupro.mesadigital.ui.cashier.CashierScreen
 import com.menupro.mesadigital.ui.kitchen.KitchenScreen
+import com.menupro.mesadigital.ui.manager.ManagerScreen
 import com.menupro.mesadigital.ui.mesa.MenuScreen
 import com.menupro.mesadigital.ui.mesa.WelcomeScreen
+import com.menupro.mesadigital.ui.waiter.WaiterScreen
+import kotlinx.coroutines.launch
 
 /**
  * Navigation routes for MesaDigital Pro
@@ -86,14 +91,26 @@ fun MesaDigitalNavHost(
         else -> Routes.WELCOME
     }
     
+    // Shared LoginViewModel for logout functionality across screens
+    val loginViewModel: LoginViewModel = hiltViewModel()
+    val coroutineScope = rememberCoroutineScope()
+    
+    // Helper function to perform logout
+    val performLogout: () -> Unit = {
+        coroutineScope.launch {
+            loginViewModel.logout()
+            navController.navigate(Routes.LOGIN) {
+                popUpTo(0) { inclusive = true }
+            }
+        }
+    }
+    
     NavHost(
         navController = navController,
         startDestination = startDestination
     ) {
         // Login screen
         composable(Routes.LOGIN) {
-            val loginViewModel: LoginViewModel = hiltViewModel()
-            
             LoginScreen(
                 onLoginSuccess = {
                     // Navigate based on user profile
@@ -188,7 +205,20 @@ fun MesaDigitalNavHost(
             KitchenScreen(
                 onNavigateBack = {
                     navController.popBackStack()
-                }
+                },
+                onLogout = performLogout
+            )
+        }
+        
+        composable(Routes.WAITER) {
+            WaiterScreen(
+                onLogout = performLogout
+            )
+        }
+        
+        composable(Routes.CASHIER) {
+            CashierScreen(
+                onLogout = performLogout
             )
         }
         
@@ -202,11 +232,10 @@ fun MesaDigitalNavHost(
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
-                onLogout = {
-                    navController.navigate(Routes.LOGIN) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
+                onNavigateToKitchen = { navController.navigate(Routes.KITCHEN) },
+                onNavigateToWaiter = { navController.navigate(Routes.WAITER) },
+                onNavigateToCashier = { navController.navigate(Routes.CASHIER) },
+                onLogout = performLogout
             )
         }
         
@@ -242,21 +271,17 @@ fun MesaDigitalNavHost(
             PlaceholderScreen(title = "Configurações", onBack = { navController.popBackStack() })
         }
         
-        // Manager goes to Admin for now
+        // Manager - operational view (different from Admin)
         composable(Routes.MANAGER) {
-            AdminScreen(
-                onNavigateToUsers = { navController.navigate(Routes.ADMIN_USERS) },
+            ManagerScreen(
+                onNavigateToKitchen = { navController.navigate(Routes.KITCHEN) },
+                onNavigateToWaiter = { navController.navigate(Routes.WAITER) },
+                onNavigateToCashier = { navController.navigate(Routes.CASHIER) },
                 onNavigateToTables = { navController.navigate(Routes.ADMIN_TABLES) },
                 onNavigateToProducts = { navController.navigate(Routes.ADMIN_PRODUCTS) },
-                onNavigateToCategories = { navController.navigate(Routes.ADMIN_CATEGORIES) },
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
-                onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
-                onLogout = {
-                    navController.navigate(Routes.LOGIN) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
+                onLogout = performLogout
             )
         }
     }

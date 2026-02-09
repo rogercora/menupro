@@ -8,12 +8,54 @@ import com.menupro.server.models.CategoriaDTO
 import com.menupro.server.models.ProdutoDTO
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import org.jetbrains.exposed.sql.JoinType
-import org.jetbrains.exposed.sql.and
-import org.jetbrains.exposed.sql.selectAll
+import kotlinx.serialization.Serializable
+import org.jetbrains.exposed.sql.*
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import java.util.UUID
+
+@Serializable
+data class CreateProdutoRequest(
+    val nome: String,
+    val descricao: String? = null,
+    val preco: Double,
+    val categoriaId: String? = null,
+    val imagemUrl: String? = null,
+    val tempoPreparoEstimado: Int? = null,
+    val destaque: Boolean = false
+)
+
+@Serializable
+data class UpdateProdutoRequest(
+    val nome: String,
+    val descricao: String? = null,
+    val preco: Double,
+    val categoriaId: String? = null,
+    val imagemUrl: String? = null,
+    val tempoPreparoEstimado: Int? = null,
+    val disponivel: Boolean = true,
+    val ativo: Boolean = true,
+    val destaque: Boolean = false
+)
+
+@Serializable
+data class CreateCategoriaRequest(
+    val nome: String,
+    val descricao: String? = null,
+    val ordemExibicao: Int = 0,
+    val imagemUrl: String? = null
+)
+
+@Serializable
+data class UpdateCategoriaRequest(
+    val nome: String,
+    val descricao: String? = null,
+    val ordemExibicao: Int = 0,
+    val imagemUrl: String? = null,
+    val ativa: Boolean = true
+)
 
 fun Route.produtosRoutes() {
     route("/api/produtos") {
@@ -85,6 +127,87 @@ fun Route.produtosRoutes() {
                 )
             }
         }
+        
+        // POST create product
+        post {
+            try {
+                val request = call.receive<CreateProdutoRequest>()
+                val produtoId = UUID.randomUUID()
+                
+                dbQuery {
+                    Produtos.insert {
+                        it[id] = produtoId
+                        it[lojaId] = UUID.fromString("00000000-0000-0000-0000-000000000001")
+                        it[categoriaId] = request.categoriaId?.let { UUID.fromString(it) }
+                        it[nome] = request.nome
+                        it[descricao] = request.descricao
+                        it[precoBase] = request.preco.toBigDecimal()
+                        it[imagemUrl] = request.imagemUrl
+                        it[tempoPreparoEstimado] = request.tempoPreparoEstimado
+                        it[disponivel] = true
+                        it[ativo] = true
+                        it[destaque] = request.destaque
+                    }
+                }
+                
+                call.respond(HttpStatusCode.Created, mapOf("success" to true, "message" to "Produto criado", "id" to produtoId.toString()))
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+            }
+        }
+        
+        // PUT update product
+        put("/{id}") {
+            try {
+                val id = call.parameters["id"] ?: return@put call.respond(
+                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                )
+                val request = call.receive<UpdateProdutoRequest>()
+                
+                val updated = dbQuery {
+                    Produtos.update({ Produtos.id eq UUID.fromString(id) }) {
+                        it[categoriaId] = request.categoriaId?.let { UUID.fromString(it) }
+                        it[nome] = request.nome
+                        it[descricao] = request.descricao
+                        it[precoBase] = request.preco.toBigDecimal()
+                        it[imagemUrl] = request.imagemUrl
+                        it[tempoPreparoEstimado] = request.tempoPreparoEstimado
+                        it[disponivel] = request.disponivel
+                        it[ativo] = request.ativo
+                        it[destaque] = request.destaque
+                    }
+                }
+                
+                if (updated > 0) {
+                    call.respond(mapOf("success" to true, "message" to "Produto atualizado"))
+                } else {
+                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Produto não encontrado"))
+                }
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+            }
+        }
+        
+        // DELETE product
+        delete("/{id}") {
+            try {
+                val id = call.parameters["id"] ?: return@delete call.respond(
+                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                )
+                
+                val deleted = dbQuery {
+                    Produtos.deleteWhere { Produtos.id eq UUID.fromString(id) }
+                }
+                
+                if (deleted > 0) {
+                    call.respond(mapOf("success" to true, "message" to "Produto excluído"))
+                } else {
+                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Produto não encontrado"))
+                }
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+            }
+        }
     }
     
     route("/api/categorias") {
@@ -112,6 +235,79 @@ fun Route.produtosRoutes() {
                     HttpStatusCode.InternalServerError,
                     ApiResponse<List<CategoriaDTO>>(success = false, error = e.message)
                 )
+            }
+        }
+        
+        // POST create category
+        post {
+            try {
+                val request = call.receive<CreateCategoriaRequest>()
+                val categoriaId = UUID.randomUUID()
+                
+                dbQuery {
+                    Categorias.insert {
+                        it[id] = categoriaId
+                        it[lojaId] = UUID.fromString("00000000-0000-0000-0000-000000000001")
+                        it[nome] = request.nome
+                        it[descricao] = request.descricao
+                        it[ordemExibicao] = request.ordemExibicao
+                        it[imagemUrl] = request.imagemUrl
+                        it[ativa] = true
+                    }
+                }
+                
+                call.respond(HttpStatusCode.Created, mapOf("success" to true, "message" to "Categoria criada", "id" to categoriaId.toString()))
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+            }
+        }
+        
+        // PUT update category
+        put("/{id}") {
+            try {
+                val id = call.parameters["id"] ?: return@put call.respond(
+                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                )
+                val request = call.receive<UpdateCategoriaRequest>()
+                
+                val updated = dbQuery {
+                    Categorias.update({ Categorias.id eq UUID.fromString(id) }) {
+                        it[nome] = request.nome
+                        it[descricao] = request.descricao
+                        it[ordemExibicao] = request.ordemExibicao
+                        it[imagemUrl] = request.imagemUrl
+                        it[ativa] = request.ativa
+                    }
+                }
+                
+                if (updated > 0) {
+                    call.respond(mapOf("success" to true, "message" to "Categoria atualizada"))
+                } else {
+                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Categoria não encontrada"))
+                }
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+            }
+        }
+        
+        // DELETE category
+        delete("/{id}") {
+            try {
+                val id = call.parameters["id"] ?: return@delete call.respond(
+                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                )
+                
+                val deleted = dbQuery {
+                    Categorias.deleteWhere { Categorias.id eq UUID.fromString(id) }
+                }
+                
+                if (deleted > 0) {
+                    call.respond(mapOf("success" to true, "message" to "Categoria excluída"))
+                } else {
+                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Categoria não encontrada"))
+                }
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
             }
         }
     }
