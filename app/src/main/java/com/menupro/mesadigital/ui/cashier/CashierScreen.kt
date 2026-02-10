@@ -40,6 +40,7 @@ data class CashierOrder(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CashierScreen(
+    onNavigateBack: () -> Unit = {},
     onLogout: () -> Unit,
     viewModel: CashierViewModel = hiltViewModel()
 ) {
@@ -82,6 +83,11 @@ fun CashierScreen(
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
                     }
                 },
                 actions = {

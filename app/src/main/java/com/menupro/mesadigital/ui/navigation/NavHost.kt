@@ -212,12 +212,18 @@ fun MesaDigitalNavHost(
         
         composable(Routes.WAITER) {
             WaiterScreen(
+                onNavigateBack = {
+                    navController.popBackStack()
+                },
                 onLogout = performLogout
             )
         }
         
         composable(Routes.CASHIER) {
             CashierScreen(
+                onNavigateBack = {
+                    navController.popBackStack()
+                },
                 onLogout = performLogout
             )
         }

@@ -36,6 +36,7 @@ data class TableStatus(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WaiterScreen(
+    onNavigateBack: () -> Unit = {},
     onLogout: () -> Unit,
     viewModel: WaiterViewModel = hiltViewModel()
 ) {
@@ -70,6 +71,11 @@ fun WaiterScreen(
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
                     }
                 },
                 actions = {
