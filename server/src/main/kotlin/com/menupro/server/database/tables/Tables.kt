@@ -61,6 +61,9 @@ object Pedidos : UUIDTable("pedidos") {
     val taxaServicoValor = decimal("taxa_servico_valor", 10, 2).default(java.math.BigDecimal.ZERO)
     val valorTotal = decimal("valor_total", 10, 2)
     val observacoesGerais = text("observacoes_gerais").nullable()
+    val statusPagamento = varchar("status_pagamento", 20).default("pendente")
+    val formaPagamento = varchar("forma_pagamento", 30).nullable()
+    val pagoEm = timestamp("pago_em").nullable()
     val createdAt = timestamp("created_at").default(Instant.now())
 }
 

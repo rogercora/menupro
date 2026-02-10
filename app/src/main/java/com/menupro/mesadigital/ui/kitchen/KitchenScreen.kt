@@ -368,7 +368,7 @@ private fun OrderCard(
                         Text("Iniciar Preparo")
                     }
                 }
-                OrderStatus.PREPARANDO -> {
+                OrderStatus.EM_PREPARO -> {
                     Button(
                         onClick = { onMarkReady?.invoke(order.id) },
                         modifier = Modifier.fillMaxWidth(),

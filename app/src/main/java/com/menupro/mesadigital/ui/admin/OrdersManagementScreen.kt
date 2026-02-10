@@ -66,7 +66,15 @@ data class AdminOrderDto(
     val total: Double,
     val horaPedido: String,
     val observacoes: String?,
-    val itensResumo: String
+    val itensResumo: String,
+    val itens: List<AdminOrderItemDto>
+)
+
+data class AdminOrderItemDto(
+    val nomeProduto: String,
+    val quantidade: Int,
+    val precoTotal: Double,
+    val observacao: String?
 )
 
 data class OrdersUiState(
@@ -75,7 +83,8 @@ data class OrdersUiState(
     val error: String? = null,
     val selectedStatusFilter: String? = null,
     val mesaFilter: String = "",
-    val selectedOrder: AdminOrderDto? = null
+    val selectedOrder: AdminOrderDto? = null,
+    val isUpdatingStatus: Boolean = false
 )
 
 @HiltViewModel
@@ -136,12 +145,50 @@ class OrdersViewModel @Inject constructor(
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
     }
+
+    fun cancelOrder(orderId: String, motivo: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isUpdatingStatus = true)
+            try {
+                val response = apiClient.updateOrderStatus(orderId, "cancelado", motivo)
+                if (response.success) {
+                    loadOrders()
+                    _uiState.value = _uiState.value.copy(
+                        isUpdatingStatus = false,
+                        selectedOrder = null
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        isUpdatingStatus = false,
+                        error = response.message ?: response.error
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isUpdatingStatus = false,
+                    error = e.message
+                )
+            }
+        }
+    }
 }
 
 private fun PedidoApi.toAdminDto(): AdminOrderDto {
-    // itensResumo: como ainda não retornamos itens no PedidoApi,
-    // usamos observações ou uma string simples
-    val resumo = observacoes ?: ""
+    val itensDto = itens.map {
+        AdminOrderItemDto(
+            nomeProduto = it.nomeProduto,
+            quantidade = it.quantidade,
+            precoTotal = it.precoTotal,
+            observacao = it.observacao
+        )
+    }
+    val resumo = if (itensDto.isNotEmpty()) {
+        itensDto.joinToString(separator = ", ") { item ->
+            "${item.quantidade}x ${item.nomeProduto}"
+        }
+    } else {
+        observacoes ?: ""
+    }
     return AdminOrderDto(
         id = id,
         numeroPedido = numeroPedido,
@@ -154,7 +201,8 @@ private fun PedidoApi.toAdminDto(): AdminOrderDto {
         total = total,
         horaPedido = horaPedido,
         observacoes = observacoes,
-        itensResumo = resumo
+        itensResumo = resumo,
+        itens = itensDto
     )
 }
 
@@ -278,7 +326,9 @@ fun OrdersManagementScreen(
     uiState.selectedOrder?.let { selected ->
         OrderDetailsDialog(
             order = selected,
-            onDismiss = { viewModel.clearSelectedOrder() }
+            onDismiss = { viewModel.clearSelectedOrder() },
+            onCancelOrder = { orderId, reason -> viewModel.cancelOrder(orderId, reason) },
+            isCancelling = uiState.isUpdatingStatus
         )
     }
 }
@@ -319,7 +369,7 @@ private fun FiltersRow(
             val statuses = listOf(
                 null to "Todos",
                 "pendente" to "Pendentes",
-                "preparando" to "Preparando",
+                "em_preparo" to "Preparando",
                 "pronto" to "Prontos",
                 "entregue" to "Entregues",
                 "cancelado" to "Cancelados"
@@ -482,8 +532,13 @@ private fun OrderRowCard(
 @Composable
 private fun OrderDetailsDialog(
     order: AdminOrderDto,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onCancelOrder: (orderId: String, motivo: String) -> Unit,
+    isCancelling: Boolean
 ) {
+    var cancelReason by remember { mutableStateOf("") }
+    var showCancelError by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -527,11 +582,78 @@ private fun OrderDetailsDialog(
                     )
                     Text(order.observacoes)
                 }
+
+                if (order.itens.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Itens do pedido:",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    order.itens.forEach { item ->
+                        Text(
+                            text = "${item.quantidade}x ${item.nomeProduto} - R$ %.2f".format(item.precoTotal)
+                        )
+                        if (item.observacao?.isNotBlank() == true) {
+                            Text(
+                                text = "Obs: ${item.observacao}",
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+
+                if (!order.status.equals("cancelado", ignoreCase = true)) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Motivo do cancelamento",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    OutlinedTextField(
+                        value = cancelReason,
+                        onValueChange = {
+                            cancelReason = it
+                            if (showCancelError && it.isNotBlank()) {
+                                showCancelError = false
+                            }
+                        },
+                        label = { Text("Descreva o motivo") },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (showCancelError) {
+                        Text(
+                            text = "Informe um motivo para cancelar.",
+                            color = Color.Red,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Fechar")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!order.status.equals("cancelado", ignoreCase = true)) {
+                    TextButton(
+                        onClick = {
+                            if (cancelReason.isBlank()) {
+                                showCancelError = true
+                            } else {
+                                onCancelOrder(order.id, cancelReason)
+                            }
+                        },
+                        enabled = !isCancelling
+                    ) {
+                        Text(
+                            text = if (isCancelling) "Cancelando..." else "Cancelar pedido",
+                            color = Color.Red
+                        )
+                    }
+                }
+                TextButton(onClick = onDismiss, enabled = !isCancelling) {
+                    Text("Fechar")
+                }
             }
         }
     )

@@ -87,9 +87,21 @@ class WaiterViewModel @Inject constructor(
     
     fun requestBill(tableId: String) {
         viewModelScope.launch {
-            // TODO: Call API to request bill for table
-            // For now, just reload tables
-            loadTables()
+            try {
+                val response = apiClient.requestBillForTable(tableId)
+                if (response.success) {
+                    loadTables()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = response.error ?: "Erro ao pedir conta"
+                    )
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Error requesting bill")
+                _uiState.value = _uiState.value.copy(
+                    error = "Erro ao pedir conta: ${e.message}"
+                )
+            }
         }
     }
     

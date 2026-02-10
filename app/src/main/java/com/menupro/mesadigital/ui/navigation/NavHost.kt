@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -26,10 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavType
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.menupro.mesadigital.data.model.UserProfile
 import com.menupro.mesadigital.ui.admin.AdminScreen
 import com.menupro.mesadigital.ui.admin.UsersManagementScreen
@@ -45,6 +48,7 @@ import com.menupro.mesadigital.ui.cashier.CashierScreen
 import com.menupro.mesadigital.ui.kitchen.KitchenScreen
 import com.menupro.mesadigital.ui.manager.ManagerScreen
 import com.menupro.mesadigital.ui.mesa.MenuScreen
+import com.menupro.mesadigital.ui.mesa.MenuViewModel
 import com.menupro.mesadigital.ui.mesa.WelcomeScreen
 import com.menupro.mesadigital.ui.waiter.WaiterScreen
 import kotlinx.coroutines.launch
@@ -67,6 +71,9 @@ object Routes {
     // Staff routes
     const val KITCHEN = "kitchen"
     const val WAITER = "waiter"
+    const val WAITER_ORDER = "waiter_order/{mesaNumero}"
+    const val WAITER_ORDER_MENU = "waiter_order_menu"
+    const val WAITER_ORDER_CART = "waiter_order_cart"
     const val CASHIER = "cashier"
     const val MANAGER = "manager"
     const val ADMIN = "admin"
@@ -217,8 +224,68 @@ fun MesaDigitalNavHost(
                 onNavigateBack = {
                     navController.popBackStack()
                 },
-                onLogout = performLogout
+                onLogout = performLogout,
+                onFazerPedido = { mesaNumero, clienteNome ->
+                    val encoded = clienteNome?.let { java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
+                    navController.navigate("waiter_order/$mesaNumero?cliente=$encoded")
+                }
             )
+        }
+        
+        composable(
+            route = "waiter_order/{mesaNumero}?cliente={cliente}",
+            arguments = listOf(
+                navArgument("mesaNumero") {
+                    type = NavType.IntType
+                    defaultValue = 1
+                },
+                navArgument("cliente") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                }
+            )
+        ) { backStackEntry ->
+            val mesaNumero = backStackEntry.arguments?.getInt("mesaNumero") ?: 1
+            val cliente = backStackEntry.arguments?.getString("cliente").orEmpty()
+            val waiterOrderNavController = rememberNavController()
+            val cartViewModel: CartViewModel = hiltViewModel(backStackEntry)
+            
+            LaunchedEffect(mesaNumero, cliente) {
+                cartViewModel.setTableNumber(mesaNumero)
+                cartViewModel.setCustomerName(
+                    if (cliente.isNotBlank()) java.net.URLDecoder.decode(cliente, "UTF-8")
+                    else "Mesa $mesaNumero"
+                )
+            }
+            
+            NavHost(
+                navController = waiterOrderNavController,
+                startDestination = Routes.WAITER_ORDER_MENU
+            ) {
+                composable(Routes.WAITER_ORDER_MENU) {
+                    val menuViewModel: MenuViewModel = hiltViewModel()
+                    MenuScreen(
+                        onNavigateToCart = {
+                            waiterOrderNavController.navigate(Routes.WAITER_ORDER_CART)
+                        },
+                        onNavigateBack = {
+                            navController.popBackStack()
+                        },
+                        onNavigateToOrders = null,
+                        cartViewModel = cartViewModel,
+                        menuViewModel = menuViewModel
+                    )
+                }
+                composable(Routes.WAITER_ORDER_CART) {
+                    CartScreen(
+                        onNavigateBack = { waiterOrderNavController.popBackStack() },
+                        onOrderSent = {
+                            navController.popBackStack(Routes.WAITER, false)
+                        },
+                        viewModel = cartViewModel
+                    )
+                }
+            }
         }
         
         composable(Routes.CASHIER) {

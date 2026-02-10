@@ -242,6 +242,26 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = e.message)
         }
     }
+
+    suspend fun updateOrderStatus(
+        orderId: String,
+        status: String,
+        motivo: String? = null
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.patch("$baseUrl/api/pedidos/$orderId/status") {
+                addAuthHeader()
+                url {
+                    parameters.append("status", status)
+                    if (!motivo.isNullOrBlank()) {
+                        parameters.append("motivo", motivo)
+                    }
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
     
     // ==================== ADMIN - USERS ENDPOINTS ====================
     
@@ -396,6 +416,19 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = "Erro ao excluir: ${e.message}")
         }
     }
+
+    suspend fun requestBillForTable(tableId: String): ApiResponse<Map<String, String>> {
+        return try {
+            Timber.d("Requesting bill for table: $tableId")
+            val response = client.post("$baseUrl/api/mesas/$tableId/pedir-conta") {
+                addAuthHeader()
+            }
+            response.body()
+        } catch (e: Exception) {
+            Timber.e(e, "Error requesting bill for table")
+            ApiResponse(success = false, error = "Erro ao pedir conta: ${e.message}")
+        }
+    }
     
     // ==================== ADMIN - PRODUCTS ENDPOINTS ====================
     
@@ -498,6 +531,40 @@ class ApiClient @Inject constructor(
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
                 setBody(mapOf("status" to status))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    // ==================== CASHIER (CAIXA) ENDPOINTS ====================
+
+    suspend fun getCashierOrders(
+        statusPagamento: String? = null
+    ): ApiResponse<List<CashierOrderApi>> {
+        return try {
+            client.get("$baseUrl/api/caixa/pedidos") {
+                addAuthHeader()
+                if (statusPagamento != null) {
+                    url {
+                        parameters.append("status_pagamento", statusPagamento)
+                    }
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun registerPayment(
+        orderId: String,
+        formaPagamento: String
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/caixa/pedidos/$orderId/pagamento") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("formaPagamento" to formaPagamento))
             }.body()
         } catch (e: Exception) {
             ApiResponse(success = false, error = e.message)
@@ -608,12 +675,31 @@ data class PedidoApi(
     val mesaNumero: Int? = null,
     val clienteNome: String?,
     val status: String,
+    val itens: List<PedidoItemApi> = emptyList(),
     val subtotal: Double,
     val taxaServico: Double,
     val desconto: Double,
     val total: Double,
     val horaPedido: String,
     val observacoes: String? = null
+)
+
+@Serializable
+data class PedidoItemVariacaoApi(
+    val nomeVariacao: String,
+    val nomeOpcao: String,
+    val precoAdicional: Double = 0.0
+)
+
+@Serializable
+data class PedidoItemApi(
+    val produtoId: String,
+    val nomeProduto: String,
+    val quantidade: Int,
+    val precoUnitario: Double,
+    val precoTotal: Double,
+    val observacao: String? = null,
+    val variacoes: List<PedidoItemVariacaoApi> = emptyList()
 )
 
 // ==================== KITCHEN DTOs ====================
@@ -636,6 +722,26 @@ data class KitchenOrderItemApi(
     val nomeProduto: String,
     val quantidade: Int,
     val observacao: String? = null
+)
+
+// ==================== CASHIER DTOs ====================
+
+@Serializable
+data class CashierOrderApi(
+    val id: String,
+    val numeroPedido: Int,
+    val mesaNumero: Int? = null,
+    val clienteNome: String? = null,
+    val tipo: String,
+    val statusPedido: String,
+    val statusPagamento: String,
+    val subtotal: Double,
+    val taxaServico: Double,
+    val desconto: Double,
+    val total: Double,
+    val horaPedido: String,
+    val formaPagamento: String? = null,
+    val pagoEm: String? = null
 )
 
 // ==================== REQUEST BODIES ====================

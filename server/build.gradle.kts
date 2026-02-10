@@ -72,3 +72,20 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
+
+// Task para executar migração do banco
+tasks.register<JavaExec>("runMigration") {
+    group = "database"
+    description = "Executa migração do banco de dados"
+    mainClass.set("com.menupro.server.database.RunMigrationKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
+// Task para criar pedido de teste
+tasks.register<JavaExec>("createTestOrder") {
+    group = "database"
+    description = "Cria pedido de teste (Mesa 1, Cliente Roger)"
+    mainClass.set("com.menupro.server.database.RunMigrationKt")
+    classpath = sourceSets["main"].runtimeClasspath
+    args = listOf("create_test_order.sql")
+}

@@ -110,7 +110,14 @@ fun Route.cozinhaRoutes() {
             
             try {
                 val request = call.receive<UpdateStatusRequest>()
-                val validStatuses = listOf("pendente", "preparando", "pronto", "entregue", "cancelado")
+                val validStatuses = listOf(
+                    "pendente",
+                    "em_preparo",
+                    "pronto",
+                    "em_entrega",
+                    "entregue",
+                    "cancelado"
+                )
                 
                 if (request.status !in validStatuses) {
                     call.respond(
@@ -127,9 +134,9 @@ fun Route.cozinhaRoutes() {
                     val count = Pedidos.update({ Pedidos.id eq orderUUID }) {
                         it[status] = request.status
                         
-                        // Set timestamps based on status
+                        // Set timestamps based on status_pedido
                         when (request.status) {
-                            "preparando" -> it[horaInicioPreparo] = Instant.now()
+                            "em_preparo" -> it[horaInicioPreparo] = Instant.now()
                             "pronto" -> it[horaPronto] = Instant.now()
                         }
                     }
@@ -170,9 +177,13 @@ fun Route.cozinhaRoutes() {
         get("/stats") {
             try {
                 val stats = dbQuery {
-                    val pendingCount = Pedidos.select { Pedidos.status eq "pendente" }.count()
-                    val preparingCount = Pedidos.select { Pedidos.status eq "preparando" }.count()
-                    val readyCount = Pedidos.select { Pedidos.status eq "pronto" }.count()
+                    // Evitar comparar ENUM status_pedido diretamente com string no SQL:
+                    // trazemos todos e contamos em Kotlin.
+                    val all = Pedidos.selectAll().toList()
+
+                    val pendingCount = all.count { it[Pedidos.status] == "pendente" }
+                    val preparingCount = all.count { it[Pedidos.status] == "em_preparo" }
+                    val readyCount = all.count { it[Pedidos.status] == "pronto" }
                     
                     mapOf(
                         "pendente" to pendingCount,

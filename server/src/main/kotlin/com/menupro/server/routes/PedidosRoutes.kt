@@ -153,23 +153,31 @@ fun Route.pedidosRoutes() {
             
             try {
                 val pedidos = dbQuery {
-                    var query = Pedidos.selectAll()
-                    
-                    if (mesaNumero != null) {
+                    val baseQuery = Pedidos.selectAll()
+
+                    val rows = if (mesaNumero != null) {
                         val mesaId = Mesas.selectAll().where { Mesas.numero eq mesaNumero }
                             .firstOrNull()?.get(Mesas.id)?.value
                         if (mesaId != null) {
-                            query = query.andWhere { Pedidos.mesaId eq mesaId }
+                            baseQuery.andWhere { Pedidos.mesaId eq mesaId }
+                        } else {
+                            baseQuery
                         }
+                    } else {
+                        baseQuery
                     }
-                    
-                    if (statusParam != null) {
-                        query = query.andWhere { Pedidos.status eq statusParam }
-                    }
-                    
-                    query.orderBy(Pedidos.horaPedido, SortOrder.DESC)
+                        .orderBy(Pedidos.horaPedido, SortOrder.DESC)
                         .limit(50)
-                        .map { row ->
+                        .toList()
+
+                    // Filtro por status aplicado em Kotlin para evitar problemas com ENUM
+                    val filtered = if (!statusParam.isNullOrBlank()) {
+                        rows.filter { it[Pedidos.status] == statusParam }
+                    } else {
+                        rows
+                    }
+
+                    filtered.map { row ->
                             val pedidoId = row[Pedidos.id].value
                             
                             // Get order items
@@ -225,6 +233,7 @@ fun Route.pedidosRoutes() {
         patch("/{id}/status") {
             val pedidoId = call.parameters["id"]
             val newStatus = call.request.queryParameters["status"]
+            val cancelReason = call.request.queryParameters["motivo"]
             
             if (pedidoId == null || newStatus == null) {
                 call.respond(
@@ -236,16 +245,40 @@ fun Route.pedidosRoutes() {
             
             try {
                 dbQuery {
-                    Pedidos.update({ Pedidos.id eq UUID.fromString(pedidoId) }) {
+                    val idUuid = UUID.fromString(pedidoId)
+                    val existingObs = Pedidos
+                        .slice(Pedidos.observacoesGerais)
+                        .select { Pedidos.id eq idUuid }
+                        .firstOrNull()
+                        ?.get(Pedidos.observacoesGerais)
+                    
+                    Pedidos.update({ Pedidos.id eq idUuid }) {
                         it[status] = newStatus
                         when (newStatus) {
                             "em_preparo" -> it[horaInicioPreparo] = Instant.now()
                             "pronto" -> it[horaPronto] = Instant.now()
+                            "cancelado" -> {
+                                if (!cancelReason.isNullOrBlank()) {
+                                    val base = existingObs ?: ""
+                                    val appended = if (base.isBlank()) {
+                                        "Cancelado: $cancelReason"
+                                    } else {
+                                        "$base\n\nCancelado: $cancelReason"
+                                    }
+                                    it[observacoesGerais] = appended
+                                }
+                            }
                         }
                     }
                 }
                 
-                call.respond(ApiResponse<Unit>(success = true, message = "Status atualizado para: $newStatus"))
+                call.respond(
+                    ApiResponse<Map<String, String>>(
+                        success = true,
+                        data = mapOf("status" to newStatus),
+                        message = "Status atualizado para: $newStatus"
+                    )
+                )
             } catch (e: Exception) {
                 call.respond(
                     HttpStatusCode.InternalServerError,

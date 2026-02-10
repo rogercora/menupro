@@ -38,7 +38,7 @@ class CashierViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true)
             
             try {
-                val response = apiClient.getOrders()
+                val response = apiClient.getCashierOrders()
                 
                 if (response.success && response.data != null) {
                     val allOrders = response.data.map { order ->
@@ -47,23 +47,23 @@ class CashierViewModel @Inject constructor(
                             numeroPedido = order.numeroPedido,
                             mesaNumero = order.mesaNumero,
                             clienteNome = order.clienteNome,
-                            tipo = if (order.mesaNumero != null) "mesa" else "para_levar",
-                            status = order.status,
+                            tipo = order.tipo,
+                            status = order.statusPagamento,
                             subtotal = order.subtotal,
                             taxaServico = order.taxaServico,
                             desconto = order.desconto,
                             total = order.total,
                             horaPedido = order.horaPedido,
-                            formaPagamento = null // TODO: get from payment record
+                            formaPagamento = order.formaPagamento
                         )
                     }
                     
                     // Separate pending and paid orders
                     val pending = allOrders.filter { 
-                        it.status in listOf("pronto", "entregue", "conta_pedida") 
+                        it.status == "pendente"
                     }
                     val paid = allOrders.filter { 
-                        it.status == "pago" || it.status == "finalizado" 
+                        it.status == "pago"
                     }
                     
                     val totalToday = paid.sumOf { it.total }
@@ -103,16 +103,20 @@ class CashierViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true)
             
             try {
-                // TODO: Call API to process payment
-                // For now, simulate success
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    successMessage = "Pagamento registrado com sucesso!",
-                    selectedOrder = null
-                )
-                
-                // Reload orders
-                loadOrders()
+                val response = apiClient.registerPayment(orderId, paymentMethod)
+                if (response.success) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        successMessage = "Pagamento registrado com sucesso!",
+                        selectedOrder = null
+                    )
+                    loadOrders()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = response.error ?: "Erro ao processar pagamento"
+                    )
+                }
             } catch (e: Exception) {
                 Timber.e(e, "Error processing payment")
                 _uiState.value = _uiState.value.copy(

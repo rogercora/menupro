@@ -38,6 +38,7 @@ data class TableStatus(
 fun WaiterScreen(
     onNavigateBack: () -> Unit = {},
     onLogout: () -> Unit,
+    onFazerPedido: (mesaNumero: Int, clienteNome: String?) -> Unit = { _, _ -> },
     viewModel: WaiterViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -202,7 +203,11 @@ fun WaiterScreen(
             table = table,
             onDismiss = { viewModel.clearSelectedTable() },
             onMarkAttended = { viewModel.markWaiterAttended(table.id) },
-            onRequestBill = { viewModel.requestBill(table.id) }
+            onRequestBill = { viewModel.requestBill(table.id) },
+            onFazerPedido = {
+                viewModel.clearSelectedTable()
+                onFazerPedido(table.numero, table.clienteNome)
+            }
         )
     }
 }
@@ -362,7 +367,8 @@ private fun TableDetailDialog(
     table: TableStatus,
     onDismiss: () -> Unit,
     onMarkAttended: () -> Unit,
-    onRequestBill: () -> Unit
+    onRequestBill: () -> Unit,
+    onFazerPedido: () -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -418,6 +424,18 @@ private fun TableDetailDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
                     ) {
                         Text("Atendi")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                if (table.status == "ocupada" || table.status == "livre") {
+                    Button(
+                        onClick = {
+                            onFazerPedido()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
+                    ) {
+                        Text("Fazer pedido")
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                 }

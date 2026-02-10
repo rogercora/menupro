@@ -185,6 +185,7 @@ CREATE INDEX idx_opcoes_disponivel ON opcoes_variacao(disponivel);
 CREATE TYPE tipo_pedido AS ENUM ('mesa', 'delivery', 'para_levar');
 CREATE TYPE origem_pedido AS ENUM ('tablet_mesa', 'tablet_garcom', 'ifood', 'uber_eats', 'whatsapp', 'site_proprio', 'telefone', 'balcao');
 CREATE TYPE status_pedido AS ENUM ('pendente', 'em_preparo', 'pronto', 'em_entrega', 'entregue', 'cancelado');
+CREATE TYPE status_pagamento AS ENUM ('pendente', 'pago', 'cancelado');
 
 CREATE TABLE pedidos (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -211,6 +212,9 @@ CREATE TABLE pedidos (
     taxa_entrega DECIMAL(10,2) DEFAULT 0,
     valor_total DECIMAL(10,2) NOT NULL DEFAULT 0,
     observacoes_gerais TEXT,
+    status_pagamento status_pagamento DEFAULT 'pendente',
+    forma_pagamento VARCHAR(30),
+    pago_em TIMESTAMP,
     motivo_cancelamento TEXT,
     cancelado_por UUID REFERENCES usuarios(id),
     garcom_responsavel_id UUID REFERENCES usuarios(id),

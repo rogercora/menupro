@@ -14,14 +14,18 @@ import timber.log.Timber
 import javax.inject.Inject
 
 // Order status enum
-enum class OrderStatus(val displayName: String, val color: Long) {
-    PENDENTE("Pendente", 0xFFFFA726),      // Orange
-    PREPARANDO("Preparando", 0xFF42A5F5),  // Blue
-    PRONTO("Pronto", 0xFF66BB6A);          // Green
+enum class OrderStatus(
+    val apiValue: String,
+    val displayName: String,
+    val color: Long
+) {
+    PENDENTE("pendente", "Pendente", 0xFFFFA726),       // Orange
+    EM_PREPARO("em_preparo", "Preparando", 0xFF42A5F5), // Blue
+    PRONTO("pronto", "Pronto", 0xFF66BB6A);             // Green
     
     companion object {
         fun fromString(value: String): OrderStatus {
-            return entries.find { it.name.equals(value, ignoreCase = true) } ?: PENDENTE
+            return entries.find { it.apiValue.equals(value, ignoreCase = true) } ?: PENDENTE
         }
     }
 }
@@ -65,7 +69,7 @@ data class KitchenUiState(
             .let { if (selectedFilter != null) it.filter { o -> o.tipo == selectedFilter } else it }
     
     val preparingOrders: List<KitchenOrder>
-        get() = orders.filter { it.status == OrderStatus.PREPARANDO }
+        get() = orders.filter { it.status == OrderStatus.EM_PREPARO }
             .let { if (selectedFilter != null) it.filter { o -> o.tipo == selectedFilter } else it }
     
     val readyOrders: List<KitchenOrder>
@@ -159,7 +163,7 @@ class KitchenViewModel @Inject constructor(
     }
     
     fun startPreparing(orderId: String) {
-        updateStatus(orderId, OrderStatus.PREPARANDO)
+        updateStatus(orderId, OrderStatus.EM_PREPARO)
     }
     
     fun markAsReady(orderId: String) {
@@ -185,7 +189,7 @@ class KitchenViewModel @Inject constructor(
     private fun updateStatus(orderId: String, newStatus: OrderStatus) {
         viewModelScope.launch {
             try {
-                val response = apiClient.updateKitchenOrderStatus(orderId, newStatus.name.lowercase())
+                val response = apiClient.updateKitchenOrderStatus(orderId, newStatus.apiValue)
                 
                 if (response.success) {
                     // Update local state
@@ -195,7 +199,7 @@ class KitchenViewModel @Inject constructor(
                     val order = _uiState.value.orders.find { it.id == orderId }
                     mqttManager.publishOrderStatus(
                         orderId = orderId,
-                        status = newStatus.name.lowercase(),
+                        status = newStatus.apiValue,
                         tableNumber = order?.mesaNumero
                     )
                 }
