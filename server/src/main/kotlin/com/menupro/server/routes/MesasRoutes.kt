@@ -38,6 +38,28 @@ data class UpdateTableRequest(
     val ativa: Boolean
 )
 
+@Serializable
+data class ApiTableResponse(
+    val success: Boolean,
+    val message: String? = null,
+    val error: String? = null,
+    val data: Map<String, String>? = null
+)
+
+@Serializable
+data class TablesListResponse(
+    val success: Boolean,
+    val data: List<TableResponse>? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class TableSingleResponse(
+    val success: Boolean,
+    val data: TableResponse? = null,
+    val error: String? = null
+)
+
 fun Route.mesasRoutes() {
     route("/api/mesas") {
         
@@ -57,9 +79,9 @@ fun Route.mesasRoutes() {
                         )
                     }
                 }
-                call.respond(mapOf("success" to true, "data" to tables))
+                call.respond(TablesListResponse(success = true, data = tables))
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, TablesListResponse(success = false, error = e.message))
             }
         }
         
@@ -67,7 +89,7 @@ fun Route.mesasRoutes() {
         get("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@get call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest, TableSingleResponse(success = false, error = "ID required")
                 )
                 
                 val table = transaction {
@@ -85,12 +107,12 @@ fun Route.mesasRoutes() {
                 }
                 
                 if (table != null) {
-                    call.respond(mapOf("success" to true, "data" to table))
+                    call.respond(TableSingleResponse(success = true, data = table))
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Table not found"))
+                    call.respond(HttpStatusCode.NotFound, TableSingleResponse(success = false, error = "Table not found"))
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, TableSingleResponse(success = false, error = e.message))
             }
         }
         
@@ -105,29 +127,34 @@ fun Route.mesasRoutes() {
                 }
                 
                 if (exists) {
-                    call.respond(HttpStatusCode.Conflict, mapOf("success" to false, "message" to "Número de mesa já existe"))
+                    call.respond(HttpStatusCode.Conflict, ApiTableResponse(success = false, message = "Número de mesa já existe"))
                     return@post
                 }
                 
                 val tableId = UUID.randomUUID()
                 val qrCode = "MESA${request.numero}-${UUID.randomUUID().toString().take(6).uppercase()}"
+                val defaultLojaId = UUID.fromString("00000000-0000-0000-0000-000000000001")
                 
                 transaction {
-                    Mesas.insert {
-                        it[id] = tableId
-                        it[lojaId] = UUID.fromString("00000000-0000-0000-0000-000000000001")
-                        it[numero] = request.numero
-                        it[capacidade] = request.capacidade
-                        it[localizacao] = request.localizacao
-                        it[status] = "livre"
-                        it[qrCodeIdentificador] = qrCode
-                        it[ativa] = true
-                    }
+                    // Use raw SQL to handle the ENUM type cast
+                    exec("""
+                        INSERT INTO mesas (id, loja_id, numero, capacidade, localizacao, status, qr_code_identificador, ativa)
+                        VALUES (
+                            '${tableId}'::uuid,
+                            '${defaultLojaId}'::uuid,
+                            ${request.numero},
+                            ${request.capacidade},
+                            '${request.localizacao.replace("'", "''")}',
+                            'livre'::status_mesa,
+                            '${qrCode.replace("'", "''")}',
+                            true
+                        )
+                    """.trimIndent())
                 }
                 
-                call.respond(HttpStatusCode.Created, mapOf("success" to true, "message" to "Mesa criada", "id" to tableId.toString()))
+                call.respond(HttpStatusCode.Created, ApiTableResponse(success = true, message = "Mesa criada", data = mapOf("id" to tableId.toString())))
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, ApiTableResponse(success = false, error = e.message))
             }
         }
         
@@ -135,7 +162,7 @@ fun Route.mesasRoutes() {
         put("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@put call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest, ApiTableResponse(success = false, error = "ID required")
                 )
                 val request = call.receive<UpdateTableRequest>()
                 
@@ -149,12 +176,12 @@ fun Route.mesasRoutes() {
                 }
                 
                 if (updated > 0) {
-                    call.respond(mapOf("success" to true, "message" to "Mesa atualizada"))
+                    call.respond(ApiTableResponse(success = true, message = "Mesa atualizada"))
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Table not found"))
+                    call.respond(HttpStatusCode.NotFound, ApiTableResponse(success = false, error = "Table not found"))
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, ApiTableResponse(success = false, error = e.message))
             }
         }
         
@@ -162,11 +189,11 @@ fun Route.mesasRoutes() {
         patch("/{id}/status") {
             try {
                 val id = call.parameters["id"] ?: return@patch call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest, ApiTableResponse(success = false, error = "ID required")
                 )
                 val body = call.receive<Map<String, String>>()
                 val newStatus = body["status"] ?: return@patch call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "Status required")
+                    HttpStatusCode.BadRequest, ApiTableResponse(success = false, error = "Status required")
                 )
                 
                 val updated = transaction {
@@ -176,12 +203,12 @@ fun Route.mesasRoutes() {
                 }
                 
                 if (updated > 0) {
-                    call.respond(mapOf("success" to true, "message" to "Status atualizado"))
+                    call.respond(ApiTableResponse(success = true, message = "Status atualizado"))
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Table not found"))
+                    call.respond(HttpStatusCode.NotFound, ApiTableResponse(success = false, error = "Table not found"))
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, ApiTableResponse(success = false, error = e.message))
             }
         }
         
@@ -189,7 +216,7 @@ fun Route.mesasRoutes() {
         delete("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@delete call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest, ApiTableResponse(success = false, error = "ID required")
                 )
                 
                 val deleted = transaction {
@@ -197,12 +224,12 @@ fun Route.mesasRoutes() {
                 }
                 
                 if (deleted > 0) {
-                    call.respond(mapOf("success" to true, "message" to "Mesa excluída"))
+                    call.respond(ApiTableResponse(success = true, message = "Mesa excluída"))
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Table not found"))
+                    call.respond(HttpStatusCode.NotFound, ApiTableResponse(success = false, error = "Table not found"))
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, ApiTableResponse(success = false, error = e.message))
             }
         }
     }

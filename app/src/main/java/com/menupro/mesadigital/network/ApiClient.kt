@@ -201,11 +201,13 @@ class ApiClient @Inject constructor(
     
     suspend fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean): ApiResponse<Map<String, String>> {
         return try {
-            Timber.d("Updating user: $id")
+            Timber.d("Updating user: $id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo")
+            val requestBody = UpdateUserRequestBody(nome = nome, email = email, perfil = perfil, ativo = ativo)
+            Timber.d("Request body: $requestBody")
             val response = client.put("$baseUrl/api/usuarios/$id") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
-                setBody(mapOf("nome" to nome, "email" to email, "perfil" to perfil, "ativo" to ativo))
+                setBody(requestBody)
             }
             Timber.d("Update user response status: ${response.status}")
             response.body()
@@ -256,11 +258,13 @@ class ApiClient @Inject constructor(
     
     suspend fun createTable(numero: Int, capacidade: Int, localizacao: String): ApiResponse<Map<String, String>> {
         return try {
-            Timber.d("Creating table: $numero")
+            Timber.d("Creating table: numero=$numero, capacidade=$capacidade, localizacao=$localizacao")
+            val requestBody = CreateTableRequestBody(numero = numero, capacidade = capacidade, localizacao = localizacao)
+            Timber.d("Request body: $requestBody")
             val response = client.post("$baseUrl/api/mesas") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
-                setBody(mapOf("numero" to numero, "capacidade" to capacidade, "localizacao" to localizacao))
+                setBody(requestBody)
             }
             Timber.d("Create table response status: ${response.status}")
             response.body()
@@ -275,11 +279,13 @@ class ApiClient @Inject constructor(
     
     suspend fun updateTable(id: String, numero: Int, capacidade: Int, localizacao: String, ativa: Boolean): ApiResponse<Map<String, String>> {
         return try {
-            Timber.d("Updating table: $id")
+            Timber.d("Updating table: id=$id, numero=$numero, capacidade=$capacidade, localizacao=$localizacao, ativa=$ativa")
+            val requestBody = UpdateTableRequestBody(numero = numero, capacidade = capacidade, localizacao = localizacao, ativa = ativa)
+            Timber.d("Request body: $requestBody")
             val response = client.put("$baseUrl/api/mesas/$id") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
-                setBody(mapOf("numero" to numero, "capacidade" to capacidade, "localizacao" to localizacao, "ativa" to ativa))
+                setBody(requestBody)
             }
             Timber.d("Update table response status: ${response.status}")
             response.body()
@@ -537,4 +543,29 @@ data class KitchenOrderItemApi(
     val nomeProduto: String,
     val quantidade: Int,
     val observacao: String? = null
+)
+
+// ==================== REQUEST BODIES ====================
+
+@Serializable
+data class UpdateUserRequestBody(
+    val nome: String,
+    val email: String,
+    val perfil: String,
+    val ativo: Boolean
+)
+
+@Serializable
+data class CreateTableRequestBody(
+    val numero: Int,
+    val capacidade: Int,
+    val localizacao: String
+)
+
+@Serializable
+data class UpdateTableRequestBody(
+    val numero: Int,
+    val capacidade: Int,
+    val localizacao: String,
+    val ativa: Boolean
 )

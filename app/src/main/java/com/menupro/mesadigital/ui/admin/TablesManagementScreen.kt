@@ -112,34 +112,46 @@ class TablesViewModel @Inject constructor(
     }
     
     fun createTable(numero: Int, capacidade: Int, localizacao: String) {
+        timber.log.Timber.d("createTable called: numero=$numero, capacidade=$capacidade, localizacao=$localizacao")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
+                timber.log.Timber.d("Calling apiClient.createTable...")
                 val response = apiClient.createTable(numero, capacidade, localizacao)
+                timber.log.Timber.d("createTable response: success=${response.success}, message=${response.message}, error=${response.error}")
                 if (response.success) {
+                    timber.log.Timber.d("Table created successfully, hiding dialog and reloading")
                     hideAddDialog()
                     loadTables()
                 } else {
-                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                    timber.log.Timber.e("Failed to create table: ${response.message ?: response.error}")
+                    _uiState.value = _uiState.value.copy(error = response.message ?: response.error, isLoading = false)
                 }
             } catch (e: Exception) {
+                timber.log.Timber.e(e, "Exception creating table")
                 _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
             }
         }
     }
     
     fun updateTable(id: String, numero: Int, capacidade: Int, localizacao: String, ativa: Boolean) {
+        timber.log.Timber.d("updateTable called: id=$id, numero=$numero, capacidade=$capacidade, localizacao=$localizacao, ativa=$ativa")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
+                timber.log.Timber.d("Calling apiClient.updateTable...")
                 val response = apiClient.updateTable(id, numero, capacidade, localizacao, ativa)
+                timber.log.Timber.d("updateTable response: success=${response.success}, message=${response.message}, error=${response.error}")
                 if (response.success) {
+                    timber.log.Timber.d("Table updated successfully, hiding dialog and reloading")
                     hideEditDialog()
                     loadTables()
                 } else {
-                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                    timber.log.Timber.e("Failed to update table: ${response.message ?: response.error}")
+                    _uiState.value = _uiState.value.copy(error = response.message ?: response.error, isLoading = false)
                 }
             } catch (e: Exception) {
+                timber.log.Timber.e(e, "Exception updating table")
                 _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
             }
         }
@@ -269,6 +281,7 @@ fun TablesManagementScreen(
     
     if (uiState.showAddDialog) {
         AddTableDialog(
+            isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideAddDialog() },
             onConfirm = { numero, capacidade, localizacao ->
                 viewModel.createTable(numero, capacidade, localizacao)
@@ -279,6 +292,7 @@ fun TablesManagementScreen(
     if (uiState.showEditDialog && uiState.selectedTable != null) {
         EditTableDialog(
             table = uiState.selectedTable!!,
+            isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideEditDialog() },
             onConfirm = { numero, capacidade, localizacao, ativa ->
                 viewModel.updateTable(uiState.selectedTable!!.id, numero, capacidade, localizacao, ativa)
@@ -399,6 +413,7 @@ private fun TableCard(
 
 @Composable
 private fun AddTableDialog(
+    isLoading: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (numero: Int, capacidade: Int, localizacao: String) -> Unit
 ) {
@@ -417,7 +432,7 @@ private fun AddTableDialog(
     )
     
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isLoading) onDismiss() },
         title = { Text("Nova Mesa", color = Color.Black) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -427,7 +442,8 @@ private fun AddTableDialog(
                     label = { Text("Número da Mesa") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 OutlinedTextField(
                     value = capacidade,
@@ -435,7 +451,8 @@ private fun AddTableDialog(
                     label = { Text("Capacidade (lugares)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 OutlinedTextField(
                     value = localizacao,
@@ -443,7 +460,8 @@ private fun AddTableDialog(
                     label = { Text("Localização") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
             }
         },
@@ -456,14 +474,22 @@ private fun AddTableDialog(
                         localizacao
                     ) 
                 },
-                enabled = numero.isNotBlank(),
+                enabled = numero.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Criar", color = Color.White)
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("Criar", color = Color.White)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isLoading) {
                 Text("Cancelar", color = Color.Gray)
             }
         }
@@ -473,6 +499,7 @@ private fun AddTableDialog(
 @Composable
 private fun EditTableDialog(
     table: TableDto,
+    isLoading: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (numero: Int, capacidade: Int, localizacao: String, ativa: Boolean) -> Unit
 ) {
@@ -492,7 +519,7 @@ private fun EditTableDialog(
     )
     
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isLoading) onDismiss() },
         title = { Text("Editar Mesa ${table.numero}", color = Color.Black) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -502,7 +529,8 @@ private fun EditTableDialog(
                     label = { Text("Número da Mesa") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 OutlinedTextField(
                     value = capacidade,
@@ -510,7 +538,8 @@ private fun EditTableDialog(
                     label = { Text("Capacidade (lugares)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 OutlinedTextField(
                     value = localizacao,
@@ -518,18 +547,20 @@ private fun EditTableDialog(
                     label = { Text("Localização") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Ativa", color = Color.Black)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = ativa, 
-                        onCheckedChange = { ativa = it },
+                        onCheckedChange = { if (!isLoading) ativa = it },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = Color(0xFFFF6B35)
-                        )
+                        ),
+                        enabled = !isLoading
                     )
                 }
             }
@@ -544,14 +575,22 @@ private fun EditTableDialog(
                         ativa
                     )
                 },
-                enabled = numero.isNotBlank(),
+                enabled = numero.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Salvar", color = Color.White)
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("Salvar", color = Color.White)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isLoading) {
                 Text("Cancelar", color = Color.Gray)
             }
         }

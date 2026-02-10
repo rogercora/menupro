@@ -131,17 +131,23 @@ class UsersViewModel @Inject constructor(
     }
     
     fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean) {
+        timber.log.Timber.d("updateUser called: id=$id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
+                timber.log.Timber.d("Calling apiClient.updateUser...")
                 val response = apiClient.updateUser(id, nome, email, perfil, ativo)
+                timber.log.Timber.d("updateUser response: success=${response.success}, message=${response.message}, error=${response.error}")
                 if (response.success) {
+                    timber.log.Timber.d("User updated successfully, hiding dialog and reloading")
                     hideEditDialog()
                     loadUsers()
                 } else {
-                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                    timber.log.Timber.e("Failed to update user: ${response.message ?: response.error}")
+                    _uiState.value = _uiState.value.copy(error = response.message ?: response.error, isLoading = false)
                 }
             } catch (e: Exception) {
+                timber.log.Timber.e(e, "Exception updating user")
                 _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
             }
         }
@@ -287,6 +293,7 @@ fun UsersManagementScreen(
     if (uiState.showEditDialog && uiState.selectedUser != null) {
         EditUserDialog(
             user = uiState.selectedUser!!,
+            isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideEditDialog() },
             onConfirm = { nome, email, perfil, ativo ->
                 viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo)
@@ -511,6 +518,7 @@ private fun AddUserDialog(
 @Composable
 private fun EditUserDialog(
     user: UserDto,
+    isLoading: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (nome: String, email: String, perfil: String, ativo: Boolean) -> Unit
 ) {
@@ -533,7 +541,7 @@ private fun EditUserDialog(
     )
     
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isLoading) onDismiss() },
         title = { Text("Editar Usuário", color = Color.Black) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -543,7 +551,8 @@ private fun EditUserDialog(
                     label = { Text("Nome") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 OutlinedTextField(
                     value = email,
@@ -551,11 +560,12 @@ private fun EditUserDialog(
                     label = { Text("Email") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = !expanded }
+                    expanded = expanded && !isLoading,
+                    onExpandedChange = { if (!isLoading) expanded = !expanded }
                 ) {
                     OutlinedTextField(
                         value = getPerfilLabel(perfil),
@@ -564,7 +574,8 @@ private fun EditUserDialog(
                         label = { Text("Perfil") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
-                        colors = textFieldColors
+                        colors = textFieldColors,
+                        enabled = !isLoading
                     )
                     ExposedDropdownMenu(
                         expanded = expanded,
@@ -585,11 +596,12 @@ private fun EditUserDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = ativo, 
-                        onCheckedChange = { ativo = it },
+                        onCheckedChange = { if (!isLoading) ativo = it },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = Color(0xFFFF6B35)
-                        )
+                        ),
+                        enabled = !isLoading
                     )
                 }
             }
@@ -597,14 +609,22 @@ private fun EditUserDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(nome, email, perfil, ativo) },
-                enabled = nome.isNotBlank() && email.isNotBlank(),
+                enabled = nome.isNotBlank() && email.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Salvar", color = Color.White)
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("Salvar", color = Color.White)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isLoading) {
                 Text("Cancelar", color = Color.Gray)
             }
         }
