@@ -108,17 +108,23 @@ class UsersViewModel @Inject constructor(
     }
     
     fun createUser(nome: String, email: String, senha: String, perfil: String) {
+        timber.log.Timber.d("createUser called: nome=$nome, email=$email, perfil=$perfil")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
+                timber.log.Timber.d("Calling apiClient.createUser...")
                 val response = apiClient.createUser(nome, email, senha, perfil)
+                timber.log.Timber.d("createUser response: success=${response.success}, message=${response.message}, error=${response.error}")
                 if (response.success) {
+                    timber.log.Timber.d("User created successfully, hiding dialog and reloading")
                     hideAddDialog()
                     loadUsers()
                 } else {
-                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                    timber.log.Timber.e("Failed to create user: ${response.message ?: response.error}")
+                    _uiState.value = _uiState.value.copy(error = response.message ?: response.error, isLoading = false)
                 }
             } catch (e: Exception) {
+                timber.log.Timber.e(e, "Exception creating user")
                 _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
             }
         }
@@ -198,7 +204,7 @@ fun UsersManagementScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { viewModel.showAddDialog() },
-                containerColor = Color(0xFF4CAF50)
+                containerColor = Color(0xFFFF6B35)
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
             }
@@ -269,6 +275,7 @@ fun UsersManagementScreen(
     // Add User Dialog
     if (uiState.showAddDialog) {
         AddUserDialog(
+            isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideAddDialog() },
             onConfirm = { nome, email, senha, perfil ->
                 viewModel.createUser(nome, email, senha, perfil)
@@ -393,6 +400,7 @@ private fun UserCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddUserDialog(
+    isLoading: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (nome: String, email: String, senha: String, perfil: String) -> Unit
 ) {
@@ -404,9 +412,19 @@ private fun AddUserDialog(
     
     val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
     
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.Black,
+        unfocusedTextColor = Color.Black,
+        focusedBorderColor = Color(0xFFFF6B35),
+        unfocusedBorderColor = Color.Gray,
+        focusedLabelColor = Color(0xFFFF6B35),
+        unfocusedLabelColor = Color.Gray,
+        cursorColor = Color(0xFFFF6B35)
+    )
+    
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Novo Usuário") },
+        onDismissRequest = { if (!isLoading) onDismiss() },
+        title = { Text("Novo Usuário", color = Color.Black) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -414,25 +432,31 @@ private fun AddUserDialog(
                     onValueChange = { nome = it },
                     label = { Text("Nome") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text("Email") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 OutlinedTextField(
                     value = senha,
                     onValueChange = { senha = it },
                     label = { Text("Senha") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors,
+                    enabled = !isLoading
                 )
                 ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = !expanded }
+                    expanded = expanded && !isLoading,
+                    onExpandedChange = { if (!isLoading) expanded = !expanded }
                 ) {
                     OutlinedTextField(
                         value = getPerfilLabel(perfil),
@@ -440,7 +464,9 @@ private fun AddUserDialog(
                         readOnly = true,
                         label = { Text("Perfil") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        colors = textFieldColors,
+                        enabled = !isLoading
                     )
                     ExposedDropdownMenu(
                         expanded = expanded,
@@ -448,7 +474,7 @@ private fun AddUserDialog(
                     ) {
                         perfis.forEach { p ->
                             DropdownMenuItem(
-                                text = { Text(getPerfilLabel(p)) },
+                                text = { Text(getPerfilLabel(p), color = Color.Black) },
                                 onClick = { perfil = p; expanded = false }
                             )
                         }
@@ -457,16 +483,25 @@ private fun AddUserDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { onConfirm(nome, email, senha, perfil) },
-                enabled = nome.isNotBlank() && email.isNotBlank() && senha.isNotBlank()
+                enabled = nome.isNotBlank() && email.isNotBlank() && senha.isNotBlank() && !isLoading,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Criar")
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("Criar", color = Color.White)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+            TextButton(onClick = onDismiss, enabled = !isLoading) {
+                Text("Cancelar", color = Color.Gray)
             }
         }
     )
@@ -487,9 +522,19 @@ private fun EditUserDialog(
     
     val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
     
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.Black,
+        unfocusedTextColor = Color.Black,
+        focusedBorderColor = Color(0xFFFF6B35),
+        unfocusedBorderColor = Color.Gray,
+        focusedLabelColor = Color(0xFFFF6B35),
+        unfocusedLabelColor = Color.Gray,
+        cursorColor = Color(0xFFFF6B35)
+    )
+    
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Usuário") },
+        title = { Text("Editar Usuário", color = Color.Black) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -497,14 +542,16 @@ private fun EditUserDialog(
                     onValueChange = { nome = it },
                     label = { Text("Nome") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text("Email") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 ExposedDropdownMenuBox(
                     expanded = expanded,
@@ -516,7 +563,8 @@ private fun EditUserDialog(
                         readOnly = true,
                         label = { Text("Perfil") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        colors = textFieldColors
                     )
                     ExposedDropdownMenu(
                         expanded = expanded,
@@ -524,7 +572,7 @@ private fun EditUserDialog(
                     ) {
                         perfis.forEach { p ->
                             DropdownMenuItem(
-                                text = { Text(getPerfilLabel(p)) },
+                                text = { Text(getPerfilLabel(p), color = Color.Black) },
                                 onClick = { perfil = p; expanded = false }
                             )
                         }
@@ -533,23 +581,31 @@ private fun EditUserDialog(
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Ativo")
+                    Text("Ativo", color = Color.Black)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(checked = ativo, onCheckedChange = { ativo = it })
+                    Switch(
+                        checked = ativo, 
+                        onCheckedChange = { ativo = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFFFF6B35)
+                        )
+                    )
                 }
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { onConfirm(nome, email, perfil, ativo) },
-                enabled = nome.isNotBlank() && email.isNotBlank()
+                enabled = nome.isNotBlank() && email.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Salvar")
+                Text("Salvar", color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text("Cancelar", color = Color.Gray)
             }
         }
     )

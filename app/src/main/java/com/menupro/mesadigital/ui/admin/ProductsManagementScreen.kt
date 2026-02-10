@@ -228,7 +228,7 @@ fun ProductsManagementScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { viewModel.showAddDialog() },
-                containerColor = Color(0xFFFF9800)
+                containerColor = Color(0xFFFF6B35)
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
             }
@@ -468,9 +468,19 @@ private fun AddProductDialog(
     var destaque by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.Black,
+        unfocusedTextColor = Color.Black,
+        focusedBorderColor = Color(0xFFFF6B35),
+        unfocusedBorderColor = Color.Gray,
+        focusedLabelColor = Color(0xFFFF6B35),
+        unfocusedLabelColor = Color.Gray,
+        cursorColor = Color(0xFFFF6B35)
+    )
+    
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Novo Produto") },
+        title = { Text("Novo Produto", color = Color.Black) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -481,21 +491,24 @@ private fun AddProductDialog(
                     onValueChange = { nome = it },
                     label = { Text("Nome") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
                     label = { Text("Descrição") },
                     maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = preco,
                     onValueChange = { preco = it.filter { c -> c.isDigit() || c == '.' } },
                     label = { Text("Preço (R$)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 ExposedDropdownMenuBox(
                     expanded = expanded,
@@ -507,7 +520,8 @@ private fun AddProductDialog(
                         readOnly = true,
                         label = { Text("Categoria") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        colors = textFieldColors
                     )
                     ExposedDropdownMenu(
                         expanded = expanded,
@@ -515,7 +529,7 @@ private fun AddProductDialog(
                     ) {
                         categories.forEach { cat ->
                             DropdownMenuItem(
-                                text = { Text(cat.nome) },
+                                text = { Text(cat.nome, color = Color.Black) },
                                 onClick = { categoriaId = cat.id; expanded = false }
                             )
                         }
@@ -526,24 +540,33 @@ private fun AddProductDialog(
                     onValueChange = { imagemUrl = it },
                     label = { Text("URL da Imagem") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = tempoPreparo,
                     onValueChange = { tempoPreparo = it.filter { c -> c.isDigit() } },
                     label = { Text("Tempo de Preparo (min)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Destaque")
+                    Text("Destaque", color = Color.Black)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(checked = destaque, onCheckedChange = { destaque = it })
+                    Switch(
+                        checked = destaque, 
+                        onCheckedChange = { destaque = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFFFF6B35)
+                        )
+                    )
                 }
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                     onConfirm(
                         nome, descricao,
@@ -553,14 +576,15 @@ private fun AddProductDialog(
                         destaque
                     )
                 },
-                enabled = nome.isNotBlank() && preco.isNotBlank() && categoriaId.isNotBlank()
+                enabled = nome.isNotBlank() && preco.isNotBlank() && categoriaId.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Criar")
+                Text("Criar", color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text("Cancelar", color = Color.Gray)
             }
         }
     )
@@ -585,9 +609,24 @@ private fun EditProductDialog(
     var destaque by remember { mutableStateOf(product.destaque) }
     var expanded by remember { mutableStateOf(false) }
     
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.Black,
+        unfocusedTextColor = Color.Black,
+        focusedBorderColor = Color(0xFFFF6B35),
+        unfocusedBorderColor = Color.Gray,
+        focusedLabelColor = Color(0xFFFF6B35),
+        unfocusedLabelColor = Color.Gray,
+        cursorColor = Color(0xFFFF6B35)
+    )
+    
+    val switchColors = SwitchDefaults.colors(
+        checkedThumbColor = Color.White,
+        checkedTrackColor = Color(0xFFFF6B35)
+    )
+    
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Produto") },
+        title = { Text("Editar Produto", color = Color.Black) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -598,21 +637,24 @@ private fun EditProductDialog(
                     onValueChange = { nome = it },
                     label = { Text("Nome") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
                     label = { Text("Descrição") },
                     maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = preco,
                     onValueChange = { preco = it.filter { c -> c.isDigit() || c == '.' } },
                     label = { Text("Preço (R$)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 ExposedDropdownMenuBox(
                     expanded = expanded,
@@ -624,7 +666,8 @@ private fun EditProductDialog(
                         readOnly = true,
                         label = { Text("Categoria") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        colors = textFieldColors
                     )
                     ExposedDropdownMenu(
                         expanded = expanded,
@@ -632,7 +675,7 @@ private fun EditProductDialog(
                     ) {
                         categories.forEach { cat ->
                             DropdownMenuItem(
-                                text = { Text(cat.nome) },
+                                text = { Text(cat.nome, color = Color.Black) },
                                 onClick = { categoriaId = cat.id; expanded = false }
                             )
                         }
@@ -643,34 +686,36 @@ private fun EditProductDialog(
                     onValueChange = { imagemUrl = it },
                     label = { Text("URL da Imagem") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = tempoPreparo,
                     onValueChange = { tempoPreparo = it.filter { c -> c.isDigit() } },
                     label = { Text("Tempo de Preparo (min)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Disponível")
+                    Text("Disponível", color = Color.Black)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(checked = disponivel, onCheckedChange = { disponivel = it })
+                    Switch(checked = disponivel, onCheckedChange = { disponivel = it }, colors = switchColors)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ativo")
+                    Text("Ativo", color = Color.Black)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(checked = ativo, onCheckedChange = { ativo = it })
+                    Switch(checked = ativo, onCheckedChange = { ativo = it }, colors = switchColors)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Destaque")
+                    Text("Destaque", color = Color.Black)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(checked = destaque, onCheckedChange = { destaque = it })
+                    Switch(checked = destaque, onCheckedChange = { destaque = it }, colors = switchColors)
                 }
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                     onConfirm(
                         nome, descricao,
@@ -680,14 +725,15 @@ private fun EditProductDialog(
                         disponivel, ativo, destaque
                     )
                 },
-                enabled = nome.isNotBlank() && preco.isNotBlank()
+                enabled = nome.isNotBlank() && preco.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Salvar")
+                Text("Salvar", color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text("Cancelar", color = Color.Gray)
             }
         }
     )

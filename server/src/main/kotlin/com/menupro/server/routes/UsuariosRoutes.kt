@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.statements.api.ExposedBlob
 import org.mindrot.jbcrypt.BCrypt
 import java.util.*
 
@@ -38,6 +39,28 @@ data class UpdateUserRequest(
     val ativo: Boolean
 )
 
+@Serializable
+data class ApiGenericResponse(
+    val success: Boolean,
+    val message: String? = null,
+    val error: String? = null,
+    val data: Map<String, String>? = null
+)
+
+@Serializable
+data class UsersListResponse(
+    val success: Boolean,
+    val data: List<UserResponse>? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class UserSingleResponse(
+    val success: Boolean,
+    val data: UserResponse? = null,
+    val error: String? = null
+)
+
 fun Route.usuariosRoutes() {
     route("/api/usuarios") {
         
@@ -55,9 +78,9 @@ fun Route.usuariosRoutes() {
                         )
                     }
                 }
-                call.respond(mapOf("success" to true, "data" to users))
+                call.respond(UsersListResponse(success = true, data = users))
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, UsersListResponse(success = false, error = e.message))
             }
         }
         
@@ -65,7 +88,7 @@ fun Route.usuariosRoutes() {
         get("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@get call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest, UserSingleResponse(success = false, error = "ID required")
                 )
                 
                 val user = transaction {
@@ -81,12 +104,12 @@ fun Route.usuariosRoutes() {
                 }
                 
                 if (user != null) {
-                    call.respond(mapOf("success" to true, "data" to user))
+                    call.respond(UserSingleResponse(success = true, data = user))
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "User not found"))
+                    call.respond(HttpStatusCode.NotFound, UserSingleResponse(success = false, error = "User not found"))
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, UserSingleResponse(success = false, error = e.message))
             }
         }
         
@@ -101,28 +124,35 @@ fun Route.usuariosRoutes() {
                 }
                 
                 if (exists) {
-                    call.respond(HttpStatusCode.Conflict, mapOf("success" to false, "message" to "Email já cadastrado"))
+                    call.respond(HttpStatusCode.Conflict, ApiGenericResponse(success = false, message = "Email já cadastrado"))
                     return@post
                 }
                 
                 val userId = UUID.randomUUID()
                 val senhaHash = BCrypt.hashpw(request.senha, BCrypt.gensalt())
+                val defaultLojaId = UUID.fromString("00000000-0000-0000-0000-000000000001")
                 
                 transaction {
-                    Usuarios.insert {
-                        it[id] = userId
-                        it[lojaId] = UUID.fromString("00000000-0000-0000-0000-000000000001") // Default loja
-                        it[nome] = request.nome
-                        it[email] = request.email
-                        it[perfil] = request.perfil
-                        it[Usuarios.senhaHash] = senhaHash
-                        it[ativo] = true
-                    }
+                    // Use raw SQL to handle the ENUM type cast
+                    exec("""
+                        INSERT INTO usuarios (id, loja_id, nome, email, perfil, senha_hash, ativo, created_at, updated_at)
+                        VALUES (
+                            '${userId}'::uuid,
+                            '${defaultLojaId}'::uuid,
+                            '${request.nome.replace("'", "''")}',
+                            '${request.email.replace("'", "''")}',
+                            '${request.perfil}'::perfil_usuario,
+                            '${senhaHash.replace("'", "''")}',
+                            true,
+                            NOW(),
+                            NOW()
+                        )
+                    """.trimIndent())
                 }
                 
-                call.respond(HttpStatusCode.Created, mapOf("success" to true, "message" to "Usuário criado", "id" to userId.toString()))
+                call.respond(HttpStatusCode.Created, ApiGenericResponse(success = true, message = "Usuário criado", data = mapOf("id" to userId.toString())))
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, ApiGenericResponse(success = false, error = e.message))
             }
         }
         
@@ -130,26 +160,26 @@ fun Route.usuariosRoutes() {
         put("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@put call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest, ApiGenericResponse(success = false, error = "ID required")
                 )
                 val request = call.receive<UpdateUserRequest>()
                 
-                val updated = transaction {
-                    Usuarios.update({ Usuarios.id eq UUID.fromString(id) }) {
-                        it[nome] = request.nome
-                        it[email] = request.email
-                        it[perfil] = request.perfil
-                        it[ativo] = request.ativo
-                    }
+                transaction {
+                    // Use raw SQL to handle the ENUM type cast
+                    exec("""
+                        UPDATE usuarios SET
+                            nome = '${request.nome.replace("'", "''")}',
+                            email = '${request.email.replace("'", "''")}',
+                            perfil = '${request.perfil}'::perfil_usuario,
+                            ativo = ${request.ativo},
+                            updated_at = NOW()
+                        WHERE id = '${id}'::uuid
+                    """.trimIndent())
                 }
                 
-                if (updated > 0) {
-                    call.respond(mapOf("success" to true, "message" to "Usuário atualizado"))
-                } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "User not found"))
-                }
+                call.respond(ApiGenericResponse(success = true, message = "Usuário atualizado"))
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, ApiGenericResponse(success = false, error = e.message))
             }
         }
         
@@ -157,7 +187,7 @@ fun Route.usuariosRoutes() {
         delete("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@delete call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest, ApiGenericResponse(success = false, error = "ID required")
                 )
                 
                 val deleted = transaction {
@@ -165,12 +195,12 @@ fun Route.usuariosRoutes() {
                 }
                 
                 if (deleted > 0) {
-                    call.respond(mapOf("success" to true, "message" to "Usuário excluído"))
+                    call.respond(ApiGenericResponse(success = true, message = "Usuário excluído"))
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "User not found"))
+                    call.respond(HttpStatusCode.NotFound, ApiGenericResponse(success = false, error = "User not found"))
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(HttpStatusCode.InternalServerError, ApiGenericResponse(success = false, error = e.message))
             }
         }
     }

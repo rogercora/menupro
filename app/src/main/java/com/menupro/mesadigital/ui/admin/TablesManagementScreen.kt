@@ -198,7 +198,7 @@ fun TablesManagementScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { viewModel.showAddDialog() },
-                containerColor = Color(0xFF2196F3)
+                containerColor = Color(0xFFFF6B35)
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
             }
@@ -406,9 +406,19 @@ private fun AddTableDialog(
     var capacidade by remember { mutableStateOf("4") }
     var localizacao by remember { mutableStateOf("Salão Principal") }
     
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.Black,
+        unfocusedTextColor = Color.Black,
+        focusedBorderColor = Color(0xFFFF6B35),
+        unfocusedBorderColor = Color.Gray,
+        focusedLabelColor = Color(0xFFFF6B35),
+        unfocusedLabelColor = Color.Gray,
+        cursorColor = Color(0xFFFF6B35)
+    )
+    
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nova Mesa") },
+        title = { Text("Nova Mesa", color = Color.Black) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -416,26 +426,29 @@ private fun AddTableDialog(
                     onValueChange = { numero = it.filter { c -> c.isDigit() } },
                     label = { Text("Número da Mesa") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = capacidade,
                     onValueChange = { capacidade = it.filter { c -> c.isDigit() } },
                     label = { Text("Capacidade (lugares)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = localizacao,
                     onValueChange = { localizacao = it },
                     label = { Text("Localização") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { 
                     onConfirm(
                         numero.toIntOrNull() ?: 0, 
@@ -443,14 +456,15 @@ private fun AddTableDialog(
                         localizacao
                     ) 
                 },
-                enabled = numero.isNotBlank()
+                enabled = numero.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Criar")
+                Text("Criar", color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text("Cancelar", color = Color.Gray)
             }
         }
     )
@@ -467,9 +481,19 @@ private fun EditTableDialog(
     var localizacao by remember { mutableStateOf(table.localizacao) }
     var ativa by remember { mutableStateOf(table.ativa) }
     
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.Black,
+        unfocusedTextColor = Color.Black,
+        focusedBorderColor = Color(0xFFFF6B35),
+        unfocusedBorderColor = Color.Gray,
+        focusedLabelColor = Color(0xFFFF6B35),
+        unfocusedLabelColor = Color.Gray,
+        cursorColor = Color(0xFFFF6B35)
+    )
+    
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Mesa ${table.numero}") },
+        title = { Text("Editar Mesa ${table.numero}", color = Color.Black) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -477,31 +501,41 @@ private fun EditTableDialog(
                     onValueChange = { numero = it.filter { c -> c.isDigit() } },
                     label = { Text("Número da Mesa") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = capacidade,
                     onValueChange = { capacidade = it.filter { c -> c.isDigit() } },
                     label = { Text("Capacidade (lugares)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = localizacao,
                     onValueChange = { localizacao = it },
                     label = { Text("Localização") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ativa")
+                    Text("Ativa", color = Color.Black)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(checked = ativa, onCheckedChange = { ativa = it })
+                    Switch(
+                        checked = ativa, 
+                        onCheckedChange = { ativa = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFFFF6B35)
+                        )
+                    )
                 }
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { 
                     onConfirm(
                         numero.toIntOrNull() ?: table.numero,
@@ -510,14 +544,15 @@ private fun EditTableDialog(
                         ativa
                     )
                 },
-                enabled = numero.isNotBlank()
+                enabled = numero.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Salvar")
+                Text("Salvar", color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text("Cancelar", color = Color.Gray)
             }
         }
     )
