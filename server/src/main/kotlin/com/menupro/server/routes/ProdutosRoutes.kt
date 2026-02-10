@@ -150,9 +150,19 @@ fun Route.produtosRoutes() {
                     }
                 }
                 
-                call.respond(HttpStatusCode.Created, mapOf("success" to true, "message" to "Produto criado", "id" to produtoId.toString()))
+                call.respond(
+                    HttpStatusCode.Created,
+                    ApiResponse<Map<String, String>>(
+                        success = true,
+                        message = "Produto criado",
+                        data = mapOf("id" to produtoId.toString())
+                    )
+                )
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(
+                    HttpStatusCode.InternalServerError,
+                    ApiResponse<Map<String, String>>(success = false, error = e.message)
+                )
             }
         }
         
@@ -160,7 +170,8 @@ fun Route.produtosRoutes() {
         put("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@put call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest,
+                    ApiResponse<Map<String, String>>(success = false, error = "ID required")
                 )
                 val request = call.receive<UpdateProdutoRequest>()
                 
@@ -179,12 +190,23 @@ fun Route.produtosRoutes() {
                 }
                 
                 if (updated > 0) {
-                    call.respond(mapOf("success" to true, "message" to "Produto atualizado"))
+                    call.respond(
+                        ApiResponse<Map<String, String>>(
+                            success = true,
+                            message = "Produto atualizado"
+                        )
+                    )
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Produto não encontrado"))
+                    call.respond(
+                        HttpStatusCode.NotFound,
+                        ApiResponse<Map<String, String>>(success = false, error = "Produto não encontrado")
+                    )
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(
+                    HttpStatusCode.InternalServerError,
+                    ApiResponse<Map<String, String>>(success = false, error = e.message)
+                )
             }
         }
         
@@ -192,7 +214,8 @@ fun Route.produtosRoutes() {
         delete("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@delete call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest,
+                    ApiResponse<Map<String, String>>(success = false, error = "ID required")
                 )
                 
                 val deleted = dbQuery {
@@ -200,12 +223,23 @@ fun Route.produtosRoutes() {
                 }
                 
                 if (deleted > 0) {
-                    call.respond(mapOf("success" to true, "message" to "Produto excluído"))
+                    call.respond(
+                        ApiResponse<Map<String, String>>(
+                            success = true,
+                            message = "Produto excluído"
+                        )
+                    )
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Produto não encontrado"))
+                    call.respond(
+                        HttpStatusCode.NotFound,
+                        ApiResponse<Map<String, String>>(success = false, error = "Produto não encontrado")
+                    )
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(
+                    HttpStatusCode.InternalServerError,
+                    ApiResponse<Map<String, String>>(success = false, error = e.message)
+                )
             }
         }
     }
@@ -256,9 +290,19 @@ fun Route.produtosRoutes() {
                     }
                 }
                 
-                call.respond(HttpStatusCode.Created, mapOf("success" to true, "message" to "Categoria criada", "id" to categoriaId.toString()))
+                call.respond(
+                    HttpStatusCode.Created,
+                    ApiResponse<Map<String, String>>(
+                        success = true,
+                        message = "Categoria criada",
+                        data = mapOf("id" to categoriaId.toString())
+                    )
+                )
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(
+                    HttpStatusCode.InternalServerError,
+                    ApiResponse<Map<String, String>>(success = false, error = e.message)
+                )
             }
         }
         
@@ -266,7 +310,8 @@ fun Route.produtosRoutes() {
         put("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@put call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest,
+                    ApiResponse<Map<String, String>>(success = false, error = "ID required")
                 )
                 val request = call.receive<UpdateCategoriaRequest>()
                 
@@ -281,12 +326,23 @@ fun Route.produtosRoutes() {
                 }
                 
                 if (updated > 0) {
-                    call.respond(mapOf("success" to true, "message" to "Categoria atualizada"))
+                    call.respond(
+                        ApiResponse<Map<String, String>>(
+                            success = true,
+                            message = "Categoria atualizada"
+                        )
+                    )
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Categoria não encontrada"))
+                    call.respond(
+                        HttpStatusCode.NotFound,
+                        ApiResponse<Map<String, String>>(success = false, error = "Categoria não encontrada")
+                    )
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(
+                    HttpStatusCode.InternalServerError,
+                    ApiResponse<Map<String, String>>(success = false, error = e.message)
+                )
             }
         }
         
@@ -294,7 +350,8 @@ fun Route.produtosRoutes() {
         delete("/{id}") {
             try {
                 val id = call.parameters["id"] ?: return@delete call.respond(
-                    HttpStatusCode.BadRequest, mapOf("success" to false, "error" to "ID required")
+                    HttpStatusCode.BadRequest,
+                    ApiResponse<Map<String, String>>(success = false, error = "ID required")
                 )
                 
                 val deleted = dbQuery {
@@ -302,12 +359,23 @@ fun Route.produtosRoutes() {
                 }
                 
                 if (deleted > 0) {
-                    call.respond(mapOf("success" to true, "message" to "Categoria excluída"))
+                    call.respond(
+                        ApiResponse<Map<String, String>>(
+                            success = true,
+                            message = "Categoria excluída"
+                        )
+                    )
                 } else {
-                    call.respond(HttpStatusCode.NotFound, mapOf("success" to false, "error" to "Categoria não encontrada"))
+                    call.respond(
+                        HttpStatusCode.NotFound,
+                        ApiResponse<Map<String, String>>(success = false, error = "Categoria não encontrada")
+                    )
                 }
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, mapOf("success" to false, "error" to e.message))
+                call.respond(
+                    HttpStatusCode.InternalServerError,
+                    ApiResponse<Map<String, String>>(success = false, error = e.message)
+                )
             }
         }
     }

@@ -38,49 +38,95 @@ fun Route.pedidosRoutes() {
                         request.mesaId?.let { UUID.fromString(it) }
                     }
                     
-                    // Insert order
-                    val newPedidoId = Pedidos.insertAndGetId {
-                        it[lojaId] = defaultLojaId
-                        it[tipo] = "mesa"
-                        it[origem] = "tablet_mesa"
-                        it[Pedidos.mesaId] = mesaId
-                        it[clienteNome] = request.clienteNome
-                        it[clienteTelefone] = request.clienteTelefone
-                        it[status] = "pendente"
-                        it[subtotalItens] = request.subtotal.toBigDecimal()
-                        it[taxaServicoValor] = request.taxaServico.toBigDecimal()
-                        it[descontoValor] = request.desconto.toBigDecimal()
-                        it[valorTotal] = request.total.toBigDecimal()
-                        it[observacoesGerais] = request.observacoes
-                    }
+                    // Generate explicit UUID for the order to avoid enum casting issues
+                    val newPedidoId = UUID.randomUUID()
                     
-                    // Insert order items
+                    val safeNome = request.clienteNome.replace("'", "''")
+                    val safeTelefone = request.clienteTelefone?.replace("'", "''")
+                    val safeObs = request.observacoes?.replace("'", "''")
+                    
+                    val mesaIdSql = mesaId?.let { "'$it'::uuid" } ?: "NULL"
+                    val telefoneSql = safeTelefone?.let { "'$it'" } ?: "NULL"
+                    val obsSql = safeObs?.let { "'$it'" } ?: "NULL"
+                    
+                    // Use raw SQL to handle ENUM columns (tipo_pedido, origem_pedido, status_pedido)
+                    org.jetbrains.exposed.sql.transactions.TransactionManager.current().exec(
+                        """
+                        INSERT INTO pedidos (
+                            id, loja_id, numero_pedido, tipo, origem, mesa_id,
+                            cliente_nome, cliente_telefone, status,
+                            subtotal_itens, taxa_servico_valor, desconto_valor, valor_total,
+                            observacoes_gerais
+                        )
+                        VALUES (
+                            '${newPedidoId}'::uuid,
+                            '${defaultLojaId}'::uuid,
+                            DEFAULT,
+                            'mesa'::tipo_pedido,
+                            'tablet_mesa'::origem_pedido,
+                            $mesaIdSql,
+                            '$safeNome',
+                            $telefoneSql,
+                            'pendente'::status_pedido,
+                            ${request.subtotal},
+                            ${request.taxaServico},
+                            ${request.desconto},
+                            ${request.total},
+                            $obsSql
+                        )
+                        """.trimIndent()
+                    )
+                    
+                    // Insert order items (status_item is enum status_pedido in the DB)
                     request.itens.forEach { item ->
-                        ItensPedido.insert {
-                            it[pedidoId] = newPedidoId.value
-                            it[produtoId] = item.produtoId.let { id -> 
-                                try { UUID.fromString(id) } catch (e: Exception) { null }
-                            }
-                            it[nomeProduto] = item.nomeProduto
-                            it[quantidade] = item.quantidade
-                            it[variacoesJson] = Json.encodeToString(item.variacoes)
-                            it[precoUnitarioBase] = item.precoUnitario.toBigDecimal()
-                            it[precoAdicionalVariacoes] = item.variacoes.sumOf { v -> v.precoAdicional }.toBigDecimal()
-                            it[precoUnitarioFinal] = item.precoUnitario.toBigDecimal()
-                            it[precoTotal] = item.precoTotal.toBigDecimal()
-                            it[observacaoItem] = item.observacao
-                            it[statusItem] = "pendente"
+                        val itemId = UUID.randomUUID()
+                        val safeNomeProduto = item.nomeProduto.replace("'", "''")
+                        val safeObsItem = item.observacao?.replace("'", "''")
+                        val obsItemSql = safeObsItem?.let { "'$it'" } ?: "NULL"
+                        val produtoIdSql = try {
+                            if (item.produtoId.isNotBlank()) "'${UUID.fromString(item.produtoId)}'::uuid" else "NULL"
+                        } catch (e: Exception) {
+                            "NULL"
                         }
+                        val variacoesJson = Json.encodeToString(item.variacoes).replace("'", "''")
+                        
+                        org.jetbrains.exposed.sql.transactions.TransactionManager.current().exec(
+                            """
+                            INSERT INTO itens_pedido (
+                                id, pedido_id, produto_id, nome_produto, quantidade,
+                                variacoes_json, preco_unitario_base, preco_adicional_variacoes,
+                                preco_unitario_final, preco_total, observacao_item, status_item
+                            )
+                            VALUES (
+                                '${itemId}'::uuid,
+                                '${newPedidoId}'::uuid,
+                                $produtoIdSql,
+                                '$safeNomeProduto',
+                                ${item.quantidade},
+                                '$variacoesJson',
+                                ${item.precoUnitario},
+                                ${item.variacoes.sumOf { v -> v.precoAdicional }},
+                                ${item.precoUnitario},
+                                ${item.precoTotal},
+                                $obsItemSql,
+                                'pendente'::status_pedido
+                            )
+                            """.trimIndent()
+                        )
                     }
                     
-                    // Update mesa status to occupied
+                    // Update mesa status to occupied (status_mesa enum)
                     if (mesaId != null) {
-                        Mesas.update({ Mesas.id eq mesaId }) {
-                            it[status] = "ocupada"
-                        }
+                        org.jetbrains.exposed.sql.transactions.TransactionManager.current().exec(
+                            """
+                            UPDATE mesas
+                            SET status = 'ocupada'::status_mesa
+                            WHERE id = '${mesaId}'::uuid
+                            """.trimIndent()
+                        )
                     }
                     
-                    newPedidoId.value
+                    newPedidoId
                 }
                 
                 call.respond(

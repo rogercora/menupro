@@ -50,12 +50,12 @@ fun Route.cozinhaRoutes() {
         get("/fila") {
             try {
                 val orders = dbQuery {
-                    // Get all orders that are not delivered/cancelled
-                    val validStatuses = listOf("pendente", "preparando", "pronto")
+                    // Get all orders and filter by status in Kotlin to avoid enum operator issues
+                    val validStatuses = listOf("pendente", "em_preparo", "pronto")
                     
                     Pedidos
                         .leftJoin(Mesas, { Pedidos.mesaId }, { Mesas.id })
-                        .select { Pedidos.status inList validStatuses }
+                        .selectAll()
                         .orderBy(Pedidos.horaPedido, SortOrder.ASC)
                         .map { pedidoRow ->
                             val pedidoId = pedidoRow[Pedidos.id].value
@@ -83,6 +83,7 @@ fun Route.cozinhaRoutes() {
                                 horaPedido = pedidoRow[Pedidos.horaPedido].toEpochMilli()
                             )
                         }
+                        .filter { it.status in validStatuses }
                 }
                 
                 call.respond(ApiResponse(success = true, data = orders))

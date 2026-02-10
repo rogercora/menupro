@@ -121,11 +121,93 @@ class ApiClient @Inject constructor(
     
     suspend fun getCategories(): ApiResponse<List<CategoriaApi>> {
         return try {
+            Timber.d("Fetching categories from $baseUrl/api/categorias")
             client.get("$baseUrl/api/categorias") {
                 addAuthHeader()
             }.body()
         } catch (e: Exception) {
+            Timber.e(e, "Error fetching categories")
             ApiResponse(success = false, error = e.message)
+        }
+    }
+    
+    suspend fun createCategory(
+        nome: String,
+        descricao: String?,
+        ordemExibicao: Int,
+        imagemUrl: String?
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            Timber.d("Creating category: $nome")
+            val requestBody = CreateCategoryRequestBody(
+                nome = nome,
+                descricao = descricao,
+                ordemExibicao = ordemExibicao,
+                imagemUrl = imagemUrl
+            )
+            val response = client.post("$baseUrl/api/categorias") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(requestBody)
+            }
+            Timber.d("Create category response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout creating category")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
+        } catch (e: Exception) {
+            Timber.e(e, "Error creating category")
+            ApiResponse(success = false, error = "Erro ao criar categoria: ${e.message}")
+        }
+    }
+    
+    suspend fun updateCategory(
+        id: String,
+        nome: String,
+        descricao: String?,
+        ordemExibicao: Int,
+        imagemUrl: String?,
+        ativa: Boolean
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            Timber.d("Updating category: $id")
+            val requestBody = UpdateCategoryRequestBody(
+                nome = nome,
+                descricao = descricao,
+                ordemExibicao = ordemExibicao,
+                imagemUrl = imagemUrl,
+                ativa = ativa
+            )
+            val response = client.put("$baseUrl/api/categorias/$id") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(requestBody)
+            }
+            Timber.d("Update category response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout updating category")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
+        } catch (e: Exception) {
+            Timber.e(e, "Error updating category")
+            ApiResponse(success = false, error = "Erro ao atualizar categoria: ${e.message}")
+        }
+    }
+    
+    suspend fun deleteCategory(id: String): ApiResponse<Map<String, String>> {
+        return try {
+            Timber.d("Deleting category: $id")
+            val response = client.delete("$baseUrl/api/categorias/$id") {
+                addAuthHeader()
+            }
+            Timber.d("Delete category response status: ${response.status}")
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout deleting category")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
+        } catch (e: Exception) {
+            Timber.e(e, "Error deleting category")
+            ApiResponse(success = false, error = "Erro ao excluir categoria: ${e.message}")
         }
     }
     
@@ -323,14 +405,19 @@ class ApiClient @Inject constructor(
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Creating product: $nome")
+            val requestBody = CreateProductRequestBody(
+                nome = nome,
+                descricao = descricao,
+                preco = preco,
+                categoriaId = categoriaId,
+                imagemUrl = imagemUrl,
+                tempoPreparoEstimado = tempoPreparo,
+                destaque = destaque
+            )
             val response = client.post("$baseUrl/api/produtos") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
-                setBody(mapOf(
-                    "nome" to nome, "descricao" to descricao, "preco" to preco,
-                    "categoriaId" to categoriaId, "imagemUrl" to imagemUrl,
-                    "tempoPreparoEstimado" to tempoPreparo, "destaque" to destaque
-                ))
+                setBody(requestBody)
             }
             Timber.d("Create product response status: ${response.status}")
             response.body()
@@ -349,15 +436,21 @@ class ApiClient @Inject constructor(
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Updating product: $id")
+            val requestBody = UpdateProductRequestBody(
+                nome = nome,
+                descricao = descricao,
+                preco = preco,
+                categoriaId = categoriaId,
+                imagemUrl = imagemUrl,
+                tempoPreparoEstimado = tempoPreparo,
+                disponivel = disponivel,
+                ativo = ativo,
+                destaque = destaque
+            )
             val response = client.put("$baseUrl/api/produtos/$id") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
-                setBody(mapOf(
-                    "nome" to nome, "descricao" to descricao, "preco" to preco,
-                    "categoriaId" to categoriaId, "imagemUrl" to imagemUrl,
-                    "tempoPreparoEstimado" to tempoPreparo, "disponivel" to disponivel,
-                    "ativo" to ativo, "destaque" to destaque
-                ))
+                setBody(requestBody)
             }
             Timber.d("Update product response status: ${response.status}")
             response.body()
@@ -568,4 +661,45 @@ data class UpdateTableRequestBody(
     val capacidade: Int,
     val localizacao: String,
     val ativa: Boolean
+)
+
+@Serializable
+data class CreateCategoryRequestBody(
+    val nome: String,
+    val descricao: String? = null,
+    val ordemExibicao: Int = 0,
+    val imagemUrl: String? = null
+)
+
+@Serializable
+data class UpdateCategoryRequestBody(
+    val nome: String,
+    val descricao: String? = null,
+    val ordemExibicao: Int = 0,
+    val imagemUrl: String? = null,
+    val ativa: Boolean = true
+)
+
+@Serializable
+data class CreateProductRequestBody(
+    val nome: String,
+    val descricao: String? = null,
+    val preco: Double,
+    val categoriaId: String? = null,
+    val imagemUrl: String? = null,
+    val tempoPreparoEstimado: Int? = null,
+    val destaque: Boolean = false
+)
+
+@Serializable
+data class UpdateProductRequestBody(
+    val nome: String,
+    val descricao: String? = null,
+    val preco: Double,
+    val categoriaId: String? = null,
+    val imagemUrl: String? = null,
+    val tempoPreparoEstimado: Int? = null,
+    val disponivel: Boolean = true,
+    val ativo: Boolean = true,
+    val destaque: Boolean = false
 )

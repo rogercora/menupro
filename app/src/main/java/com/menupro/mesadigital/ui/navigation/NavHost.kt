@@ -35,6 +35,8 @@ import com.menupro.mesadigital.ui.admin.AdminScreen
 import com.menupro.mesadigital.ui.admin.UsersManagementScreen
 import com.menupro.mesadigital.ui.admin.TablesManagementScreen
 import com.menupro.mesadigital.ui.admin.ProductsManagementScreen
+import com.menupro.mesadigital.ui.admin.CategoriesManagementScreen
+import com.menupro.mesadigital.ui.admin.OrdersManagementScreen
 import com.menupro.mesadigital.ui.auth.LoginScreen
 import com.menupro.mesadigital.ui.auth.LoginViewModel
 import com.menupro.mesadigital.ui.cart.CartScreen
@@ -263,13 +265,19 @@ fun MesaDigitalNavHost(
             )
         }
         
-        // Placeholder screens for other admin routes
         composable(Routes.ADMIN_CATEGORIES) {
-            PlaceholderScreen(title = "Categorias", onBack = { navController.popBackStack() })
+            CategoriesManagementScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
         }
+        
         composable(Routes.ADMIN_ORDERS) {
-            PlaceholderScreen(title = "Pedidos", onBack = { navController.popBackStack() })
+            OrdersManagementScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
         }
+        
+        // Placeholder screens for the remaining admin routes
         composable(Routes.ADMIN_REPORTS) {
             PlaceholderScreen(title = "Relatórios", onBack = { navController.popBackStack() })
         }
