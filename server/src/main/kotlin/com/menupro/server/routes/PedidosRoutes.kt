@@ -2,210 +2,341 @@ package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.ItensPedido
-import com.menupro.server.database.tables.Pedidos
 import com.menupro.server.database.tables.Mesas
+import com.menupro.server.database.tables.Pedidos
+import com.menupro.server.database.tables.Produtos
 import com.menupro.server.models.*
+import com.menupro.server.plugins.RealtimeEvent
+import com.menupro.server.plugins.RealtimeHub
+import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.getPerfil
+import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.*
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-// Default loja ID for single-tenant mode
-private val defaultLojaId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+private val VALID_ORDER_STATUSES = setOf("pendente", "em_preparo", "pronto", "em_entrega", "entregue", "cancelado")
+private val wsOrderJson = Json { ignoreUnknownKeys = true }
+
+private data class ComputedOrderItem(
+    val produtoId: UUID,
+    val nomeProduto: String,
+    val quantidade: Int,
+    val variacoesJson: String,
+    val precoUnitarioBase: BigDecimal,
+    val precoAdicional: BigDecimal,
+    val precoUnitarioFinal: BigDecimal,
+    val precoTotal: BigDecimal,
+    val observacao: String?
+)
 
 fun Route.pedidosRoutes() {
-    route("/api/pedidos") {
-        
-        // POST - Create new order
-        post {
-            try {
-                val request = call.receive<CriarPedidoRequest>()
-                
-                val pedidoId = dbQuery {
-                    // Get mesa ID if provided
-                    val mesaId = if (request.mesaNumero != null) {
-                        Mesas.selectAll().where { Mesas.numero eq request.mesaNumero }
-                            .firstOrNull()?.get(Mesas.id)?.value
-                    } else {
-                        request.mesaId?.let { UUID.fromString(it) }
-                    }
-                    
-                    // Generate explicit UUID for the order to avoid enum casting issues
-                    val newPedidoId = UUID.randomUUID()
-                    
-                    val safeNome = request.clienteNome.replace("'", "''")
-                    val safeTelefone = request.clienteTelefone?.replace("'", "''")
-                    val safeObs = request.observacoes?.replace("'", "''")
-                    
-                    val mesaIdSql = mesaId?.let { "'$it'::uuid" } ?: "NULL"
-                    val telefoneSql = safeTelefone?.let { "'$it'" } ?: "NULL"
-                    val obsSql = safeObs?.let { "'$it'" } ?: "NULL"
-                    
-                    // Use raw SQL to handle ENUM columns (tipo_pedido, origem_pedido, status_pedido)
-                    org.jetbrains.exposed.sql.transactions.TransactionManager.current().exec(
-                        """
-                        INSERT INTO pedidos (
-                            id, loja_id, numero_pedido, tipo, origem, mesa_id,
-                            cliente_nome, cliente_telefone, status,
-                            subtotal_itens, taxa_servico_valor, desconto_valor, valor_total,
-                            observacoes_gerais
-                        )
-                        VALUES (
-                            '${newPedidoId}'::uuid,
-                            '${defaultLojaId}'::uuid,
-                            DEFAULT,
-                            'mesa'::tipo_pedido,
-                            'tablet_mesa'::origem_pedido,
-                            $mesaIdSql,
-                            '$safeNome',
-                            $telefoneSql,
-                            'pendente'::status_pedido,
-                            ${request.subtotal},
-                            ${request.taxaServico},
-                            ${request.desconto},
-                            ${request.total},
-                            $obsSql
-                        )
-                        """.trimIndent()
-                    )
-                    
-                    // Insert order items (status_item is enum status_pedido in the DB)
-                    request.itens.forEach { item ->
-                        val itemId = UUID.randomUUID()
-                        val safeNomeProduto = item.nomeProduto.replace("'", "''")
-                        val safeObsItem = item.observacao?.replace("'", "''")
-                        val obsItemSql = safeObsItem?.let { "'$it'" } ?: "NULL"
-                        val produtoIdSql = try {
-                            if (item.produtoId.isNotBlank()) "'${UUID.fromString(item.produtoId)}'::uuid" else "NULL"
-                        } catch (e: Exception) {
-                            "NULL"
-                        }
-                        val variacoesJson = Json.encodeToString(item.variacoes).replace("'", "''")
-                        
-                        org.jetbrains.exposed.sql.transactions.TransactionManager.current().exec(
-                            """
-                            INSERT INTO itens_pedido (
-                                id, pedido_id, produto_id, nome_produto, quantidade,
-                                variacoes_json, preco_unitario_base, preco_adicional_variacoes,
-                                preco_unitario_final, preco_total, observacao_item, status_item
-                            )
-                            VALUES (
-                                '${itemId}'::uuid,
-                                '${newPedidoId}'::uuid,
-                                $produtoIdSql,
-                                '$safeNomeProduto',
-                                ${item.quantidade},
-                                '$variacoesJson',
-                                ${item.precoUnitario},
-                                ${item.variacoes.sumOf { v -> v.precoAdicional }},
-                                ${item.precoUnitario},
-                                ${item.precoTotal},
-                                $obsItemSql,
-                                'pendente'::status_pedido
-                            )
-                            """.trimIndent()
-                        )
-                    }
-                    
-                    // Update mesa status to occupied (status_mesa enum)
-                    if (mesaId != null) {
-                        org.jetbrains.exposed.sql.transactions.TransactionManager.current().exec(
-                            """
-                            UPDATE mesas
-                            SET status = 'ocupada'::status_mesa
-                            WHERE id = '${mesaId}'::uuid
-                            """.trimIndent()
-                        )
-                    }
-                    
-                    newPedidoId
-                }
-                
-                call.respond(
-                    HttpStatusCode.Created,
-                    ApiResponse<Map<String, String>>(
-                        success = true,
-                        data = mapOf("pedidoId" to pedidoId.toString()),
-                        message = "Pedido criado com sucesso!"
-                    )
-                )
-            } catch (e: Exception) {
-                call.application.log.error("Error creating order", e)
-                call.respond(
-                    HttpStatusCode.InternalServerError,
-                    ApiResponse<Any>(success = false, error = e.message ?: "Erro ao criar pedido")
-                )
-            }
-        }
-        
-        // GET - List orders (optionally by mesa)
-        get {
-            val mesaNumero = call.request.queryParameters["mesa"]?.toIntOrNull()
-            val statusParam = call.request.queryParameters["status"]
-            
-            try {
-                val pedidos = dbQuery {
-                    val baseQuery = Pedidos.selectAll()
+    authenticate("auth-jwt") {
+        route("/api/pedidos") {
 
-                    val rows = if (mesaNumero != null) {
-                        val mesaId = Mesas.selectAll().where { Mesas.numero eq mesaNumero }
-                            .firstOrNull()?.get(Mesas.id)?.value
-                        if (mesaId != null) {
-                            baseQuery.andWhere { Pedidos.mesaId eq mesaId }
-                        } else {
-                            baseQuery
-                        }
-                    } else {
-                        baseQuery
-                    }
-                        .orderBy(Pedidos.horaPedido, SortOrder.DESC)
-                        .limit(50)
-                        .toList()
+            // POST - Create new order (server-side price recalculation + parameterized Exposed insert + WS broadcast)
+            post {
+                val principal = call.requireRoles("cliente_mesa", "garcom", "caixa", "gerente", "admin") ?: return@post
+                val lojaUuid = UUID.fromString(principal.getLojaId())
 
-                    // Filtro por status aplicado em Kotlin para evitar problemas com ENUM
-                    val filtered = if (!statusParam.isNullOrBlank()) {
-                        rows.filter { it[Pedidos.status] == statusParam }
-                    } else {
-                        rows
+                try {
+                    val request = call.receive<CriarPedidoRequest>()
+
+                    if (request.itens.isEmpty()) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<Map<String, String>>(success = false, error = "O pedido deve ter pelo menos 1 item")
+                        )
+                        return@post
                     }
 
-                    filtered.map { row ->
-                            val pedidoId = row[Pedidos.id].value
-                            
-                            // Get order items
-                            val itens = ItensPedido.selectAll().where { ItensPedido.pedidoId eq pedidoId }
-                                .map { itemRow ->
-                                    ItemPedidoDTO(
-                                        produtoId = itemRow[ItensPedido.produtoId]?.toString() ?: "",
-                                        nomeProduto = itemRow[ItensPedido.nomeProduto],
-                                        quantidade = itemRow[ItensPedido.quantidade],
-                                        precoUnitario = itemRow[ItensPedido.precoUnitarioFinal].toDouble(),
-                                        precoTotal = itemRow[ItensPedido.precoTotal].toDouble(),
-                                        observacao = itemRow[ItensPedido.observacaoItem]
+                    if (request.itens.any { it.quantidade <= 0 }) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<Map<String, String>>(success = false, error = "Quantidade de item deve ser maior que zero")
+                        )
+                        return@post
+                    }
+
+                    val produtoUuids = request.itens.mapNotNull {
+                        runCatching { UUID.fromString(it.produtoId) }.getOrNull()
+                    }.distinct()
+
+                    if (produtoUuids.size != request.itens.map { it.produtoId }.distinct().size) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<Map<String, String>>(success = false, error = "Um ou mais produtoId são inválidos")
+                        )
+                        return@post
+                    }
+
+                    val origemPedido = if (principal.getPerfil() == "garcom") "tablet_garcom" else "tablet_mesa"
+                    val canApplyDiscount = principal.getPerfil() in setOf("caixa", "gerente", "admin")
+
+                    val result = dbQuery {
+                        // Resolve mesaId within store
+                        val mesaRow = when {
+                            request.mesaNumero != null -> Mesas.selectAll()
+                                .where { (Mesas.lojaId eq lojaUuid) and (Mesas.numero eq request.mesaNumero) }
+                                .singleOrNull()
+                            !request.mesaId.isNullOrBlank() -> {
+                                val parsed = runCatching { UUID.fromString(request.mesaId) }.getOrNull()
+                                    ?: return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                        IllegalArgumentException("mesaId inválido")
                                     )
-                                }
-                            
-                            // Get mesa number if exists
-                            val mesaNum = row[Pedidos.mesaId]?.let { mesaId ->
-                                Mesas.selectAll().where { Mesas.id eq mesaId }
-                                    .firstOrNull()?.get(Mesas.numero)
+                                Mesas.selectAll()
+                                    .where { (Mesas.lojaId eq lojaUuid) and (Mesas.id eq parsed) }
+                                    .singleOrNull()
                             }
-                            
-                            val formatter = DateTimeFormatter.ofPattern("HH:mm")
-                                .withZone(ZoneId.systemDefault())
-                            
+                            else -> null
+                        }
+                        val resolvedMesaId = mesaRow?.get(Mesas.id)?.value
+                        val resolvedMesaNumero = mesaRow?.get(Mesas.numero)
+
+                        // Batch-load real products from database to prevent price tampering
+                        val produtosMap = Produtos.selectAll()
+                            .where {
+                                (Produtos.lojaId eq lojaUuid) and
+                                    (Produtos.id inList produtoUuids) and
+                                    (Produtos.ativo eq true)
+                            }
+                            .associateBy { it[Produtos.id].value }
+
+                        val computedItems = mutableListOf<ComputedOrderItem>()
+                        for (item in request.itens) {
+                            val prodUuid = UUID.fromString(item.produtoId)
+                            val prodRow = produtosMap[prodUuid]
+                                ?: return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                    IllegalArgumentException("Produto não encontrado ou inativo: ${item.nomeProduto}")
+                                )
+
+                            val unitBase = (prodRow[Produtos.precoPromocional] ?: prodRow[Produtos.precoBase])
+                                .setScale(2, RoundingMode.HALF_UP)
+                            val unitAdd = item.variacoes
+                                .fold(BigDecimal.ZERO) { acc, v -> acc + BigDecimal.valueOf(maxOf(0.0, v.precoAdicional)) }
+                                .setScale(2, RoundingMode.HALF_UP)
+                            val unitFinal = (unitBase + unitAdd).setScale(2, RoundingMode.HALF_UP)
+                            val lineTotal = (unitFinal * BigDecimal.valueOf(item.quantidade.toLong()))
+                                .setScale(2, RoundingMode.HALF_UP)
+
+                            computedItems += ComputedOrderItem(
+                                produtoId = prodUuid,
+                                nomeProduto = prodRow[Produtos.nome],
+                                quantidade = item.quantidade,
+                                variacoesJson = wsOrderJson.encodeToString(item.variacoes),
+                                precoUnitarioBase = unitBase,
+                                precoAdicional = unitAdd,
+                                precoUnitarioFinal = unitFinal,
+                                precoTotal = lineTotal,
+                                observacao = item.observacao?.takeIf { it.isNotBlank() }
+                            )
+                        }
+
+                        val subtotal = computedItems
+                            .fold(BigDecimal.ZERO) { acc, it -> acc + it.precoTotal }
+                            .setScale(2, RoundingMode.HALF_UP)
+                        val taxaServico = if (request.taxaServico > 0.0) {
+                            subtotal.multiply(BigDecimal("0.10")).setScale(2, RoundingMode.HALF_UP)
+                        } else {
+                            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                        }
+                        val desconto = if (canApplyDiscount && request.desconto > 0.0) {
+                            BigDecimal.valueOf(request.desconto).setScale(2, RoundingMode.HALF_UP).min(subtotal)
+                        } else {
+                            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                        }
+                        val total = (subtotal - desconto + taxaServico).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+
+                        val newPedidoId = UUID.randomUUID()
+                        val now = Instant.now()
+
+                        val insertedPedido = Pedidos.insert {
+                            it[id] = newPedidoId
+                            it[lojaId] = lojaUuid
+                            it[tipo] = "mesa"
+                            it[origem] = origemPedido
+                            it[mesaId] = resolvedMesaId
+                            it[clienteNome] = request.clienteNome.trim().ifBlank {
+                                resolvedMesaNumero?.let { n -> "Mesa $n" } ?: "Cliente"
+                            }
+                            it[clienteTelefone] = request.clienteTelefone?.takeIf { t -> t.isNotBlank() }
+                            it[status] = "pendente"
+                            it[horaPedido] = now
+                            it[subtotalItens] = subtotal
+                            it[descontoValor] = desconto
+                            it[taxaServicoValor] = taxaServico
+                            it[valorTotal] = total
+                            it[observacoesGerais] = request.observacoes?.takeIf { o -> o.isNotBlank() }
+                            it[statusPagamento] = "pendente"
+                            it[createdAt] = now
+                        }
+
+                        val numeroPedido = insertedPedido[Pedidos.numeroPedido]
+
+                        computedItems.forEach { ci ->
+                            ItensPedido.insert {
+                                it[id] = UUID.randomUUID()
+                                it[pedidoId] = newPedidoId
+                                it[produtoId] = ci.produtoId
+                                it[nomeProduto] = ci.nomeProduto
+                                it[quantidade] = ci.quantidade
+                                it[variacoesJson] = ci.variacoesJson
+                                it[precoUnitarioBase] = ci.precoUnitarioBase
+                                it[precoAdicionalVariacoes] = ci.precoAdicional
+                                it[precoUnitarioFinal] = ci.precoUnitarioFinal
+                                it[precoTotal] = ci.precoTotal
+                                it[observacaoItem] = ci.observacao
+                                it[statusItem] = "pendente"
+                                it[createdAt] = now
+                            }
+                        }
+
+                        if (resolvedMesaId != null) {
+                            Mesas.update({ (Mesas.id eq resolvedMesaId) and (Mesas.lojaId eq lojaUuid) }) {
+                                it[status] = "ocupada"
+                            }
+                        }
+
+                        Result.success(Triple(newPedidoId, numeroPedido, total))
+                    }
+
+                    val (pedidoId, numeroPedido, total) = result.getOrElse { err ->
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<Map<String, String>>(success = false, error = err.message ?: "Pedido inválido")
+                        )
+                        return@post
+                    }
+
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(
+                            type = "order_created",
+                            lojaId = lojaUuid.toString(),
+                            payload = mapOf(
+                                "pedidoId" to pedidoId.toString(),
+                                "numeroPedido" to numeroPedido.toString(),
+                                "mesaNumero" to (request.mesaNumero?.toString() ?: ""),
+                                "status" to "pendente",
+                                "total" to total.toPlainString()
+                            )
+                        )
+                    )
+
+                    call.respond(
+                        HttpStatusCode.Created,
+                        ApiResponse(
+                            success = true,
+                            data = mapOf(
+                                "pedidoId" to pedidoId.toString(),
+                                "numeroPedido" to numeroPedido.toString(),
+                                "total" to total.toPlainString()
+                            ),
+                            message = "Pedido criado com sucesso!"
+                        )
+                    )
+                } catch (e: Exception) {
+                    call.application.log.error("Error creating order", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<Map<String, String>>(success = false, error = "Erro ao criar pedido")
+                    )
+                }
+            }
+
+            // GET - List orders (SQL filtering before limit + batch queries, no N+1)
+            get {
+                val principal = call.requireRoles() ?: return@get
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val mesaNumero = call.request.queryParameters["mesa"]?.toIntOrNull()
+                val statusParam = call.request.queryParameters["status"]?.trim()?.takeIf { it.isNotBlank() }
+
+                if (statusParam != null && statusParam !in VALID_ORDER_STATUSES) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<List<PedidoDTO>>(success = false, error = "Status inválido: $statusParam")
+                    )
+                    return@get
+                }
+
+                try {
+                    val pedidos = dbQuery {
+                        var query = Pedidos.selectAll().where { Pedidos.lojaId eq lojaUuid }
+
+                        if (mesaNumero != null) {
+                            val mesaId = Mesas.selectAll()
+                                .where { (Mesas.lojaId eq lojaUuid) and (Mesas.numero eq mesaNumero) }
+                                .singleOrNull()
+                                ?.get(Mesas.id)?.value
+                                ?: return@dbQuery emptyList()
+                            query = query.andWhere { Pedidos.mesaId eq mesaId }
+                        }
+
+                        if (statusParam != null) {
+                            query = query.andWhere { Pedidos.status eq statusParam }
+                        }
+
+                        val rows = query
+                            .orderBy(Pedidos.horaPedido, SortOrder.DESC)
+                            .limit(50)
+                            .toList()
+
+                        if (rows.isEmpty()) return@dbQuery emptyList()
+
+                        val pedidoIds = rows.map { it[Pedidos.id].value }
+                        val mesaIds = rows.mapNotNull { it[Pedidos.mesaId] }.distinct()
+
+                        val itemsByPedido = ItensPedido.selectAll()
+                            .where { ItensPedido.pedidoId inList pedidoIds }
+                            .groupBy { it[ItensPedido.pedidoId] }
+
+                        val mesaNumberById = if (mesaIds.isNotEmpty()) {
+                            Mesas.selectAll()
+                                .where { Mesas.id inList mesaIds }
+                                .associate { it[Mesas.id].value to it[Mesas.numero] }
+                        } else {
+                            emptyMap()
+                        }
+
+                        val formatter = DateTimeFormatter.ofPattern("HH:mm")
+                            .withZone(ZoneId.systemDefault())
+
+                        rows.map { row ->
+                            val pedidoId = row[Pedidos.id].value
+                            val itens = itemsByPedido[pedidoId].orEmpty().map { itemRow ->
+                                val parsedVariacoes = runCatching {
+                                    wsOrderJson.decodeFromString<List<VariacaoSelecionadaDTO>>(
+                                        itemRow[ItensPedido.variacoesJson]
+                                    )
+                                }.getOrDefault(emptyList())
+
+                                ItemPedidoDTO(
+                                    produtoId = itemRow[ItensPedido.produtoId]?.toString() ?: "",
+                                    nomeProduto = itemRow[ItensPedido.nomeProduto],
+                                    quantidade = itemRow[ItensPedido.quantidade],
+                                    precoUnitario = itemRow[ItensPedido.precoUnitarioFinal].toDouble(),
+                                    precoTotal = itemRow[ItensPedido.precoTotal].toDouble(),
+                                    observacao = itemRow[ItensPedido.observacaoItem],
+                                    variacoes = parsedVariacoes
+                                )
+                            }
+
                             PedidoDTO(
                                 id = pedidoId.toString(),
                                 numeroPedido = row[Pedidos.numeroPedido],
-                                mesaNumero = mesaNum,
+                                mesaNumero = row[Pedidos.mesaId]?.let { mesaNumberById[it] },
                                 clienteNome = row[Pedidos.clienteNome],
                                 status = row[Pedidos.status],
                                 itens = itens,
@@ -217,73 +348,98 @@ fun Route.pedidosRoutes() {
                                 observacoes = row[Pedidos.observacoesGerais]
                             )
                         }
+                    }
+
+                    call.respond(ApiResponse(success = true, data = pedidos))
+                } catch (e: Exception) {
+                    call.application.log.error("Error listing orders", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<List<PedidoDTO>>(success = false, error = "Erro ao listar pedidos")
+                    )
                 }
-                
-                call.respond(ApiResponse<List<PedidoDTO>>(success = true, data = pedidos))
-            } catch (e: Exception) {
-                call.application.log.error("Error listing orders", e)
-                call.respond(
-                    HttpStatusCode.InternalServerError,
-                    ApiResponse<List<PedidoDTO>>(success = false, error = e.message)
-                )
             }
-        }
-        
-        // PATCH - Update order status
-        patch("/{id}/status") {
-            val pedidoId = call.parameters["id"]
-            val newStatus = call.request.queryParameters["status"]
-            val cancelReason = call.request.queryParameters["motivo"]
-            
-            if (pedidoId == null || newStatus == null) {
-                call.respond(
-                    HttpStatusCode.BadRequest,
-                    ApiResponse<Any>(success = false, error = "pedidoId and status required")
-                )
-                return@patch
-            }
-            
-            try {
-                dbQuery {
-                    val idUuid = UUID.fromString(pedidoId)
-                    val existingObs = Pedidos
-                        .slice(Pedidos.observacoesGerais)
-                        .select { Pedidos.id eq idUuid }
-                        .firstOrNull()
-                        ?.get(Pedidos.observacoesGerais)
-                    
-                    Pedidos.update({ Pedidos.id eq idUuid }) {
-                        it[status] = newStatus
-                        when (newStatus) {
-                            "em_preparo" -> it[horaInicioPreparo] = Instant.now()
-                            "pronto" -> it[horaPronto] = Instant.now()
-                            "cancelado" -> {
-                                if (!cancelReason.isNullOrBlank()) {
-                                    val base = existingObs ?: ""
-                                    val appended = if (base.isBlank()) {
-                                        "Cancelado: $cancelReason"
-                                    } else {
-                                        "$base\n\nCancelado: $cancelReason"
+
+            // PATCH - Update order status (staff roles only)
+            patch("/{id}/status") {
+                val principal = call.requireRoles("cheff", "garcom", "caixa", "gerente", "admin") ?: return@patch
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val pedidoUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                    ?: return@patch call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<Map<String, String>>(success = false, error = "pedidoId inválido")
+                    )
+
+                val newStatus = call.request.queryParameters["status"]?.trim()
+                val cancelReason = call.request.queryParameters["motivo"]?.trim()?.takeIf { it.isNotBlank() }
+
+                if (newStatus == null || newStatus !in VALID_ORDER_STATUSES) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<Map<String, String>>(success = false, error = "Status inválido: $newStatus")
+                    )
+                    return@patch
+                }
+
+                try {
+                    val updated = dbQuery {
+                        val now = Instant.now()
+                        val count = Pedidos.update({ (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }) {
+                            it[status] = newStatus
+                            when (newStatus) {
+                                "em_preparo" -> it[horaInicioPreparo] = now
+                                "pronto" -> it[horaPronto] = now
+                                "entregue" -> it[horaEntregue] = now
+                                "cancelado" -> {
+                                    if (cancelReason != null) {
+                                        it[motivoCancelamento] = cancelReason
                                     }
-                                    it[observacoesGerais] = appended
                                 }
                             }
                         }
+
+                        if (count > 0) {
+                            ItensPedido.update({ ItensPedido.pedidoId eq pedidoUuid }) {
+                                it[statusItem] = newStatus
+                            }
+                        }
+                        count > 0
                     }
-                }
-                
-                call.respond(
-                    ApiResponse<Map<String, String>>(
-                        success = true,
-                        data = mapOf("status" to newStatus),
-                        message = "Status atualizado para: $newStatus"
+
+                    if (!updated) {
+                        call.respond(
+                            HttpStatusCode.NotFound,
+                            ApiResponse<Map<String, String>>(success = false, error = "Pedido não encontrado")
+                        )
+                        return@patch
+                    }
+
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(
+                            type = "order_status_updated",
+                            lojaId = lojaUuid.toString(),
+                            payload = mapOf(
+                                "pedidoId" to pedidoUuid.toString(),
+                                "status" to newStatus
+                            )
+                        )
                     )
-                )
-            } catch (e: Exception) {
-                call.respond(
-                    HttpStatusCode.InternalServerError,
-                    ApiResponse<Any>(success = false, error = e.message)
-                )
+
+                    call.respond(
+                        ApiResponse(
+                            success = true,
+                            data = mapOf("pedidoId" to pedidoUuid.toString(), "status" to newStatus),
+                            message = "Status atualizado para: $newStatus"
+                        )
+                    )
+                } catch (e: Exception) {
+                    call.application.log.error("Error updating order status", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<Map<String, String>>(success = false, error = "Erro ao atualizar status")
+                    )
+                }
             }
         }
     }

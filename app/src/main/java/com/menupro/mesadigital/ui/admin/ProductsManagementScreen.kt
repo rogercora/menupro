@@ -469,8 +469,8 @@ private fun AddProductDialog(
     var expanded by remember { mutableStateOf(false) }
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.Black,
-        unfocusedTextColor = Color.Black,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
         focusedBorderColor = Color(0xFFFF6B35),
         unfocusedBorderColor = Color.Gray,
         focusedLabelColor = Color(0xFFFF6B35),
@@ -480,7 +480,7 @@ private fun AddProductDialog(
     
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Novo Produto", color = Color.Black) },
+        title = { Text("Novo Produto", color = Color.White) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -529,7 +529,7 @@ private fun AddProductDialog(
                     ) {
                         categories.forEach { cat ->
                             DropdownMenuItem(
-                                text = { Text(cat.nome, color = Color.Black) },
+                                text = { Text(cat.nome, color = Color.White) },
                                 onClick = { categoriaId = cat.id; expanded = false }
                             )
                         }
@@ -552,7 +552,7 @@ private fun AddProductDialog(
                     colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Destaque", color = Color.Black)
+                    Text("Destaque", color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = destaque, 
@@ -610,8 +610,8 @@ private fun EditProductDialog(
     var expanded by remember { mutableStateOf(false) }
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.Black,
-        unfocusedTextColor = Color.Black,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
         focusedBorderColor = Color(0xFFFF6B35),
         unfocusedBorderColor = Color.Gray,
         focusedLabelColor = Color(0xFFFF6B35),
@@ -626,7 +626,7 @@ private fun EditProductDialog(
     
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Produto", color = Color.Black) },
+        title = { Text("Editar Produto", color = Color.White) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -675,7 +675,7 @@ private fun EditProductDialog(
                     ) {
                         categories.forEach { cat ->
                             DropdownMenuItem(
-                                text = { Text(cat.nome, color = Color.Black) },
+                                text = { Text(cat.nome, color = Color.White) },
                                 onClick = { categoriaId = cat.id; expanded = false }
                             )
                         }
@@ -698,17 +698,17 @@ private fun EditProductDialog(
                     colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Disponível", color = Color.Black)
+                    Text("Disponível", color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(checked = disponivel, onCheckedChange = { disponivel = it }, colors = switchColors)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ativo", color = Color.Black)
+                    Text("Ativo", color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(checked = ativo, onCheckedChange = { ativo = it }, colors = switchColors)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Destaque", color = Color.Black)
+                    Text("Destaque", color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(checked = destaque, onCheckedChange = { destaque = it }, colors = switchColors)
                 }

@@ -1,31 +1,41 @@
 package com.menupro.mesadigital.ui.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavType
 import androidx.navigation.NavHostController
@@ -86,6 +96,7 @@ object Routes {
     const val ADMIN_ORDERS = "admin/orders"
     const val ADMIN_REPORTS = "admin/reports"
     const val ADMIN_SETTINGS = "admin/settings"
+    const val ADMIN_MESA_PREVIEW = "admin/mesa_preview"
 }
 
 @Composable
@@ -310,8 +321,114 @@ fun MesaDigitalNavHost(
                 onNavigateToKitchen = { navController.navigate(Routes.KITCHEN) },
                 onNavigateToWaiter = { navController.navigate(Routes.WAITER) },
                 onNavigateToCashier = { navController.navigate(Routes.CASHIER) },
+                onNavigateToMesaPreview = { navController.navigate(Routes.ADMIN_MESA_PREVIEW) },
+                onNavigateToManager = { navController.navigate(Routes.MANAGER) },
                 onLogout = performLogout
             )
+        }
+
+        composable(Routes.ADMIN_MESA_PREVIEW) {
+            val previewNavController = rememberNavController()
+            Column(modifier = Modifier.fillMaxSize()) {
+                Surface(
+                    color = Color(0xFF2196F3),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Visibility,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Modo Pré-visualização (Mesa Cliente)",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                        }
+                        TextButton(
+                            onClick = { navController.popBackStack() },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowBack,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Voltar ao Admin", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    NavHost(
+                        navController = previewNavController,
+                        startDestination = Routes.WELCOME
+                    ) {
+                        composable(Routes.WELCOME) {
+                            WelcomeScreen(
+                                onStartOrder = {
+                                    previewNavController.navigate(Routes.MENU)
+                                }
+                            )
+                        }
+                        composable(Routes.MENU) { backStackEntry ->
+                            val parentEntry = remember(backStackEntry) {
+                                previewNavController.getBackStackEntry(Routes.MENU)
+                            }
+                            val cartViewModel: CartViewModel = hiltViewModel(parentEntry)
+                            MenuScreen(
+                                onNavigateToCart = { previewNavController.navigate(Routes.CART) },
+                                onNavigateBack = { previewNavController.popBackStack() },
+                                onNavigateToOrders = { previewNavController.navigate(Routes.ORDERS) },
+                                cartViewModel = cartViewModel
+                            )
+                        }
+                        composable(Routes.CART) { backStackEntry ->
+                            val parentEntry = remember(backStackEntry) {
+                                previewNavController.getBackStackEntry(Routes.MENU)
+                            }
+                            val cartViewModel: CartViewModel = hiltViewModel(parentEntry)
+                            CartScreen(
+                                onNavigateBack = { previewNavController.popBackStack() },
+                                onOrderSent = {
+                                    previewNavController.navigate(Routes.ORDER_SENT) {
+                                        popUpTo(Routes.MENU) { inclusive = false }
+                                    }
+                                },
+                                viewModel = cartViewModel
+                            )
+                        }
+                        composable(Routes.ORDER_SENT) {
+                            OrderSentScreen(
+                                onBackToMenu = {
+                                    previewNavController.popBackStack(Routes.MENU, inclusive = false)
+                                }
+                            )
+                        }
+                        composable(Routes.ORDERS) { backStackEntry ->
+                            val parentEntry = remember(backStackEntry) {
+                                previewNavController.getBackStackEntry(Routes.MENU)
+                            }
+                            val cartViewModel: CartViewModel = hiltViewModel(parentEntry)
+                            com.menupro.mesadigital.ui.orders.MyOrdersScreen(
+                                onNavigateBack = { previewNavController.popBackStack() },
+                                cartViewModel = cartViewModel
+                            )
+                        }
+                    }
+                }
+            }
         }
         
         composable(Routes.ADMIN_USERS) {
@@ -354,6 +471,7 @@ fun MesaDigitalNavHost(
         
         // Manager - operational view (different from Admin)
         composable(Routes.MANAGER) {
+            val fromAdmin = navController.previousBackStackEntry?.destination?.route == Routes.ADMIN
             ManagerScreen(
                 onNavigateToKitchen = { navController.navigate(Routes.KITCHEN) },
                 onNavigateToWaiter = { navController.navigate(Routes.WAITER) },
@@ -362,6 +480,7 @@ fun MesaDigitalNavHost(
                 onNavigateToProducts = { navController.navigate(Routes.ADMIN_PRODUCTS) },
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
+                onNavigateBack = if (fromAdmin) { { navController.popBackStack() } } else null,
                 onLogout = performLogout
             )
         }

@@ -39,6 +39,7 @@ fun ManagerScreen(
     onNavigateToProducts: () -> Unit,
     onNavigateToOrders: () -> Unit,
     onNavigateToReports: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
     onLogout: () -> Unit
 ) {
     // Menu items focused on operations (different from Admin)
@@ -101,6 +102,13 @@ fun ManagerScreen(
                     Column {
                         Text("MesaDigital Pro", fontWeight = FontWeight.Bold)
                         Text("Painel do Gerente", fontSize = 12.sp, color = Color.Gray)
+                    }
+                },
+                navigationIcon = {
+                    if (onNavigateBack != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Voltar", tint = Color.White)
+                        }
                     }
                 },
                 actions = {

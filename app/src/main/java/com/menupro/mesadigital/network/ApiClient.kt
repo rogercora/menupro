@@ -1,5 +1,6 @@
 package com.menupro.mesadigital.network
 
+import com.menupro.mesadigital.BuildConfig
 import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.data.model.LoginRequest
 import com.menupro.mesadigital.data.model.LoginResponse
@@ -28,10 +29,8 @@ class ApiClient @Inject constructor(
     private val authDataStore: AuthDataStore
 ) {
     
-    // Server IP - change to your server's IP on the network
-    // Android emulator localhost alias: 10.0.2.2
-    // Physical device: use your PC's local IP (e.g., 192.168.1.100)
-    private val baseUrl = "http://192.168.15.29:8080"
+    // Configured via local.properties (API_BASE_URL); defaults to 10.0.2.2:8080 for emulator
+    private val baseUrl = BuildConfig.API_BASE_URL
     
     // Token provider - will be set by AuthRepository or restored from DataStore
     private var authToken: String? = null

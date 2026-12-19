@@ -3,7 +3,9 @@ package com.menupro.mesadigital.ui.auth
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -66,13 +68,16 @@ fun LoginScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 32.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             // ERROR MESSAGE AT TOP
             if (uiState.errorMessage != null) {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = Color(0xFFFF4444)
                     ),
@@ -97,15 +102,14 @@ fun LoginScreen(
                 }
                 Spacer(modifier = Modifier.height(16.dp))
             }
-            
-            Spacer(modifier = Modifier.weight(1f))
+
                 // Logo/Title
                 Text(
                     text = "🍽️",
-                    fontSize = 64.sp
+                    fontSize = 56.sp
                 )
                 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 
                 Text(
                     text = "MesaDigital Pro",
@@ -120,11 +124,12 @@ fun LoginScreen(
                     color = Color.White.copy(alpha = 0.7f)
                 )
                 
-                Spacer(modifier = Modifier.height(48.dp))
+                Spacer(modifier = Modifier.height(28.dp))
                 
                 // Login Card
                 Card(
                     modifier = Modifier
+                        .widthIn(max = 460.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp)),
                     colors = CardDefaults.cardColors(
@@ -276,7 +281,7 @@ fun LoginScreen(
                 }
             }
             
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

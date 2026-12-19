@@ -41,13 +41,17 @@ fun AdminScreen(
     onNavigateToKitchen: () -> Unit = {},
     onNavigateToWaiter: () -> Unit = {},
     onNavigateToCashier: () -> Unit = {},
+    onNavigateToMesaPreview: () -> Unit = {},
+    onNavigateToManager: () -> Unit = {},
     onLogout: () -> Unit
 ) {
     // Operational items (quick access)
     val operationalItems = listOf(
+        AdminMenuItem("Mesa (Cliente)", "Pré-visualizar cardápio", Icons.Default.TabletAndroid, "mesa_preview", Color(0xFF2196F3)),
         AdminMenuItem("Cozinha", "Ver fila de pedidos", Icons.Default.Restaurant, "kitchen", Color(0xFFFF9800)),
         AdminMenuItem("Garçom", "Visão das mesas", Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
         AdminMenuItem("Caixa", "Pagamentos", Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),
+        AdminMenuItem("Gerente", "Painel operacional", Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
     )
     
     // Admin items (configuration)
@@ -114,9 +118,11 @@ fun AdminScreen(
                         item = item,
                         onClick = {
                             when (item.route) {
+                                "mesa_preview" -> onNavigateToMesaPreview()
                                 "kitchen" -> onNavigateToKitchen()
                                 "waiter" -> onNavigateToWaiter()
                                 "cashier" -> onNavigateToCashier()
+                                "manager" -> onNavigateToManager()
                             }
                         }
                     )

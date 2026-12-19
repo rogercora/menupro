@@ -1,8 +1,10 @@
 # Gradle
 .gradle/
+.kotlin/
 build/
 app/build/
 server/build/
+server/.gradle/
 
 # IDEA / Android Studio
 .idea/

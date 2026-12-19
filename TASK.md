@@ -1,43 +1,110 @@
-# MesaDigital Pro - Task Tracking
+# MesaDigital Pro — Controle de Tarefas (TASK.md)
 
-## Fase 1: Infraestrutura (P0) ✅
-- [x] Setup projeto Android (Gradle, módulos)
-- [x] Configurar Hilt DI
-- [x] Criar Room database + Entities
-- [x] Configurar GitHub (Commit & Push)
-- [ ] Criar schema PostgreSQL completo
-- [ ] Configurar MQTT Broker
+Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do projeto.
 
-## Fase 2: Core Backend (P0) 🚧
-- [x] API Ktor endpoints (Produtos, Categorias, Pedidos)
-- [ ] Autenticação JWT (6 perfis)
-- [ ] Sync Engine Room ↔ PostgreSQL
-- [ ] MQTT handlers real-time
+---
 
-## Fase 3: UI/UX - Tablet Mesa (P1) 🚧
-- [x] Tela boas-vindas + input nome
-- [x] Menu principal (cardápio visual com Coil)
-- [x] Carrinho de compras (envio para API)
-- [x] Tela "Meus Pedidos" (status do pedido)
-- [x] Funcionalidade "Chamar Garçom"
-- [ ] Variações/adicionais
-- [ ] Status pedido real-time (MQTT)
-- [ ] Divisão de conta
+## Decisões Combinadas
 
-## Fase 4: Kiosk Mode (P2)
-- [ ] DeviceOwner + AdminReceiver
-- [ ] Lock task mode
-- [ ] Detector tentativas de fuga
-- [ ] Alertas MQTT para garçom
+- **Banco de Dados:** PostgreSQL na nuvem via **Supabase** (`Session Pooler`, porta `5432`, IPv4), usando o schema de 23 tabelas em `database/schema.sql` e dados iniciais em `database/seed.sql`.
+- **Tempo Real:** **WebSockets nativos do Ktor** (`/ws` autenticado com JWT) em vez de MQTT/Mosquitto.
+- **Testes no Linux (sem Android Studio):** Emulador CLI ultra-leve `mesadigital_tablet_lite` (Android 13 AOSP puro, `1280×800 @ 160dpi`, teclado físico ativado, `GPU_MODE=swiftshader_indirect`).
+- **Escopo Final:** Escopo completo da spec original (6 perfis, Kiosk real em tablet, variações/adicionais, divisão de conta, impressora ESC/POS, reservas, delivery, fidelidade e nuvem), entregue em 6 etapas validadas.
+- **Contas demo (senha padrão `admin123`):** `admin@restaurante.com`, `gerente@restaurante.com`, `cozinha@restaurante.com`, `garcom@restaurante.com`, `caixa@restaurante.com`, `mesa@restaurante.com`.
 
-## Fase 5: Outros Perfis (P3)
-- [ ] Tablet Cozinha
-- [ ] Tablet Garçom  
-- [ ] Tablet Caixa
-- [ ] Tablet Gerente
+---
 
-## Fase 6: Integrações & Verificação
-- [ ] Firebase backup
-- [ ] Impressora ESC/POS
-- [ ] Lint check & Unit tests
-- [ ] Build release
+## Etapa 1 — Ambiente Linux CLI + Supabase + Build Base ✅
+
+- [x] Corrigir `CREATE TYPE status_pagamento` duplicado em `database/schema.sql` (`status_pagamento_transacao` para tabela `pagamentos`).
+- [x] Adicionar `'conta_pedida'` ao enum `status_mesa` em `database/schema.sql`.
+- [x] Centralizar seed em `database/seed.sql` com os 6 perfis e `configuracoes_sistema`.
+- [x] Configurar `server/.env` apontando para o Supabase Session Pooler (`aws-1-eu-west-2.pooler.supabase.com:5432`).
+- [x] Instalar JDK 17 + Android Command-Line Tools + `platform-tools` + Android 35 + emulador CLI em `~/Android/Sdk`.
+- [x] Criar AVD leve `mesadigital_tablet_lite` (Android 13 AOSP `1280×800`) e script `scripts/start-emulator.sh`.
+- [x] Fixar `GPU_MODE=swiftshader_indirect` como padrão em `scripts/start-emulator.sh` (correção de crash Mesa DRI3 no MacBook Intel).
+- [x] Gerar `./gradlew` Linux na raiz (Gradle 8.13) e `server/gradlew` (Gradle 8.5).
+- [x] Fazer `app/build.gradle.kts` ler `API_BASE_URL` de `local.properties` e `ApiClient.kt` usar `BuildConfig.API_BASE_URL`.
+- [x] Adicionar permissões `FOREGROUND_SERVICE_DATA_SYNC` e `POST_NOTIFICATIONS` no `AndroidManifest.xml`.
+- [x] Validar conexão real do servidor Ktor com Supabase (`GET /health`, `GET /api/categorias` e login no emulador).
+
+---
+
+## Etapa 2 — Backend Seguro, `ENUM`s Corrigidos, WebSockets & Preview no Admin ✅
+
+### Banco & Exposed ORM
+- [x] Criar `PgColumnTypes.kt` (`PGEnum` e `PGJsonb`) para mapear tipos PostgreSQL corretamente no Exposed.
+- [x] Atualizar `Tables.kt` e `UsuariosTable.kt` usando `pgEnum`/`pgJsonb`, colunas `hora_entregue`/`motivo_cancelamento` e timestamps dinâmicos (`CurrentTimestamp`).
+- [x] Tornar `DatabaseFactory.dbQuery` não-bloqueante (`newSuspendedTransaction(Dispatchers.IO)`) e expor `loadEnv()`.
+- [x] Remover senha hardcoded de `RunMigration.kt` e excluir script solto `server/run_migration.kt`.
+- [x] Substituir hash inválido de `admin123` em `database/seed.sql` por hash BCrypt `$2a$10$` real verificado.
+
+### Segurança, RBAC & Bugs de API
+- [x] Remover backdoor público `GET /api/auth/reset-passwords` em `AuthRoutes.kt`.
+- [x] Ler `JWT_SECRET` do `.env`/ambiente, corrigir null-safety no `validate` e adicionar helper `requireRoles` em `Authentication.kt`.
+- [x] Unificar mensagem de erro no login e corrigir `POST /api/auth/users` (validação de perfil + insert tipado).
+- [x] Proteger `/api/usuarios` com JWT (`admin`/`gerente`) e eliminar SQL Injection (substituir SQL bruto por Exposed parametrizado).
+- [x] Proteger `/api/produtos` e `/api/categorias` (`GET` autenticado; escrita `admin`/`gerente`; soft-delete em produtos).
+- [x] Proteger `/api/mesas` e `/api/mesas/{id}/pedir-conta`, adicionar `POST /api/mesas/{id}/chamar-garcom` e eliminar SQL bruto.
+- [x] Proteger `/api/pedidos`: recálculo de preços no servidor, eliminar SQL bruto e `ApiResponse<Any>`, filtros em SQL antes do `limit` e queries em lote (sem N+1).
+- [x] Proteger `/api/cozinha` (`cheff`/`garcom`/`gerente`/`admin`): filtros em SQL e batch de itens.
+- [x] Proteger `/api/caixa` (`caixa`/`gerente`/`admin`): filtros em SQL, validação de `formaPagamento`, atualização de `pago_em` e liberação automática da mesa quando quitada.
+
+### Tempo Real (WebSockets Nativos do Ktor)
+- [x] Adicionar dependência `ktor-server-websockets` em `server/build.gradle.kts`.
+- [x] Criar `WebSockets.kt` com `RealtimeHub` e rota autenticada `/ws` (header `Authorization` ou query `?token=`).
+- [x] Disparar eventos `order_created`, `order_status_updated`, `table_status_updated`, `bill_requested`, `waiter_call` e `payment_registered` nas rotas.
+
+### App Android — Preview Operacional no Admin & Correções Imediatas
+- [x] Adicionar cards **Mesa (Cliente)** (com barra "Modo Pré-visualização • Voltar ao Admin") e **Gerente** no `AdminScreen.kt` + `NavHost.kt`.
+- [x] Adicionar botão voltar opcional em `ManagerScreen.kt` quando aberto pelo Admin.
+- [x] Corrigir scroll/teclado (`imePadding` + `verticalScroll`) em `LoginScreen.kt` para tablets paisagem.
+- [x] Corrigir contraste (`Color.Black` sobre fundo escuro) nos diálogos CRUD do Admin e ocultar senha no cadastro de usuário (`PasswordVisualTransformation`).
+
+### Validação da Etapa 2
+- [x] Compilar servidor (`server/gradlew compileKotlin`) sem erros.
+- [x] Testar contra o Supabase real: `404` no `/reset-passwords`, `401` sem token, `403` por perfil, login real, escrita em todos os `ENUM`s (`POST /api/pedidos` com preço recalculado, cozinha `em_preparo`→`pronto`→`entregue`, `pedir-conta`, pagamento `pix` liberando mesa) e handshake WebSocket `/ws`.
+- [x] Compilar APK debug (`./gradlew assembleDebug`) sem erros.
+
+---
+
+## Etapa 3 — Fluxo Ponta a Ponta no App + WebSocket Client + Room Offline
+
+- [ ] Criar cliente WebSocket Android (`ktor-client-websockets`) com reconexão automática e Kotlin `Flow` (removendo código morto de MQTT/Paho).
+- [ ] Corrigir passagem de nome/mesa da `WelcomeScreen` para `CartViewModel`.
+- [ ] Corrigir `CartScreen`/`MenuRepository` (enviar `taxaServico`, `observacoes`, exibir erros) e conectar `MyOrdersScreen` à API + WebSocket.
+- [ ] Ligar **Chamar Garçom** (`POST /api/mesas/{id}/chamar-garcom`) e **Pedir Conta** (`POST /api/mesas/{id}/pedir-conta`) reais na `MenuScreen`.
+- [ ] Completar `WaiterViewModel` (cliente, pedidos ativos, tempo de ocupação, chamadas de garçom e alertas Kiosk via WebSocket) e botão voltar no fluxo de pedido do garçom.
+- [ ] Conectar KPIs reais no `ManagerScreen` (`Pedidos Hoje`, `Mesas Ocupadas`, `Faturamento`).
+- [ ] Corrigir `KitchenScreen` (timers ao vivo, erros visíveis, filtro `PARA_LEVAR`) e `CashierScreen` (aguardar resposta da API no diálogo de pagamento).
+- [ ] Corrigir race condition de logout e restringir bloqueio de `onBackPressed` apenas ao modo Mesa/Kiosk.
+- [ ] Ativar DAOs do Room (`ProdutoDao`, `CategoriaDao`) para cache offline real do cardápio e fila de sync.
+- [ ] Remover exibição de credenciais demo da UI em build release e desativar `LogLevel.BODY` em release.
+
+---
+
+## Etapa 4 — Mesa & Caixa Avançados
+
+- [ ] API + UI de variações e adicionais de produtos (`variacoes`, `opcoes_variacao`).
+- [ ] Divisão de conta (split) e registro de múltiplos pagamentos na tabela `pagamentos`.
+- [ ] Descontos com permissão (`gerente`/`admin`) e pool de gorjetas (`gorjetas`).
+- [ ] Tela de feedback pós-pagamento (`feedback_pedido`).
+
+---
+
+## Etapa 5 — Hardware & Operação Completa
+
+- [ ] Endurecimento do Modo Kiosk para tablet real (Device Owner, restrições `UserManager`, `setTableInfo`, alertas de fuga em tempo real, PIN de saída para equipe).
+- [ ] Impressora térmica ESC/POS (rede TCP / Bluetooth) para cozinha e comprovante de caixa.
+- [ ] Módulo de Reservas (`reservas`).
+- [ ] Módulo de Delivery (`entregadores`, `rotas_entrega`).
+- [ ] Programa de Fidelidade (`config_fidelidade`, `pontos_cliente`, `resgates_fidelidade`).
+
+---
+
+## Etapa 6 — Nuvem, Relatórios, Testes & Release
+
+- [ ] Upload de fotos reais de produtos via **Supabase Storage** (e estratégia de backup na nuvem).
+- [ ] Telas reais de **Relatórios** e **Configurações** no Admin (`configuracoes_sistema`).
+- [ ] Testes automatizados (Ktor server + ViewModels Android).
+- [ ] Regras ProGuard (`kotlinx.serialization`), limpeza de warnings Material 3 e build Release (`assembleRelease`).

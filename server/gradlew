@@ -1,0 +1,41 @@
+#!/bin/sh
+
+##############################################################################
+# Gradle start up script for POSIX (Linux/macOS)
+# Invokes server/gradle/wrapper/gradle-wrapper.jar
+##############################################################################
+
+set -e
+
+APP_HOME="$(cd "$(dirname "$0")" && pwd -P)"
+CLASSPATH="$APP_HOME/gradle/wrapper/gradle-wrapper.jar"
+
+if [ ! -f "$CLASSPATH" ]; then
+    echo "Erro: $CLASSPATH não encontrado." >&2
+    exit 1
+fi
+
+if [ -n "$JAVA_HOME" ]; then
+    if [ -x "$JAVA_HOME/bin/java" ]; then
+        JAVACMD="$JAVA_HOME/bin/java"
+    else
+        echo "Erro: JAVA_HOME está definido como '$JAVA_HOME', mas bin/java não foi encontrado." >&2
+        exit 1
+    fi
+elif command -v java >/dev/null 2>&1; then
+    JAVACMD="java"
+elif [ -x "$HOME/Android/jdk-17/bin/java" ]; then
+    JAVA_HOME="$HOME/Android/jdk-17"
+    export JAVA_HOME
+    JAVACMD="$JAVA_HOME/bin/java"
+else
+    echo "Erro: Java não encontrado. Execute ./scripts/setup-android-cli.sh ou instale OpenJDK 17." >&2
+    exit 1
+fi
+
+exec "$JAVACMD" \
+    -classpath "$CLASSPATH" \
+    "-Dorg.gradle.appname=gradlew" \
+    org.gradle.wrapper.GradleWrapperMain \
+    "$@"
+

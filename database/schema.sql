@@ -61,7 +61,7 @@ CREATE INDEX idx_usuarios_ativo ON usuarios(ativo);
 -- =====================================================
 -- 3. TABELA: MESAS
 -- =====================================================
-CREATE TYPE status_mesa AS ENUM ('livre', 'ocupada', 'reservada', 'bloqueada', 'manutencao');
+CREATE TYPE status_mesa AS ENUM ('livre', 'ocupada', 'reservada', 'conta_pedida', 'bloqueada', 'manutencao');
 
 CREATE TABLE mesas (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -288,7 +288,7 @@ CREATE INDEX idx_fila_cozinha_tipo ON fila_cozinha(tipo_fila);
 -- 12. TABELA: PAGAMENTOS (Split suportado)
 -- =====================================================
 CREATE TYPE forma_pagamento AS ENUM ('dinheiro', 'cartao_credito', 'cartao_debito', 'pix', 'pix_online', 'voucher', 'outro');
-CREATE TYPE status_pagamento AS ENUM ('pendente', 'processando', 'confirmado', 'recusado', 'cancelado', 'estornado');
+CREATE TYPE status_pagamento_transacao AS ENUM ('pendente', 'processando', 'confirmado', 'recusado', 'cancelado', 'estornado');
 
 CREATE TABLE pagamentos (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -300,7 +300,7 @@ CREATE TABLE pagamentos (
     valor DECIMAL(10,2) NOT NULL,
     gorjeta_incluida DECIMAL(10,2) DEFAULT 0,
     valor_total_cobrado DECIMAL(10,2) NOT NULL,
-    status status_pagamento DEFAULT 'pendente',
+    status status_pagamento_transacao DEFAULT 'pendente',
     transacao_id_externo VARCHAR(255),
     qr_code_pix TEXT,
     url_pagamento_online TEXT,
@@ -646,28 +646,10 @@ EXECUTE FUNCTION notify_novo_pedido();
 -- =====================================================
 -- DADOS INICIAIS (SEED)
 -- =====================================================
-
--- Loja de exemplo
-INSERT INTO lojas (nome, endereco, telefone, cnpj, ativa) VALUES
-('Restaurante Exemplo', 'Rua das Flores, 123', '(11) 99999-9999', '12.345.678/0001-90', true);
-
--- Admin padrão (senha: admin123)
-INSERT INTO usuarios (loja_id, email, nome, perfil, senha_hash, ativo) VALUES
-((SELECT id FROM lojas LIMIT 1), 'admin@restaurante.com', 'Administrador', 'admin', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', true);
-
--- Configurações padrão
-INSERT INTO configuracoes_sistema (loja_id, nome_estabelecimento) VALUES
-((SELECT id FROM lojas LIMIT 1), 'Restaurante Exemplo');
-
--- Mesas de exemplo (1 a 20)
-INSERT INTO mesas (loja_id, numero, capacidade, localizacao, qr_code_identificador)
-SELECT
-    (SELECT id FROM lojas LIMIT 1),
-    generate_series(1, 20),
-    4,
-    'salao_principal',
-    'MESA-' || generate_series(1, 20) || '-' || substr(md5(random()::text), 1, 8);
-
+-- Os dados iniciais (loja, categorias, produtos, mesas,
+-- configurações e os 6 usuários demo com hash BCrypt $2a$)
+-- foram centralizados em database/seed.sql.
+-- Execute database/seed.sql após este script.
 -- =====================================================
 -- FIM DO SCRIPT
 -- =====================================================

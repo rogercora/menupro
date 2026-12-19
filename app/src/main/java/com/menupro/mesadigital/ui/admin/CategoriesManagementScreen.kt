@@ -478,8 +478,8 @@ private fun AddCategoryDialog(
     var imagemUrl by remember { mutableStateOf("") }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.Black,
-        unfocusedTextColor = Color.Black,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
         focusedBorderColor = Color(0xFFFF6B35),
         unfocusedBorderColor = Color.Gray,
         focusedLabelColor = Color(0xFFFF6B35),
@@ -489,7 +489,7 @@ private fun AddCategoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nova Categoria", color = Color.Black) },
+        title = { Text("Nova Categoria", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -563,8 +563,8 @@ private fun EditCategoryDialog(
     var ativa by remember { mutableStateOf(category.ativa) }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.Black,
-        unfocusedTextColor = Color.Black,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
         focusedBorderColor = Color(0xFFFF6B35),
         unfocusedBorderColor = Color.Gray,
         focusedLabelColor = Color(0xFFFF6B35),
@@ -579,7 +579,7 @@ private fun EditCategoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Categoria", color = Color.Black) },
+        title = { Text("Editar Categoria", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -614,7 +614,7 @@ private fun EditCategoryDialog(
                     colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ativa", color = Color.Black)
+                    Text("Ativa", color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = ativa,

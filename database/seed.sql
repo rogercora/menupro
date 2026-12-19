@@ -45,9 +45,17 @@ ON CONFLICT (id) DO NOTHING;
 -- Password for all users: admin123 (BCrypt hash with $2a$ prefix, cost 10)
 -- Hash generated using: BCrypt.hashpw("admin123", BCrypt.gensalt(10))
 INSERT INTO usuarios (id, loja_id, email, nome, perfil, senha_hash, ativo) VALUES
-('d1000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'admin@restaurante.com', 'Administrador', 'admin', '$2a$10$rDkPvvAFV8kqwvKJzwlHNOQZPmNQa0CzE5lX3JGRhOVpOCvLHxGGy', true),
-('d1000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'gerente@restaurante.com', 'Gerente Silva', 'gerente', '$2a$10$rDkPvvAFV8kqwvKJzwlHNOQZPmNQa0CzE5lX3JGRhOVpOCvLHxGGy', true),
-('d1000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'cozinha@restaurante.com', 'Chef Carlos', 'cheff', '$2a$10$rDkPvvAFV8kqwvKJzwlHNOQZPmNQa0CzE5lX3JGRhOVpOCvLHxGGy', true),
-('d1000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'garcom@restaurante.com', 'Joao Garcom', 'garcom', '$2a$10$rDkPvvAFV8kqwvKJzwlHNOQZPmNQa0CzE5lX3JGRhOVpOCvLHxGGy', true),
-('d1000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'caixa@restaurante.com', 'Maria Caixa', 'caixa', '$2a$10$rDkPvvAFV8kqwvKJzwlHNOQZPmNQa0CzE5lX3JGRhOVpOCvLHxGGy', true)
+('d1000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'admin@restaurante.com', 'Administrador', 'admin', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true),
+('d1000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'gerente@restaurante.com', 'Gerente Silva', 'gerente', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true),
+('d1000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'cozinha@restaurante.com', 'Chef Carlos', 'cheff', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true),
+('d1000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'garcom@restaurante.com', 'Joao Garcom', 'garcom', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true),
+('d1000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'caixa@restaurante.com', 'Maria Caixa', 'caixa', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true),
+('d1000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000001', 'mesa@restaurante.com', 'Tablet Mesa', 'cliente_mesa', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true)
 ON CONFLICT (id) DO NOTHING;
+
+-- Insert default system configuration
+INSERT INTO configuracoes_sistema (loja_id, nome_estabelecimento)
+VALUES (
+    '00000000-0000-0000-0000-000000000001',
+    'Restaurante MesaDigital'
+) ON CONFLICT (loja_id) DO NOTHING;

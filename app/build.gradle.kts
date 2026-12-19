@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,6 +8,22 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
 }
+
+val localProperties = Properties().apply {
+    val localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.exists()) {
+        localPropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun String.escapeBuildConfigString(): String = replace("\\", "\\\\").replace("\"", "\\\"")
+
+val apiBaseUrl = localProperties.getProperty("API_BASE_URL", "http://10.0.2.2:8080")
+    .trim()
+    .escapeBuildConfigString()
+val mqttBrokerUrl = localProperties.getProperty("MQTT_BROKER_URL", "tcp://10.0.2.2:1883")
+    .trim()
+    .escapeBuildConfigString()
 
 android {
     namespace = "com.menupro.mesadigital"
@@ -20,9 +38,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Server configuration (can be overridden in local.properties)
-        buildConfigField("String", "API_BASE_URL", "\"http://192.168.1.100:8080\"")
-        buildConfigField("String", "MQTT_BROKER_URL", "\"tcp://192.168.1.100:1883\"")
+        // Server configuration (read from local.properties; defaults target Android emulator)
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("String", "MQTT_BROKER_URL", "\"$mqttBrokerUrl\"")
     }
 
     buildTypes {

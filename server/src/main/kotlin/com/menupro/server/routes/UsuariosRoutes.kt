@@ -1,17 +1,22 @@
 package com.menupro.server.routes
 
+import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.Usuarios
+import com.menupro.server.plugins.VALID_PERFIS
+import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.getPerfil
+import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
-import org.jetbrains.exposed.sql.transactions.transaction
-import org.jetbrains.exposed.sql.statements.api.ExposedBlob
 import org.mindrot.jbcrypt.BCrypt
+import java.time.Instant
 import java.util.*
 
 @Serializable
@@ -62,145 +67,278 @@ data class UserSingleResponse(
 )
 
 fun Route.usuariosRoutes() {
-    route("/api/usuarios") {
-        
-        // GET all users
-        get {
-            try {
-                val users = transaction {
-                    Usuarios.selectAll().map { row ->
-                        UserResponse(
-                            id = row[Usuarios.id].toString(),
-                            nome = row[Usuarios.nome],
-                            email = row[Usuarios.email] ?: "",
-                            perfil = row[Usuarios.perfil],
-                            ativo = row[Usuarios.ativo]
+    authenticate("auth-jwt") {
+        route("/api/usuarios") {
+
+            // GET all users (scoped by loja, admin/gerente only)
+            get {
+                val principal = call.requireRoles("admin", "gerente") ?: return@get
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+
+                try {
+                    val users = dbQuery {
+                        Usuarios.selectAll()
+                            .where { Usuarios.lojaId eq lojaUuid }
+                            .orderBy(Usuarios.nome)
+                            .map { row ->
+                                UserResponse(
+                                    id = row[Usuarios.id].toString(),
+                                    nome = row[Usuarios.nome],
+                                    email = row[Usuarios.email] ?: "",
+                                    perfil = row[Usuarios.perfil],
+                                    ativo = row[Usuarios.ativo]
+                                )
+                            }
+                    }
+                    call.respond(UsersListResponse(success = true, data = users))
+                } catch (e: Exception) {
+                    call.application.log.error("Error listing users", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        UsersListResponse(success = false, error = "Erro ao listar usuários")
+                    )
+                }
+            }
+
+            // GET user by ID
+            get("/{id}") {
+                val principal = call.requireRoles("admin", "gerente") ?: return@get
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val userUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                    ?: return@get call.respond(
+                        HttpStatusCode.BadRequest,
+                        UserSingleResponse(success = false, error = "ID inválido")
+                    )
+
+                try {
+                    val user = dbQuery {
+                        Usuarios.selectAll()
+                            .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }
+                            .singleOrNull()
+                            ?.let { row ->
+                                UserResponse(
+                                    id = row[Usuarios.id].toString(),
+                                    nome = row[Usuarios.nome],
+                                    email = row[Usuarios.email] ?: "",
+                                    perfil = row[Usuarios.perfil],
+                                    ativo = row[Usuarios.ativo]
+                                )
+                            }
+                    }
+
+                    if (user != null) {
+                        call.respond(UserSingleResponse(success = true, data = user))
+                    } else {
+                        call.respond(
+                            HttpStatusCode.NotFound,
+                            UserSingleResponse(success = false, error = "Usuário não encontrado")
                         )
                     }
+                } catch (e: Exception) {
+                    call.application.log.error("Error fetching user", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        UserSingleResponse(success = false, error = "Erro ao buscar usuário")
+                    )
                 }
-                call.respond(UsersListResponse(success = true, data = users))
-            } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, UsersListResponse(success = false, error = e.message))
             }
-        }
-        
-        // GET user by ID
-        get("/{id}") {
-            try {
-                val id = call.parameters["id"] ?: return@get call.respond(
-                    HttpStatusCode.BadRequest, UserSingleResponse(success = false, error = "ID required")
-                )
-                
-                val user = transaction {
-                    Usuarios.select { Usuarios.id eq UUID.fromString(id) }.singleOrNull()?.let { row ->
-                        UserResponse(
-                            id = row[Usuarios.id].toString(),
-                            nome = row[Usuarios.nome],
-                            email = row[Usuarios.email] ?: "",
-                            perfil = row[Usuarios.perfil],
-                            ativo = row[Usuarios.ativo]
+
+            // POST create user (parameterized Exposed insert — zero SQL injection)
+            post {
+                val principal = call.requireRoles("admin", "gerente") ?: return@post
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+
+                try {
+                    val request = call.receive<CreateUserRequest>()
+                    val emailNormalized = request.email.trim().lowercase()
+
+                    if (request.nome.isBlank() || emailNormalized.isBlank() || request.senha.length < 6) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiGenericResponse(
+                                success = false,
+                                error = "Nome, email e senha (mínimo 6 caracteres) são obrigatórios"
+                            )
+                        )
+                        return@post
+                    }
+
+                    if (request.perfil !in VALID_PERFIS) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiGenericResponse(success = false, error = "Perfil inválido: ${request.perfil}")
+                        )
+                        return@post
+                    }
+
+                    if (request.perfil == "admin" && principal.getPerfil() != "admin") {
+                        call.respond(
+                            HttpStatusCode.Forbidden,
+                            ApiGenericResponse(success = false, error = "Apenas admin pode criar usuário admin")
+                        )
+                        return@post
+                    }
+
+                    val exists = dbQuery {
+                        Usuarios.selectAll()
+                            .where {
+                                (Usuarios.lojaId eq lojaUuid) and
+                                    (Usuarios.email.lowerCase() eq emailNormalized)
+                            }
+                            .count() > 0
+                    }
+
+                    if (exists) {
+                        call.respond(
+                            HttpStatusCode.Conflict,
+                            ApiGenericResponse(success = false, message = "Email já cadastrado", error = "Email já cadastrado")
+                        )
+                        return@post
+                    }
+
+                    val userId = UUID.randomUUID()
+                    val senhaHashValue = BCrypt.hashpw(request.senha, BCrypt.gensalt(10))
+                    val now = Instant.now()
+
+                    dbQuery {
+                        Usuarios.insert {
+                            it[id] = userId
+                            it[lojaId] = lojaUuid
+                            it[nome] = request.nome.trim()
+                            it[email] = emailNormalized
+                            it[perfil] = request.perfil
+                            it[senhaHash] = senhaHashValue
+                            it[ativo] = true
+                            it[createdAt] = now
+                            it[updatedAt] = now
+                        }
+                    }
+
+                    call.respond(
+                        HttpStatusCode.Created,
+                        ApiGenericResponse(
+                            success = true,
+                            message = "Usuário criado",
+                            data = mapOf("id" to userId.toString())
+                        )
+                    )
+                } catch (e: Exception) {
+                    call.application.log.error("Error creating user", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiGenericResponse(success = false, error = "Erro ao criar usuário")
+                    )
+                }
+            }
+
+            // PUT update user (parameterized Exposed update — zero SQL injection)
+            put("/{id}") {
+                val principal = call.requireRoles("admin", "gerente") ?: return@put
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val userUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                    ?: return@put call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiGenericResponse(success = false, error = "ID inválido")
+                    )
+
+                try {
+                    val request = call.receive<UpdateUserRequest>()
+                    val emailNormalized = request.email.trim().lowercase()
+
+                    if (request.perfil !in VALID_PERFIS) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiGenericResponse(success = false, error = "Perfil inválido: ${request.perfil}")
+                        )
+                        return@put
+                    }
+
+                    val target = dbQuery {
+                        Usuarios.selectAll()
+                            .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }
+                            .singleOrNull()
+                    } ?: return@put call.respond(
+                        HttpStatusCode.NotFound,
+                        ApiGenericResponse(success = false, error = "Usuário não encontrado")
+                    )
+
+                    if ((target[Usuarios.perfil] == "admin" || request.perfil == "admin") &&
+                        principal.getPerfil() != "admin"
+                    ) {
+                        call.respond(
+                            HttpStatusCode.Forbidden,
+                            ApiGenericResponse(success = false, error = "Apenas admin pode alterar usuários admin")
+                        )
+                        return@put
+                    }
+
+                    dbQuery {
+                        Usuarios.update({ (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }) {
+                            it[nome] = request.nome.trim()
+                            it[email] = emailNormalized
+                            it[perfil] = request.perfil
+                            it[ativo] = request.ativo
+                            it[updatedAt] = Instant.now()
+                        }
+                    }
+
+                    call.respond(ApiGenericResponse(success = true, message = "Usuário atualizado"))
+                } catch (e: Exception) {
+                    call.application.log.error("Error updating user", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiGenericResponse(success = false, error = "Erro ao atualizar usuário")
+                    )
+                }
+            }
+
+            // DELETE user (soft-safe: blocks gerente from deleting admin)
+            delete("/{id}") {
+                val principal = call.requireRoles("admin", "gerente") ?: return@delete
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val userUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                    ?: return@delete call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiGenericResponse(success = false, error = "ID inválido")
+                    )
+
+                try {
+                    val target = dbQuery {
+                        Usuarios.selectAll()
+                            .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }
+                            .singleOrNull()
+                    } ?: return@delete call.respond(
+                        HttpStatusCode.NotFound,
+                        ApiGenericResponse(success = false, error = "Usuário não encontrado")
+                    )
+
+                    if (target[Usuarios.perfil] == "admin" && principal.getPerfil() != "admin") {
+                        call.respond(
+                            HttpStatusCode.Forbidden,
+                            ApiGenericResponse(success = false, error = "Apenas admin pode excluir usuário admin")
+                        )
+                        return@delete
+                    }
+
+                    val deleted = dbQuery {
+                        Usuarios.deleteWhere { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }
+                    }
+
+                    if (deleted > 0) {
+                        call.respond(ApiGenericResponse(success = true, message = "Usuário excluído"))
+                    } else {
+                        call.respond(
+                            HttpStatusCode.NotFound,
+                            ApiGenericResponse(success = false, error = "Usuário não encontrado")
                         )
                     }
+                } catch (e: Exception) {
+                    call.application.log.error("Error deleting user", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiGenericResponse(success = false, error = "Erro ao excluir usuário")
+                    )
                 }
-                
-                if (user != null) {
-                    call.respond(UserSingleResponse(success = true, data = user))
-                } else {
-                    call.respond(HttpStatusCode.NotFound, UserSingleResponse(success = false, error = "User not found"))
-                }
-            } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, UserSingleResponse(success = false, error = e.message))
-            }
-        }
-        
-        // POST create user
-        post {
-            try {
-                val request = call.receive<CreateUserRequest>()
-                
-                // Check if email already exists
-                val exists = transaction {
-                    Usuarios.select { Usuarios.email eq request.email }.count() > 0
-                }
-                
-                if (exists) {
-                    call.respond(HttpStatusCode.Conflict, ApiGenericResponse(success = false, message = "Email já cadastrado"))
-                    return@post
-                }
-                
-                val userId = UUID.randomUUID()
-                val senhaHash = BCrypt.hashpw(request.senha, BCrypt.gensalt())
-                val defaultLojaId = UUID.fromString("00000000-0000-0000-0000-000000000001")
-                
-                transaction {
-                    // Use raw SQL to handle the ENUM type cast
-                    exec("""
-                        INSERT INTO usuarios (id, loja_id, nome, email, perfil, senha_hash, ativo, created_at, updated_at)
-                        VALUES (
-                            '${userId}'::uuid,
-                            '${defaultLojaId}'::uuid,
-                            '${request.nome.replace("'", "''")}',
-                            '${request.email.replace("'", "''")}',
-                            '${request.perfil}'::perfil_usuario,
-                            '${senhaHash.replace("'", "''")}',
-                            true,
-                            NOW(),
-                            NOW()
-                        )
-                    """.trimIndent())
-                }
-                
-                call.respond(HttpStatusCode.Created, ApiGenericResponse(success = true, message = "Usuário criado", data = mapOf("id" to userId.toString())))
-            } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, ApiGenericResponse(success = false, error = e.message))
-            }
-        }
-        
-        // PUT update user
-        put("/{id}") {
-            try {
-                val id = call.parameters["id"] ?: return@put call.respond(
-                    HttpStatusCode.BadRequest, ApiGenericResponse(success = false, error = "ID required")
-                )
-                val request = call.receive<UpdateUserRequest>()
-                
-                transaction {
-                    // Use raw SQL to handle the ENUM type cast
-                    exec("""
-                        UPDATE usuarios SET
-                            nome = '${request.nome.replace("'", "''")}',
-                            email = '${request.email.replace("'", "''")}',
-                            perfil = '${request.perfil}'::perfil_usuario,
-                            ativo = ${request.ativo},
-                            updated_at = NOW()
-                        WHERE id = '${id}'::uuid
-                    """.trimIndent())
-                }
-                
-                call.respond(ApiGenericResponse(success = true, message = "Usuário atualizado"))
-            } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, ApiGenericResponse(success = false, error = e.message))
-            }
-        }
-        
-        // DELETE user
-        delete("/{id}") {
-            try {
-                val id = call.parameters["id"] ?: return@delete call.respond(
-                    HttpStatusCode.BadRequest, ApiGenericResponse(success = false, error = "ID required")
-                )
-                
-                val deleted = transaction {
-                    Usuarios.deleteWhere { Usuarios.id eq UUID.fromString(id) }
-                }
-                
-                if (deleted > 0) {
-                    call.respond(ApiGenericResponse(success = true, message = "Usuário excluído"))
-                } else {
-                    call.respond(HttpStatusCode.NotFound, ApiGenericResponse(success = false, error = "User not found"))
-                }
-            } catch (e: Exception) {
-                call.respond(HttpStatusCode.InternalServerError, ApiGenericResponse(success = false, error = e.message))
             }
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -420,8 +421,8 @@ private fun AddUserDialog(
     val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.Black,
-        unfocusedTextColor = Color.Black,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
         focusedBorderColor = Color(0xFFFF6B35),
         unfocusedBorderColor = Color.Gray,
         focusedLabelColor = Color(0xFFFF6B35),
@@ -431,7 +432,7 @@ private fun AddUserDialog(
     
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text("Novo Usuário", color = Color.Black) },
+        title = { Text("Novo Usuário", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -456,6 +457,7 @@ private fun AddUserDialog(
                     value = senha,
                     onValueChange = { senha = it },
                     label = { Text("Senha") },
+                    visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -481,7 +483,7 @@ private fun AddUserDialog(
                     ) {
                         perfis.forEach { p ->
                             DropdownMenuItem(
-                                text = { Text(getPerfilLabel(p), color = Color.Black) },
+                                text = { Text(getPerfilLabel(p), color = Color.White) },
                                 onClick = { perfil = p; expanded = false }
                             )
                         }
@@ -531,8 +533,8 @@ private fun EditUserDialog(
     val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.Black,
-        unfocusedTextColor = Color.Black,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
         focusedBorderColor = Color(0xFFFF6B35),
         unfocusedBorderColor = Color.Gray,
         focusedLabelColor = Color(0xFFFF6B35),
@@ -542,7 +544,7 @@ private fun EditUserDialog(
     
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text("Editar Usuário", color = Color.Black) },
+        title = { Text("Editar Usuário", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -583,7 +585,7 @@ private fun EditUserDialog(
                     ) {
                         perfis.forEach { p ->
                             DropdownMenuItem(
-                                text = { Text(getPerfilLabel(p), color = Color.Black) },
+                                text = { Text(getPerfilLabel(p), color = Color.White) },
                                 onClick = { perfil = p; expanded = false }
                             )
                         }
@@ -592,7 +594,7 @@ private fun EditUserDialog(
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Ativo", color = Color.Black)
+                    Text("Ativo", color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = ativo, 

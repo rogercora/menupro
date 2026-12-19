@@ -422,8 +422,8 @@ private fun AddTableDialog(
     var localizacao by remember { mutableStateOf("Salão Principal") }
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.Black,
-        unfocusedTextColor = Color.Black,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
         focusedBorderColor = Color(0xFFFF6B35),
         unfocusedBorderColor = Color.Gray,
         focusedLabelColor = Color(0xFFFF6B35),
@@ -433,7 +433,7 @@ private fun AddTableDialog(
     
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text("Nova Mesa", color = Color.Black) },
+        title = { Text("Nova Mesa", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -509,8 +509,8 @@ private fun EditTableDialog(
     var ativa by remember { mutableStateOf(table.ativa) }
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.Black,
-        unfocusedTextColor = Color.Black,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
         focusedBorderColor = Color(0xFFFF6B35),
         unfocusedBorderColor = Color.Gray,
         focusedLabelColor = Color(0xFFFF6B35),
@@ -520,7 +520,7 @@ private fun EditTableDialog(
     
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text("Editar Mesa ${table.numero}", color = Color.Black) },
+        title = { Text("Editar Mesa ${table.numero}", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -551,7 +551,7 @@ private fun EditTableDialog(
                     enabled = !isLoading
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ativa", color = Color.Black)
+                    Text("Ativa", color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = ativa, 

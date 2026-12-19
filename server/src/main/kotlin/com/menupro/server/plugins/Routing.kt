@@ -18,19 +18,22 @@ fun Application.configureRouting() {
         get("/") {
             call.respondText("MesaDigital Server is running!")
         }
-        
+
         get("/health") {
             call.respond(mapOf("status" to "ok", "version" to "1.0.0"))
         }
-        
+
+        // Realtime WebSocket (/ws)
+        realtimeRoutes()
+
         // API Routes
-        authRoutes()      // Auth (login, logout)
-        usuariosRoutes()  // CRUD Usuarios
-        mesasRoutes()     // CRUD Mesas
-        mesasExtrasRoutes() // Ações extras de mesa (pedir conta)
-        produtosRoutes()  // Produtos e Categorias
-        pedidosRoutes()   // Pedidos
-        cozinhaRoutes()   // Cozinha (fila, status)
-        caixaRoutes()     // Caixa (pagamentos)
+        authRoutes()        // Auth (login, me, logout, users)
+        usuariosRoutes()    // CRUD Usuarios (JWT + admin/gerente)
+        mesasRoutes()       // CRUD Mesas (JWT)
+        mesasExtrasRoutes() // Pedir conta / Chamar garçom (JWT + WS)
+        produtosRoutes()    // Produtos e Categorias (JWT)
+        pedidosRoutes()     // Pedidos (JWT + recálculo + WS)
+        cozinhaRoutes()     // Cozinha (JWT + fila/status + WS)
+        caixaRoutes()       // Caixa (JWT + pagamento + WS)
     }
 }
