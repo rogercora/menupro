@@ -3,6 +3,7 @@ package com.menupro.mesadigital.ui.cashier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.RealtimeClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,23 +24,31 @@ data class CashierUiState(
 
 @HiltViewModel
 class CashierViewModel @Inject constructor(
-    private val apiClient: ApiClient
+    private val apiClient: ApiClient,
+    private val realtimeClient: RealtimeClient
 ) : ViewModel() {
-    
+
     private val _uiState = MutableStateFlow(CashierUiState())
     val uiState: StateFlow<CashierUiState> = _uiState.asStateFlow()
-    
+
     init {
         loadOrders()
+        viewModelScope.launch {
+            realtimeClient.events.collect { event ->
+                when (event.type) {
+                    "order_status_updated", "bill_requested", "payment_registered" -> loadOrders()
+                }
+            }
+        }
     }
-    
+
     fun loadOrders() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
-            
+
             try {
                 val response = apiClient.getCashierOrders()
-                
+
                 if (response.success && response.data != null) {
                     val allOrders = response.data.map { order ->
                         CashierOrder(
@@ -57,17 +66,11 @@ class CashierViewModel @Inject constructor(
                             formaPagamento = order.formaPagamento
                         )
                     }
-                    
-                    // Separate pending and paid orders
-                    val pending = allOrders.filter { 
-                        it.status == "pendente"
-                    }
-                    val paid = allOrders.filter { 
-                        it.status == "pago"
-                    }
-                    
+
+                    val pending = allOrders.filter { it.status == "pendente" }
+                    val paid = allOrders.filter { it.status == "pago" }
                     val totalToday = paid.sumOf { it.total }
-                    
+
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         pendingOrders = pending,
@@ -89,19 +92,19 @@ class CashierViewModel @Inject constructor(
             }
         }
     }
-    
+
     fun selectOrder(order: CashierOrder) {
         _uiState.value = _uiState.value.copy(selectedOrder = order)
     }
-    
+
     fun clearSelectedOrder() {
         _uiState.value = _uiState.value.copy(selectedOrder = null)
     }
-    
+
     fun processPayment(orderId: String, paymentMethod: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
-            
+
             try {
                 val response = apiClient.registerPayment(orderId, paymentMethod)
                 if (response.success) {
@@ -126,11 +129,11 @@ class CashierViewModel @Inject constructor(
             }
         }
     }
-    
+
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
     }
-    
+
     fun clearSuccessMessage() {
         _uiState.value = _uiState.value.copy(successMessage = null)
     }

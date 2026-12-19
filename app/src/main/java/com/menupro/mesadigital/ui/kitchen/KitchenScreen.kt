@@ -29,12 +29,13 @@ fun KitchenScreen(
     viewModel: KitchenViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    
-    // Auto-refresh timer
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    // Live timer tick every 30s so elapsed minutes update automatically
     LaunchedEffect(Unit) {
         while (true) {
-            kotlinx.coroutines.delay(30000) // Refresh every 30 seconds
-            viewModel.loadOrders()
+            kotlinx.coroutines.delay(30_000L)
+            nowMillis = System.currentTimeMillis()
         }
     }
     
@@ -91,6 +92,15 @@ fun KitchenScreen(
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFFFF9800).copy(alpha = 0.2f)
                         ),
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                    FilterChip(
+                        selected = uiState.selectedFilter == OrderType.PARA_LEVAR,
+                        onClick = { viewModel.setFilter(OrderType.PARA_LEVAR) },
+                        label = { Text("Para Levar") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF9C27B0).copy(alpha = 0.2f)
+                        ),
                         modifier = Modifier.padding(end = 8.dp)
                     )
                     
@@ -134,6 +144,7 @@ fun KitchenScreen(
                     count = uiState.pendingOrders.size,
                     color = Color(0xFFFFA726),
                     orders = uiState.pendingOrders,
+                    nowMillis = nowMillis,
                     modifier = Modifier.weight(1f),
                     onStartPreparing = { viewModel.startPreparing(it) }
                 )
@@ -144,6 +155,7 @@ fun KitchenScreen(
                     count = uiState.preparingOrders.size,
                     color = Color(0xFF42A5F5),
                     orders = uiState.preparingOrders,
+                    nowMillis = nowMillis,
                     modifier = Modifier.weight(1f),
                     onMarkReady = { viewModel.markAsReady(it) }
                 )
@@ -154,6 +166,7 @@ fun KitchenScreen(
                     count = uiState.readyOrders.size,
                     color = Color(0xFF66BB6A),
                     orders = uiState.readyOrders,
+                    nowMillis = nowMillis,
                     modifier = Modifier.weight(1f),
                     onMarkDelivered = { viewModel.markAsDelivered(it) }
                 )
@@ -168,6 +181,7 @@ private fun KanbanColumn(
     count: Int,
     color: Color,
     orders: List<KitchenOrder>,
+    nowMillis: Long,
     modifier: Modifier = Modifier,
     onStartPreparing: ((String) -> Unit)? = null,
     onMarkReady: ((String) -> Unit)? = null,
@@ -221,6 +235,7 @@ private fun KanbanColumn(
                 items(orders, key = { it.id }) { order ->
                     OrderCard(
                         order = order,
+                        nowMillis = nowMillis,
                         onStartPreparing = onStartPreparing,
                         onMarkReady = onMarkReady,
                         onMarkDelivered = onMarkDelivered
@@ -234,6 +249,7 @@ private fun KanbanColumn(
 @Composable
 private fun OrderCard(
     order: KitchenOrder,
+    nowMillis: Long,
     onStartPreparing: ((String) -> Unit)? = null,
     onMarkReady: ((String) -> Unit)? = null,
     onMarkDelivered: ((String) -> Unit)? = null
@@ -243,12 +259,9 @@ private fun OrderCard(
         OrderType.DELIVERY -> Color(0xFFFF9800)
         OrderType.PARA_LEVAR -> Color(0xFF9C27B0)
     }
-    
-    // Calculate elapsed time
-    val elapsedMinutes = remember(order.horaPedido) {
-        val elapsed = System.currentTimeMillis() - order.horaPedido
-        TimeUnit.MILLISECONDS.toMinutes(elapsed)
-    }
+
+    // Calculate elapsed time dynamically
+    val elapsedMinutes = TimeUnit.MILLISECONDS.toMinutes((nowMillis - order.horaPedido).coerceAtLeast(0L))
     
     Card(
         modifier = Modifier.fillMaxWidth(),

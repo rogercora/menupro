@@ -59,7 +59,7 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 - [x] Adicionar cards **Mesa (Cliente)** (com barra "Modo Pré-visualização • Voltar ao Admin") e **Gerente** no `AdminScreen.kt` + `NavHost.kt`.
 - [x] Adicionar botão voltar opcional em `ManagerScreen.kt` quando aberto pelo Admin.
 - [x] Corrigir scroll/teclado (`imePadding` + `verticalScroll`) em `LoginScreen.kt` para tablets paisagem.
-- [x] Corrigir contraste (`Color.Black` sobre fundo escuro) nos diálogos CRUD do Admin e ocultar senha no cadastro de usuário (`PasswordVisualTransformation`).
+- [x] Corrigir contraste (`Color.Black` sobre fundo escuro) nos diálogos CRUD do Admin, unificar `Theme.kt` em tema escuro completo (`surfaceContainerHigh = #252525` para todos os popups) e ocultar senha no cadastro de usuário (`PasswordVisualTransformation`).
 
 ### Validação da Etapa 2
 - [x] Compilar servidor (`server/gradlew compileKotlin`) sem erros.
@@ -68,18 +68,20 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 
 ---
 
-## Etapa 3 — Fluxo Ponta a Ponta no App + WebSocket Client + Room Offline
+## Etapa 3 — Fluxo Ponta a Ponta no App + WebSocket Client + Room Offline ✅
 
-- [ ] Criar cliente WebSocket Android (`ktor-client-websockets`) com reconexão automática e Kotlin `Flow` (removendo código morto de MQTT/Paho).
-- [ ] Corrigir passagem de nome/mesa da `WelcomeScreen` para `CartViewModel`.
-- [ ] Corrigir `CartScreen`/`MenuRepository` (enviar `taxaServico`, `observacoes`, exibir erros) e conectar `MyOrdersScreen` à API + WebSocket.
-- [ ] Ligar **Chamar Garçom** (`POST /api/mesas/{id}/chamar-garcom`) e **Pedir Conta** (`POST /api/mesas/{id}/pedir-conta`) reais na `MenuScreen`.
-- [ ] Completar `WaiterViewModel` (cliente, pedidos ativos, tempo de ocupação, chamadas de garçom e alertas Kiosk via WebSocket) e botão voltar no fluxo de pedido do garçom.
-- [ ] Conectar KPIs reais no `ManagerScreen` (`Pedidos Hoje`, `Mesas Ocupadas`, `Faturamento`).
-- [ ] Corrigir `KitchenScreen` (timers ao vivo, erros visíveis, filtro `PARA_LEVAR`) e `CashierScreen` (aguardar resposta da API no diálogo de pagamento).
-- [ ] Corrigir race condition de logout e restringir bloqueio de `onBackPressed` apenas ao modo Mesa/Kiosk.
-- [ ] Ativar DAOs do Room (`ProdutoDao`, `CategoriaDao`) para cache offline real do cardápio e fila de sync.
-- [ ] Remover exibição de credenciais demo da UI em build release e desativar `LogLevel.BODY` em release.
+- [x] Criar cliente WebSocket Android (`ktor-client-okhttp` + `ktor-client-websockets`, `RealtimeClient.kt`) com reconexão automática e Kotlin `Flow` (removendo código morto de MQTT/Paho).
+- [x] Corrigir passagem de nome e seletor de mesa da `WelcomeScreen` para `CartViewModel` (inclusive no modo pré-visualização do Admin).
+- [x] Corrigir `CartScreen`/`MenuRepository` (enviar `taxaServico`, `observacoes`, `variacoes`, exibir erros) e conectar `MyOrdersScreen` à API + WebSocket.
+- [x] Ligar **Chamar Garçom** (`POST /api/mesas/{id}/chamar-garcom`) e **Pedir Conta** (`POST /api/mesas/{id}/pedir-conta`) reais na `MenuScreen`.
+- [x] Completar `WaiterViewModel` (cliente, pedidos ativos, chamadas de garçom, pedidos de conta e alertas Kiosk via WebSocket com banner dispensável) e botão voltar no fluxo de pedido do garçom.
+- [x] Conectar KPIs reais no `ManagerScreen` (`Pedidos Hoje`, `Mesas Ocupadas`, `Faturamento`) via `ManagerViewModel` com atualização em tempo real.
+- [x] Corrigir `KitchenScreen` (WebSocket ao vivo, timers atualizando a cada 30s, erros visíveis, filtro `PARA_LEVAR`) e `CashierScreen` (WebSocket ao vivo e aguardar resposta da API no diálogo de pagamento).
+- [x] Corrigir race condition de logout e restringir bloqueio de `onBackPressed` apenas ao modo Mesa/Kiosk (`OnBackPressedDispatcher`).
+- [x] Ativar DAOs do Room (`MenuDao`, `CategoriaEntity`, banco v2) para cache offline real do cardápio (removido fallback de 6 produtos falsos).
+- [x] Remover exibição de credenciais demo da UI em build release (`BuildConfig.DEBUG`) e desativar `LogLevel.BODY` em release.
+- [x] Compilar APK debug (`./gradlew assembleDebug`) com sucesso após migração OkHttp + WebSockets + Room v2.
+- [x] Filtrar **Meus Pedidos** da Mesa para exibir apenas pedidos em aberto (`apenas_abertos=true`, forçado no servidor para `cliente_mesa`), mantendo histórico completo no Admin.
 
 ---
 

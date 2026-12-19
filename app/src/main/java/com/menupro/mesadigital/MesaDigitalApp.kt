@@ -17,7 +17,7 @@ class MesaDigitalApp : Application() {
         
         Timber.d("MesaDigital Pro initialized")
         
-        // Note: MQTT is initialized lazily when first accessed via Hilt injection
+        // Note: Realtime WebSocket connects automatically after authentication
         // in Activities/ViewModels that need it
     }
 }

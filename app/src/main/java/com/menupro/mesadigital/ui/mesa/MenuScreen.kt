@@ -30,26 +30,33 @@ fun MenuScreen(
     onNavigateToCart: () -> Unit,
     onNavigateBack: () -> Unit,
     onNavigateToOrders: (() -> Unit)? = null,
+    showBackButton: Boolean = false,
     cartViewModel: CartViewModel = hiltViewModel(),
     menuViewModel: MenuViewModel = hiltViewModel()
 ) {
     val cartState by cartViewModel.state.collectAsState()
     val products by menuViewModel.products.collectAsState()
     val isLoading by menuViewModel.isLoading.collectAsState()
-    
+    val menuError by menuViewModel.error.collectAsState()
+
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var showCallWaiterDialog by remember { mutableStateOf(false) }
-    
+    var showBillConfirmDialog by remember { mutableStateOf(false) }
+
     val categories = products.map { it.category }.distinct()
     val filteredProducts = if (selectedCategory != null) {
         products.filter { it.category == selectedCategory }
     } else {
         products
     }
-    
+
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddedMessage by remember { mutableStateOf(false) }
-    
+
+    LaunchedEffect(cartState.tableNumber) {
+        cartViewModel.loadTableOrders()
+    }
+
     LaunchedEffect(showAddedMessage) {
         if (showAddedMessage) {
             snackbarHostState.showSnackbar(
@@ -59,27 +66,83 @@ fun MenuScreen(
             showAddedMessage = false
         }
     }
-    
+
+    LaunchedEffect(cartState.actionMessage) {
+        cartState.actionMessage?.let { msg ->
+            snackbarHostState.showSnackbar(message = msg, duration = SnackbarDuration.Short)
+            cartViewModel.dismissActionMessage()
+        }
+    }
+
+    LaunchedEffect(cartState.error) {
+        cartState.error?.let { err ->
+            snackbarHostState.showSnackbar(message = err, duration = SnackbarDuration.Long)
+            cartViewModel.dismissError()
+        }
+    }
+
     // Call Waiter Dialog
     if (showCallWaiterDialog) {
         CallWaiterDialog(
             tableNumber = cartState.tableNumber,
             onDismiss = { showCallWaiterDialog = false },
             onConfirm = { reason ->
-                // TODO: Send to server via API
+                cartViewModel.callWaiter(reason)
             }
         )
     }
-    
+
+    // Request Bill Confirmation Dialog
+    if (showBillConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showBillConfirmDialog = false },
+            title = { Text("Solicitar Conta") },
+            text = { Text("Deseja pedir o fechamento da conta da Mesa ${cartState.tableNumber}?") },
+            confirmButton = {
+                Button(onClick = {
+                    showBillConfirmDialog = false
+                    cartViewModel.requestBill()
+                }) {
+                    Text("Sim, pedir conta")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBillConfirmDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { 
-                    Text(
-                        text = stringResource(R.string.menu_cardapio),
-                        fontWeight = FontWeight.Bold
-                    )
+                title = {
+                    Column {
+                        Text(
+                            text = stringResource(R.string.menu_cardapio),
+                            fontWeight = FontWeight.Bold
+                        )
+                        val infoText = buildString {
+                            append("Mesa ${cartState.tableNumber}")
+                            if (cartState.customerName.isNotBlank()) {
+                                append(" • ${cartState.customerName}")
+                            }
+                        }
+                        Text(
+                            text = infoText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
+                        )
+                    }
+                },
+                navigationIcon = {
+                    if (showBackButton) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        }
+                    }
                 },
                 actions = {
                     IconButton(onClick = onNavigateToCart) {
@@ -97,6 +160,7 @@ fun MenuScreen(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
                     actionIconContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
@@ -118,22 +182,24 @@ fun MenuScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.menu_chamar_garcom))
                     }
-                    
-                    FilledTonalButton(
-                        onClick = { onNavigateToOrders?.invoke() },
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                    ) {
-                        Icon(Icons.Default.Receipt, null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.menu_meus_pedidos))
-                        if (cartState.pendingOrders.isNotEmpty()) {
-                            Spacer(Modifier.width(4.dp))
-                            Badge { Text("${cartState.pendingOrders.size}") }
+
+                    if (onNavigateToOrders != null) {
+                        FilledTonalButton(
+                            onClick = { onNavigateToOrders.invoke() },
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Receipt, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.menu_meus_pedidos))
+                            if (cartState.activeOrderCount > 0) {
+                                Spacer(Modifier.width(4.dp))
+                                Badge { Text("${cartState.activeOrderCount}") }
+                            }
                         }
                     }
-                    
+
                     Button(
-                        onClick = { /* TODO: Close bill */ },
+                        onClick = { showBillConfirmDialog = true },
                         modifier = Modifier.weight(1f).padding(start = 8.dp)
                     ) {
                         Icon(Icons.Default.CreditCard, null, Modifier.size(20.dp))
@@ -153,6 +219,30 @@ fun MenuScreen(
                     CircularProgressIndicator()
                     Spacer(Modifier.height(16.dp))
                     Text("Carregando cardápio...")
+                }
+            }
+        } else if (products.isEmpty() && menuError != null) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.WifiOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(56.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = menuError ?: "Não foi possível carregar o cardápio",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(onClick = { menuViewModel.loadProducts() }) {
+                        Text("Tentar novamente")
+                    }
                 }
             }
         } else {

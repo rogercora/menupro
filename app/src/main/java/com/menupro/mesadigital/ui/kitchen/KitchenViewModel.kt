@@ -2,9 +2,8 @@ package com.menupro.mesadigital.ui.kitchen
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.menupro.mesadigital.data.mqtt.MqttManager
-import com.menupro.mesadigital.data.mqtt.NewOrderEvent
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.RealtimeClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +21,7 @@ enum class OrderStatus(
     PENDENTE("pendente", "Pendente", 0xFFFFA726),       // Orange
     EM_PREPARO("em_preparo", "Preparando", 0xFF42A5F5), // Blue
     PRONTO("pronto", "Pronto", 0xFF66BB6A);             // Green
-    
+
     companion object {
         fun fromString(value: String): OrderStatus {
             return entries.find { it.apiValue.equals(value, ignoreCase = true) } ?: PENDENTE
@@ -67,11 +66,11 @@ data class KitchenUiState(
     val pendingOrders: List<KitchenOrder>
         get() = orders.filter { it.status == OrderStatus.PENDENTE }
             .let { if (selectedFilter != null) it.filter { o -> o.tipo == selectedFilter } else it }
-    
+
     val preparingOrders: List<KitchenOrder>
         get() = orders.filter { it.status == OrderStatus.EM_PREPARO }
             .let { if (selectedFilter != null) it.filter { o -> o.tipo == selectedFilter } else it }
-    
+
     val readyOrders: List<KitchenOrder>
         get() = orders.filter { it.status == OrderStatus.PRONTO }
             .let { if (selectedFilter != null) it.filter { o -> o.tipo == selectedFilter } else it }
@@ -80,44 +79,37 @@ data class KitchenUiState(
 @HiltViewModel
 class KitchenViewModel @Inject constructor(
     private val apiClient: ApiClient,
-    private val mqttManager: MqttManager
+    private val realtimeClient: RealtimeClient
 ) : ViewModel() {
-    
+
     private val _uiState = MutableStateFlow(KitchenUiState())
     val uiState: StateFlow<KitchenUiState> = _uiState.asStateFlow()
-    
+
     init {
         loadOrders()
-        observeMqttEvents()
+        observeRealtimeEvents()
     }
-    
-    private fun observeMqttEvents() {
-        // Listen for new orders via MQTT
+
+    private fun observeRealtimeEvents() {
         viewModelScope.launch {
-            mqttManager.newOrderEvents.collect { event ->
-                Timber.d("New order received via MQTT: ${event.orderId}")
-                // Reload orders when new one arrives
-                loadOrders()
-            }
-        }
-        
-        // Listen for order status updates
-        viewModelScope.launch {
-            mqttManager.orderStatusEvents.collect { event ->
-                Timber.d("Order status update: ${event.orderId} -> ${event.status}")
-                // Update local state
-                updateOrderStatus(event.orderId, OrderStatus.fromString(event.status))
+            realtimeClient.events.collect { event ->
+                when (event.type) {
+                    "order_created", "order_status_updated", "payment_registered" -> {
+                        Timber.d("Kitchen refreshing due to WS event: ${event.type}")
+                        loadOrders()
+                    }
+                }
             }
         }
     }
-    
+
     fun loadOrders() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            
+
             try {
                 val response = apiClient.getKitchenQueue()
-                
+
                 if (response.success && response.data != null) {
                     val orders = response.data.map { dto ->
                         KitchenOrder(
@@ -157,21 +149,20 @@ class KitchenViewModel @Inject constructor(
             }
         }
     }
-    
+
     fun setFilter(filter: OrderType?) {
         _uiState.value = _uiState.value.copy(selectedFilter = filter)
     }
-    
+
     fun startPreparing(orderId: String) {
         updateStatus(orderId, OrderStatus.EM_PREPARO)
     }
-    
+
     fun markAsReady(orderId: String) {
         updateStatus(orderId, OrderStatus.PRONTO)
     }
-    
+
     fun markAsDelivered(orderId: String) {
-        // Remove from list (delivered)
         viewModelScope.launch {
             try {
                 val response = apiClient.updateKitchenOrderStatus(orderId, "entregue")
@@ -179,36 +170,40 @@ class KitchenViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(
                         orders = _uiState.value.orders.filter { it.id != orderId }
                     )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = response.error ?: "Erro ao marcar pedido como entregue"
+                    )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error marking order as delivered")
+                _uiState.value = _uiState.value.copy(
+                    error = e.message ?: "Erro de conexão ao atualizar pedido"
+                )
             }
         }
     }
-    
+
     private fun updateStatus(orderId: String, newStatus: OrderStatus) {
         viewModelScope.launch {
             try {
                 val response = apiClient.updateKitchenOrderStatus(orderId, newStatus.apiValue)
-                
                 if (response.success) {
-                    // Update local state
                     updateOrderStatus(orderId, newStatus)
-                    
-                    // Publish status change via MQTT
-                    val order = _uiState.value.orders.find { it.id == orderId }
-                    mqttManager.publishOrderStatus(
-                        orderId = orderId,
-                        status = newStatus.apiValue,
-                        tableNumber = order?.mesaNumero
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = response.error ?: "Erro ao atualizar status do pedido"
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error updating order status")
+                _uiState.value = _uiState.value.copy(
+                    error = e.message ?: "Erro de conexão ao atualizar status"
+                )
             }
         }
     }
-    
+
     private fun updateOrderStatus(orderId: String, newStatus: OrderStatus) {
         _uiState.value = _uiState.value.copy(
             orders = _uiState.value.orders.map { order ->
@@ -216,7 +211,7 @@ class KitchenViewModel @Inject constructor(
             }
         )
     }
-    
+
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
     }

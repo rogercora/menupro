@@ -68,12 +68,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- MQTT Service -->
-        <service
-            android:name=".data.mqtt.MqttService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
     </application>
 
 </manifest>

@@ -124,6 +124,37 @@ fun WaiterScreen(
                 )
                 .padding(padding)
         ) {
+            uiState.alertBanner?.let { banner ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .align(Alignment.TopCenter),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFF6B35)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = Color.White)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(banner, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                        IconButton(onClick = { viewModel.dismissAlertBanner() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Fechar", tint = Color.White)
+                        }
+                    }
+                }
+            }
+
             if (uiState.isLoading && uiState.tables.isEmpty()) {
                 CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center),

@@ -6,7 +6,7 @@ import com.menupro.mesadigital.data.model.LoginRequest
 import com.menupro.mesadigital.data.model.LoginResponse
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.engine.android.*
+import io.ktor.client.engine.okhttp.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.logging.*
@@ -55,7 +55,7 @@ class ApiClient @Inject constructor(
         authToken = token
     }
     
-    private val client = HttpClient(Android) {
+    private val client = HttpClient(OkHttp) {
         install(ContentNegotiation) {
             json(Json {
                 ignoreUnknownKeys = true
@@ -64,7 +64,7 @@ class ApiClient @Inject constructor(
             })
         }
         install(Logging) {
-            level = LogLevel.BODY
+            level = if (BuildConfig.DEBUG) LogLevel.BODY else LogLevel.NONE
         }
         install(HttpTimeout) {
             requestTimeoutMillis = 15000  // 15 seconds
@@ -232,10 +232,23 @@ class ApiClient @Inject constructor(
         }
     }
     
-    suspend fun getOrders(): ApiResponse<List<PedidoApi>> {
+    suspend fun getOrders(
+        mesaNumero: Int? = null,
+        apenasAbertos: Boolean = false
+    ): ApiResponse<List<PedidoApi>> {
         return try {
             client.get("$baseUrl/api/pedidos") {
                 addAuthHeader()
+                if (mesaNumero != null || apenasAbertos) {
+                    url {
+                        if (mesaNumero != null) {
+                            parameters.append("mesa", mesaNumero.toString())
+                        }
+                        if (apenasAbertos) {
+                            parameters.append("apenas_abertos", "true")
+                        }
+                    }
+                }
             }.body()
         } catch (e: Exception) {
             ApiResponse(success = false, error = e.message)
@@ -426,6 +439,21 @@ class ApiClient @Inject constructor(
         } catch (e: Exception) {
             Timber.e(e, "Error requesting bill for table")
             ApiResponse(success = false, error = "Erro ao pedir conta: ${e.message}")
+        }
+    }
+
+    suspend fun callWaiter(tableId: String, motivo: String): ApiResponse<Map<String, String>> {
+        return try {
+            Timber.d("Calling waiter for table: $tableId ($motivo)")
+            val response = client.post("$baseUrl/api/mesas/$tableId/chamar-garcom") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("motivo" to motivo))
+            }
+            response.body()
+        } catch (e: Exception) {
+            Timber.e(e, "Error calling waiter for table")
+            ApiResponse(success = false, error = "Erro ao chamar garçom: ${e.message}")
         }
     }
     
@@ -680,7 +708,8 @@ data class PedidoApi(
     val desconto: Double,
     val total: Double,
     val horaPedido: String,
-    val observacoes: String? = null
+    val observacoes: String? = null,
+    val statusPagamento: String = "pendente"
 )
 
 @Serializable

@@ -26,15 +26,24 @@ fun CartScreen(
     viewModel: CartViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
-    
+    val snackbarHostState = remember { SnackbarHostState() }
+
     LaunchedEffect(state.orderSent) {
         if (state.orderSent) {
             viewModel.dismissOrderSentMessage()
             onOrderSent()
         }
     }
-    
+
+    LaunchedEffect(state.error) {
+        state.error?.let { err ->
+            snackbarHostState.showSnackbar(message = err, duration = SnackbarDuration.Long)
+            viewModel.dismissError()
+        }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.cart_title), fontWeight = FontWeight.Bold) },

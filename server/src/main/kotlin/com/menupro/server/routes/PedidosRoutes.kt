@@ -262,6 +262,9 @@ fun Route.pedidosRoutes() {
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val mesaNumero = call.request.queryParameters["mesa"]?.toIntOrNull()
                 val statusParam = call.request.queryParameters["status"]?.trim()?.takeIf { it.isNotBlank() }
+                val apenasAbertos = call.request.queryParameters["apenas_abertos"]
+                    ?.equals("true", ignoreCase = true) == true ||
+                    principal.getPerfil() == "cliente_mesa"
 
                 if (statusParam != null && statusParam !in VALID_ORDER_STATUSES) {
                     call.respond(
@@ -286,6 +289,12 @@ fun Route.pedidosRoutes() {
 
                         if (statusParam != null) {
                             query = query.andWhere { Pedidos.status eq statusParam }
+                        }
+
+                        if (apenasAbertos) {
+                            query = query.andWhere {
+                                (Pedidos.statusPagamento eq "pendente") and (Pedidos.status neq "cancelado")
+                            }
                         }
 
                         val rows = query
@@ -345,7 +354,8 @@ fun Route.pedidosRoutes() {
                                 desconto = row[Pedidos.descontoValor].toDouble(),
                                 total = row[Pedidos.valorTotal].toDouble(),
                                 horaPedido = formatter.format(row[Pedidos.horaPedido]),
-                                observacoes = row[Pedidos.observacoesGerais]
+                                observacoes = row[Pedidos.observacoesGerais],
+                                statusPagamento = row[Pedidos.statusPagamento]
                             )
                         }
                     }

@@ -19,6 +19,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import java.text.NumberFormat
+import java.util.Locale
 
 data class ManagerMenuItem(
     val title: String,
@@ -40,8 +43,11 @@ fun ManagerScreen(
     onNavigateToOrders: () -> Unit,
     onNavigateToReports: () -> Unit,
     onNavigateBack: (() -> Unit)? = null,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    viewModel: ManagerViewModel = hiltViewModel()
 ) {
+    val uiState by viewModel.uiState.collectAsState()
+    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     // Menu items focused on operations (different from Admin)
     val menuItems = listOf(
         ManagerMenuItem(
@@ -112,6 +118,9 @@ fun ManagerScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { viewModel.loadStats() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar", tint = Color.White)
+                    }
                     IconButton(onClick = onLogout) {
                         Icon(Icons.Default.Logout, contentDescription = "Sair", tint = Color.Red)
                     }
@@ -143,21 +152,21 @@ fun ManagerScreen(
                 ) {
                     QuickStatCard(
                         label = "Pedidos Hoje",
-                        value = "--",
+                        value = uiState.pedidosHoje.toString(),
                         icon = Icons.Default.ShoppingCart,
                         color = Color(0xFFFF6B35),
                         modifier = Modifier.weight(1f)
                     )
                     QuickStatCard(
                         label = "Mesas Ocupadas",
-                        value = "--",
+                        value = uiState.mesasOcupadas,
                         icon = Icons.Default.TableBar,
                         color = Color(0xFF4CAF50),
                         modifier = Modifier.weight(1f)
                     )
                     QuickStatCard(
                         label = "Faturamento",
-                        value = "--",
+                        value = currencyFormat.format(uiState.faturamentoHoje),
                         icon = Icons.Default.AttachMoney,
                         color = Color(0xFF2196F3),
                         modifier = Modifier.weight(1f)

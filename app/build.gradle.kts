@@ -21,9 +21,6 @@ fun String.escapeBuildConfigString(): String = replace("\\", "\\\\").replace("\"
 val apiBaseUrl = localProperties.getProperty("API_BASE_URL", "http://10.0.2.2:8080")
     .trim()
     .escapeBuildConfigString()
-val mqttBrokerUrl = localProperties.getProperty("MQTT_BROKER_URL", "tcp://10.0.2.2:1883")
-    .trim()
-    .escapeBuildConfigString()
 
 android {
     namespace = "com.menupro.mesadigital"
@@ -40,7 +37,6 @@ android {
 
         // Server configuration (read from local.properties; defaults target Android emulator)
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
-        buildConfigField("String", "MQTT_BROKER_URL", "\"$mqttBrokerUrl\"")
     }
 
     buildTypes {
@@ -102,9 +98,10 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
 
-    // Ktor Client (API communication)
+    // Ktor Client (API & WebSocket communication)
     implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.android)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.ktor.client.websockets)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.ktor.client.logging)
@@ -118,9 +115,6 @@ dependencies {
 
     // DataStore (preferences)
     implementation(libs.datastore.preferences)
-
-    // MQTT for real-time notifications
-    implementation(libs.mqtt.paho)
 
     // Utils
     implementation(libs.gson)

@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.menupro.mesadigital.BuildConfig
 import com.menupro.mesadigital.R
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -262,22 +263,24 @@ fun LoginScreen(
                 
                 Spacer(modifier = Modifier.height(24.dp))
                 
-            // Demo credentials hint
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFFFF6B35).copy(alpha = 0.1f)
-                ),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+            // Demo credentials hint (debug builds only)
+            if (BuildConfig.DEBUG) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFFFF6B35).copy(alpha = 0.1f)
+                    ),
+                    shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text(
-                        text = "Demo: admin@restaurante.com / admin123",
-                        fontSize = 12.sp,
-                        color = Color(0xFFFF6B35)
-                    )
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Demo: admin@restaurante.com / admin123",
+                            fontSize = 12.sp,
+                            color = Color(0xFFFF6B35)
+                        )
+                    }
                 }
             }
             

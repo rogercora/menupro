@@ -23,18 +23,19 @@ data class LoginUiState(
 class LoginViewModel @Inject constructor(
     private val authRepository: AuthRepository
 ) : ViewModel() {
-    
+
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
-    
+
     init {
         checkLoginStatus()
     }
-    
+
     private fun checkLoginStatus() {
         viewModelScope.launch {
             val isLoggedIn = authRepository.isLoggedIn()
             if (isLoggedIn) {
+                authRepository.ensureRealtimeConnected()
                 val profile = authRepository.getCurrentUserProfile()
                 val name = authRepository.getCurrentUserName()
                 _uiState.value = _uiState.value.copy(
@@ -45,13 +46,13 @@ class LoginViewModel @Inject constructor(
             }
         }
     }
-    
+
     fun login(email: String, senha: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            
+
             val result = authRepository.login(email, senha)
-            
+
             result.fold(
                 onSuccess = { response ->
                     val profile = response.usuario?.perfil?.let { UserProfile.fromValue(it) }
@@ -71,14 +72,15 @@ class LoginViewModel @Inject constructor(
             )
         }
     }
-    
-    fun logout() {
+
+    fun logout(onLoggedOut: () -> Unit = {}) {
         viewModelScope.launch {
             authRepository.logout()
             _uiState.value = LoginUiState()
+            onLoggedOut()
         }
     }
-    
+
     fun clearError() {
         _uiState.value = _uiState.value.copy(errorMessage = null)
     }

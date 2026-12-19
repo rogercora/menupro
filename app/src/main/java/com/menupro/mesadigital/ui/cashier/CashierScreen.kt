@@ -252,7 +252,8 @@ fun CashierScreen(
         PaymentDialog(
             order = order,
             currencyFormat = currencyFormat,
-            onDismiss = { viewModel.clearSelectedOrder() },
+            isLoading = uiState.isLoading,
+            onDismiss = { if (!uiState.isLoading) viewModel.clearSelectedOrder() },
             onConfirmPayment = { paymentMethod ->
                 viewModel.processPayment(order.id, paymentMethod)
             }
@@ -367,6 +368,7 @@ private fun OrderCard(
 private fun PaymentDialog(
     order: CashierOrder,
     currencyFormat: NumberFormat,
+    isLoading: Boolean,
     onDismiss: () -> Unit,
     onConfirmPayment: (String) -> Unit
 ) {
@@ -470,17 +472,24 @@ private fun PaymentDialog(
                 onClick = {
                     selectedMethod?.let { method ->
                         onConfirmPayment(method)
-                        onDismiss()
                     }
                 },
-                enabled = selectedMethod != null,
+                enabled = selectedMethod != null && !isLoading,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color(0xFF4CAF50)
                 )
             ) {
-                Icon(Icons.Default.Check, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Confirmar Pagamento")
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(Icons.Default.Check, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Confirmar Pagamento")
+                }
             }
         },
         dismissButton = {

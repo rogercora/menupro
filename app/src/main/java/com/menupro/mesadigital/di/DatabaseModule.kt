@@ -3,6 +3,7 @@ package com.menupro.mesadigital.di
 import android.content.Context
 import androidx.room.Room
 import com.menupro.mesadigital.data.local.MesaDigitalDatabase
+import com.menupro.mesadigital.data.local.dao.MenuDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -28,7 +29,6 @@ object DatabaseModule {
             .build()
     }
 
-    // DAOs will be provided here as they are created
-    // @Provides
-    // fun provideProdutoDao(database: MesaDigitalDatabase) = database.produtoDao()
+    @Provides
+    fun provideMenuDao(database: MesaDigitalDatabase): MenuDao = database.menuDao()
 }

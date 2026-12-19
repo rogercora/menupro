@@ -115,10 +115,9 @@ fun MesaDigitalNavHost(
     val loginViewModel: LoginViewModel = hiltViewModel()
     val coroutineScope = rememberCoroutineScope()
     
-    // Helper function to perform logout
+    // Helper function to perform logout without login/logout race condition
     val performLogout: () -> Unit = {
-        coroutineScope.launch {
-            loginViewModel.logout()
+        loginViewModel.logout {
             navController.navigate(Routes.LOGIN) {
                 popUpTo(0) { inclusive = true }
             }
@@ -153,18 +152,37 @@ fun MesaDigitalNavHost(
         // Customer (Mesa) flow
         composable(Routes.WELCOME) {
             WelcomeScreen(
-                onStartOrder = { customerName ->
-                    navController.navigate(Routes.MENU)
+                onStartOrder = { customerName, tableNumber ->
+                    val encoded = java.net.URLEncoder.encode(customerName, "UTF-8")
+                    navController.navigate("${Routes.MENU}?mesa=$tableNumber&cliente=$encoded")
                 }
             )
         }
-        
-        composable(Routes.MENU) { backStackEntry ->
-            val parentEntry = remember(backStackEntry) {
-                navController.getBackStackEntry(Routes.MENU)
+
+        composable(
+            route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}",
+            arguments = listOf(
+                navArgument("mesa") {
+                    type = NavType.IntType
+                    defaultValue = 1
+                },
+                navArgument("cliente") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                }
+            )
+        ) { backStackEntry ->
+            val mesa = backStackEntry.arguments?.getInt("mesa") ?: 1
+            val rawCliente = backStackEntry.arguments?.getString("cliente").orEmpty()
+            val cartViewModel: CartViewModel = hiltViewModel(backStackEntry)
+
+            LaunchedEffect(mesa, rawCliente) {
+                cartViewModel.setTableNumber(mesa)
+                if (rawCliente.isNotBlank()) {
+                    cartViewModel.setCustomerName(java.net.URLDecoder.decode(rawCliente, "UTF-8"))
+                }
             }
-            val cartViewModel: CartViewModel = hiltViewModel(parentEntry)
-            
+
             MenuScreen(
                 onNavigateToCart = {
                     navController.navigate(Routes.CART)
@@ -178,40 +196,43 @@ fun MesaDigitalNavHost(
                 cartViewModel = cartViewModel
             )
         }
-        
+
         composable(Routes.CART) { backStackEntry ->
             val parentEntry = remember(backStackEntry) {
-                navController.getBackStackEntry(Routes.MENU)
+                navController.previousBackStackEntry ?: backStackEntry
             }
             val cartViewModel: CartViewModel = hiltViewModel(parentEntry)
-            
+
             CartScreen(
                 onNavigateBack = {
                     navController.popBackStack()
                 },
                 onOrderSent = {
                     navController.navigate(Routes.ORDER_SENT) {
-                        popUpTo(Routes.MENU) { inclusive = false }
+                        popUpTo(parentEntry.destination.route ?: Routes.MENU) { inclusive = false }
                     }
                 },
                 viewModel = cartViewModel
             )
         }
-        
+
         composable(Routes.ORDER_SENT) {
             OrderSentScreen(
                 onBackToMenu = {
-                    navController.popBackStack(Routes.MENU, inclusive = false)
+                    navController.popBackStack(
+                        route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}",
+                        inclusive = false
+                    )
                 }
             )
         }
-        
+
         composable(Routes.ORDERS) { backStackEntry ->
             val parentEntry = remember(backStackEntry) {
-                navController.getBackStackEntry(Routes.MENU)
+                navController.previousBackStackEntry ?: backStackEntry
             }
             val cartViewModel: CartViewModel = hiltViewModel(parentEntry)
-            
+
             com.menupro.mesadigital.ui.orders.MyOrdersScreen(
                 onNavigateBack = {
                     navController.popBackStack()
@@ -283,6 +304,7 @@ fun MesaDigitalNavHost(
                             navController.popBackStack()
                         },
                         onNavigateToOrders = null,
+                        showBackButton = true,
                         cartViewModel = cartViewModel,
                         menuViewModel = menuViewModel
                     )
@@ -377,16 +399,34 @@ fun MesaDigitalNavHost(
                     ) {
                         composable(Routes.WELCOME) {
                             WelcomeScreen(
-                                onStartOrder = {
-                                    previewNavController.navigate(Routes.MENU)
+                                onStartOrder = { customerName, tableNumber ->
+                                    val encoded = java.net.URLEncoder.encode(customerName, "UTF-8")
+                                    previewNavController.navigate("${Routes.MENU}?mesa=$tableNumber&cliente=$encoded")
                                 }
                             )
                         }
-                        composable(Routes.MENU) { backStackEntry ->
-                            val parentEntry = remember(backStackEntry) {
-                                previewNavController.getBackStackEntry(Routes.MENU)
+                        composable(
+                            route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}",
+                            arguments = listOf(
+                                navArgument("mesa") {
+                                    type = NavType.IntType
+                                    defaultValue = 1
+                                },
+                                navArgument("cliente") {
+                                    type = NavType.StringType
+                                    defaultValue = ""
+                                }
+                            )
+                        ) { backStackEntry ->
+                            val mesa = backStackEntry.arguments?.getInt("mesa") ?: 1
+                            val rawCliente = backStackEntry.arguments?.getString("cliente").orEmpty()
+                            val cartViewModel: CartViewModel = hiltViewModel(backStackEntry)
+                            LaunchedEffect(mesa, rawCliente) {
+                                cartViewModel.setTableNumber(mesa)
+                                if (rawCliente.isNotBlank()) {
+                                    cartViewModel.setCustomerName(java.net.URLDecoder.decode(rawCliente, "UTF-8"))
+                                }
                             }
-                            val cartViewModel: CartViewModel = hiltViewModel(parentEntry)
                             MenuScreen(
                                 onNavigateToCart = { previewNavController.navigate(Routes.CART) },
                                 onNavigateBack = { previewNavController.popBackStack() },
@@ -396,14 +436,14 @@ fun MesaDigitalNavHost(
                         }
                         composable(Routes.CART) { backStackEntry ->
                             val parentEntry = remember(backStackEntry) {
-                                previewNavController.getBackStackEntry(Routes.MENU)
+                                previewNavController.previousBackStackEntry ?: backStackEntry
                             }
                             val cartViewModel: CartViewModel = hiltViewModel(parentEntry)
                             CartScreen(
                                 onNavigateBack = { previewNavController.popBackStack() },
                                 onOrderSent = {
                                     previewNavController.navigate(Routes.ORDER_SENT) {
-                                        popUpTo(Routes.MENU) { inclusive = false }
+                                        popUpTo(parentEntry.destination.route ?: Routes.MENU) { inclusive = false }
                                     }
                                 },
                                 viewModel = cartViewModel
@@ -412,13 +452,16 @@ fun MesaDigitalNavHost(
                         composable(Routes.ORDER_SENT) {
                             OrderSentScreen(
                                 onBackToMenu = {
-                                    previewNavController.popBackStack(Routes.MENU, inclusive = false)
+                                    previewNavController.popBackStack(
+                                        route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}",
+                                        inclusive = false
+                                    )
                                 }
                             )
                         }
                         composable(Routes.ORDERS) { backStackEntry ->
                             val parentEntry = remember(backStackEntry) {
-                                previewNavController.getBackStackEntry(Routes.MENU)
+                                previewNavController.previousBackStackEntry ?: backStackEntry
                             }
                             val cartViewModel: CartViewModel = hiltViewModel(parentEntry)
                             com.menupro.mesadigital.ui.orders.MyOrdersScreen(
