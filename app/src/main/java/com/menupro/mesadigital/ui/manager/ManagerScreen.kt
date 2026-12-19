@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.menupro.mesadigital.network.FeedbackSummaryApi
+import com.menupro.mesadigital.ui.cashier.TipsPoolDialog
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -41,6 +45,7 @@ fun ManagerScreen(
     onNavigateToTables: () -> Unit,
     onNavigateToProducts: () -> Unit,
     onNavigateToOrders: () -> Unit,
+    onNavigateToFeedback: () -> Unit = {},
     onNavigateToReports: () -> Unit,
     onNavigateBack: (() -> Unit)? = null,
     onLogout: () -> Unit,
@@ -93,6 +98,13 @@ fun ManagerScreen(
             Color(0xFF00BCD4)
         ),
         ManagerMenuItem(
+            "Avaliações",
+            "Notas e comentários",
+            Icons.Default.Star,
+            "feedback",
+            Color(0xFFFFB300)
+        ),
+        ManagerMenuItem(
             "Relatórios", 
             "Vendas e estatísticas", 
             Icons.Default.BarChart, 
@@ -118,6 +130,11 @@ fun ManagerScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = { viewModel.openTipsDialog() }) {
+                        Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color(0xFF4CAF50), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Gorjetas", color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
+                    }
                     IconButton(onClick = { viewModel.loadStats() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Atualizar", tint = Color.White)
                     }
@@ -171,6 +188,21 @@ fun ManagerScreen(
                         color = Color(0xFF2196F3),
                         modifier = Modifier.weight(1f)
                     )
+                    val fb = uiState.feedbackSummary
+                    val ratingLabel = if (fb != null && fb.totalAvaliacoes > 0) {
+                        "%.1f (%d)".format(fb.mediaNotas, fb.totalAvaliacoes)
+                    } else {
+                        "--"
+                    }
+                    QuickStatCard(
+                        label = "Avaliações",
+                        value = ratingLabel,
+                        icon = Icons.Default.Star,
+                        color = Color(0xFFFFD700),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onNavigateToFeedback() }
+                    )
                 }
                 
                 // Menu grid
@@ -191,6 +223,7 @@ fun ManagerScreen(
                                     "tables" -> onNavigateToTables()
                                     "products" -> onNavigateToProducts()
                                     "orders" -> onNavigateToOrders()
+                                    "feedback" -> onNavigateToFeedback()
                                     "reports" -> onNavigateToReports()
                                 }
                             }
@@ -200,6 +233,124 @@ fun ManagerScreen(
             }
         }
     }
+
+    if (uiState.showFeedbackDialog) {
+        FeedbackSummaryDialog(
+            summary = uiState.feedbackSummary,
+            onDismiss = { viewModel.closeFeedbackDialog() }
+        )
+    }
+
+    if (uiState.showTipsDialog) {
+        TipsPoolDialog(
+            overview = uiState.tipsOverview,
+            isLoading = uiState.isLoadingTips,
+            canDistribute = true,
+            currencyFormat = currencyFormat,
+            onDismiss = { viewModel.closeTipsDialog() },
+            onDistribute = { viewModel.distributeTips() }
+        )
+    }
+}
+
+@Composable
+private fun FeedbackSummaryDialog(
+    summary: FeedbackSummaryApi?,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFD700))
+                Spacer(Modifier.width(8.dp))
+                Text("Avaliações dos Clientes", fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (summary == null || summary.totalAvaliacoes == 0) {
+                    Text("Nenhuma avaliação recebida ainda.", color = Color.Gray)
+                } else {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFD700).copy(alpha = 0.14f)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text("Média Geral", color = Color.Gray, fontSize = 12.sp)
+                                Text(
+                                    "%.1f / 5.0".format(summary.mediaNotas),
+                                    color = Color(0xFFFFD700),
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                "${summary.totalAvaliacoes} avaliação(ões)",
+                                color = Color.White,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    summary.feedbacks.forEach { fb ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.08f)),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        buildString {
+                                            append("★".repeat(fb.nota))
+                                            append("☆".repeat((5 - fb.nota).coerceAtLeast(0)))
+                                        },
+                                        color = Color(0xFFFFD700),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(fb.createdAt, color = Color.Gray, fontSize = 11.sp)
+                                }
+                                Text(
+                                    buildString {
+                                        fb.numeroPedido?.let { append("Pedido #$it") }
+                                        fb.mesaNumero?.let { append(" • Mesa $it") }
+                                        fb.clienteNome?.let { append(" • $it") }
+                                    },
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 12.sp
+                                )
+                                if (!fb.comentario.isNullOrBlank()) {
+                                    Text(fb.comentario, color = Color.White, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Fechar", color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 @Composable

@@ -4,6 +4,7 @@ import com.menupro.server.database.pgEnum
 import com.menupro.server.database.pgJsonb
 import org.jetbrains.exposed.dao.id.UUIDTable
 import org.jetbrains.exposed.sql.javatime.CurrentTimestamp
+import org.jetbrains.exposed.sql.javatime.date
 import org.jetbrains.exposed.sql.javatime.timestamp
 import java.math.BigDecimal
 
@@ -62,6 +63,7 @@ object Pedidos : UUIDTable("pedidos") {
     val horaEntregue = timestamp("hora_entregue").nullable()
     val subtotalItens = decimal("subtotal_itens", 10, 2)
     val descontoValor = decimal("desconto_valor", 10, 2).default(BigDecimal.ZERO)
+    val descontoPercentual = decimal("desconto_percentual", 5, 2).default(BigDecimal.ZERO)
     val taxaServicoValor = decimal("taxa_servico_valor", 10, 2).default(BigDecimal.ZERO)
     val valorTotal = decimal("valor_total", 10, 2)
     val observacoesGerais = text("observacoes_gerais").nullable()
@@ -101,4 +103,82 @@ object FilaCozinha : UUIDTable("fila_cozinha") {
     val prioridade = integer("prioridade").default(0)
     val notificadoGarcom = bool("notificado_garcom").default(false)
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}
+
+// Variacoes table
+object Variacoes : UUIDTable("variacoes") {
+    val produtoId = uuid("produto_id").references(Produtos.id)
+    val nomeVariacao = varchar("nome_variacao", 100)
+    val tipo = pgEnum("tipo", "tipo_variacao") // radio, check, select
+    val obrigatorio = bool("obrigatorio").default(false)
+    val ordemExibicao = integer("ordem_exibicao").default(0)
+    val ativa = bool("ativa").default(true)
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}
+
+// Opcoes de Variacao table
+object OpcoesVariacao : UUIDTable("opcoes_variacao") {
+    val variacaoId = uuid("variacao_id").references(Variacoes.id)
+    val nomeOpcao = varchar("nome_opcao", 100)
+    val descricao = text("descricao").nullable()
+    val precoAdicional = decimal("preco_adicional", 10, 2).default(BigDecimal.ZERO)
+    val ordemExibicao = integer("ordem_exibicao").default(0)
+    val disponivel = bool("disponivel").default(true)
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}
+
+// Pagamentos table (split / multiple payments supported)
+object Pagamentos : UUIDTable("pagamentos") {
+    val lojaId = uuid("loja_id")
+    val pedidoId = uuid("pedido_id").references(Pedidos.id)
+    val nomePagador = varchar("nome_pagador", 255).nullable()
+    val forma = pgEnum("forma", "forma_pagamento") // dinheiro, cartao_credito, cartao_debito, pix, pix_online, voucher, outro
+    val valor = decimal("valor", 10, 2)
+    val gorjetaIncluida = decimal("gorjeta_incluida", 10, 2).default(BigDecimal.ZERO)
+    val valorTotalCobrado = decimal("valor_total_cobrado", 10, 2)
+    val status = pgEnum("status", "status_pagamento_transacao").default("pendente")
+    val caixaResponsavelId = uuid("caixa_responsavel_id").nullable()
+    val horaSolicitacao = timestamp("hora_solicitacao").defaultExpression(CurrentTimestamp)
+    val horaConfirmacao = timestamp("hora_confirmacao").nullable()
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}
+
+// Gorjetas table (daily tip pool)
+object Gorjetas : UUIDTable("gorjetas") {
+    val lojaId = uuid("loja_id")
+    val dataReferencia = date("data_referencia")
+    val turno = varchar("turno", 20).nullable()
+    val valorTotalRecebido = decimal("valor_total_recebido", 10, 2).default(BigDecimal.ZERO)
+    val quantidadeGarcons = integer("quantidade_garcons").default(0)
+    val valorPorGarcom = decimal("valor_por_garcom", 10, 2).default(BigDecimal.ZERO)
+    val distribuido = bool("distribuido").default(false)
+    val horaDistribuicao = timestamp("hora_distribuicao").nullable()
+    val distribuidoPor = uuid("distribuido_por").nullable()
+    val garconsTurnoJson = pgJsonb("garcons_turno_json").default("[]")
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}
+
+// Feedback Pedido table
+object FeedbackPedido : UUIDTable("feedback_pedido") {
+    val lojaId = uuid("loja_id")
+    val pedidoId = uuid("pedido_id").references(Pedidos.id)
+    val nota = integer("nota")
+    val comentario = text("comentario").nullable()
+    val detalhesJson = pgJsonb("detalhes_json").default("{}")
+    val clienteNome = varchar("cliente_nome", 255).nullable()
+    val clienteTelefone = varchar("cliente_telefone", 20).nullable()
+    val respondido = bool("respondido").default(false)
+    val respostaTexto = text("resposta_texto").nullable()
+    val respondidoPor = uuid("respondido_por").nullable()
+    val horaResposta = timestamp("hora_resposta").nullable()
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}
+
+// Configuracoes Sistema table
+object ConfiguracoesSistema : UUIDTable("configuracoes_sistema") {
+    val lojaId = uuid("loja_id")
+    val nomeEstabelecimento = varchar("nome_estabelecimento", 255).nullable()
+    val permiteDescontoMaximoPercentual = decimal("permite_desconto_maximo_percentual", 5, 2).default(BigDecimal("20.00"))
+    val gorjetaPadraoSugerida = integer("gorjeta_padrao_sugerida").default(10)
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
 }

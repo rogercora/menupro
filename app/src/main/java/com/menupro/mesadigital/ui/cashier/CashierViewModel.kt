@@ -2,7 +2,10 @@ package com.menupro.mesadigital.ui.cashier
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.CashierPaymentItemApi
+import com.menupro.mesadigital.network.GorjetasOverviewApi
 import com.menupro.mesadigital.network.RealtimeClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +21,12 @@ data class CashierUiState(
     val paidOrders: List<CashierOrder> = emptyList(),
     val totalToday: Double = 0.0,
     val selectedOrder: CashierOrder? = null,
+    val userProfile: String = "caixa",
+    val defaultTipPercent: Int = 10,
+    val maxDiscountPercent: Double = 20.0,
+    val showTipsDialog: Boolean = false,
+    val isLoadingTips: Boolean = false,
+    val tipsOverview: GorjetasOverviewApi? = null,
     val error: String? = null,
     val successMessage: String? = null
 )
@@ -25,13 +34,15 @@ data class CashierUiState(
 @HiltViewModel
 class CashierViewModel @Inject constructor(
     private val apiClient: ApiClient,
-    private val realtimeClient: RealtimeClient
+    private val realtimeClient: RealtimeClient,
+    private val authDataStore: AuthDataStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CashierUiState())
     val uiState: StateFlow<CashierUiState> = _uiState.asStateFlow()
 
     init {
+        loadUserProfileAndConfig()
         loadOrders()
         viewModelScope.launch {
             realtimeClient.events.collect { event ->
@@ -42,7 +53,22 @@ class CashierViewModel @Inject constructor(
         }
     }
 
-    fun loadOrders() {
+    private fun loadUserProfileAndConfig() {
+        viewModelScope.launch {
+            val profile = authDataStore.getUserProfile().orEmpty().ifBlank { "caixa" }
+            _uiState.value = _uiState.value.copy(userProfile = profile)
+
+            val cfgResp = apiClient.getCashierConfig()
+            if (cfgResp.success && cfgResp.data != null) {
+                _uiState.value = _uiState.value.copy(
+                    defaultTipPercent = cfgResp.data.gorjetaPadraoSugerida,
+                    maxDiscountPercent = cfgResp.data.permiteDescontoMaximoPercentual
+                )
+            }
+        }
+    }
+
+    fun loadOrders(keepSelectedId: String? = null) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
 
@@ -61,21 +87,32 @@ class CashierViewModel @Inject constructor(
                             subtotal = order.subtotal,
                             taxaServico = order.taxaServico,
                             desconto = order.desconto,
+                            descontoPercentual = order.descontoPercentual,
                             total = order.total,
+                            valorPago = order.valorPago,
+                            valorRestante = order.valorRestante,
+                            gorjetaTotal = order.gorjetaTotal,
                             horaPedido = order.horaPedido,
-                            formaPagamento = order.formaPagamento
+                            formaPagamento = order.formaPagamento,
+                            pagamentos = order.pagamentos
                         )
                     }
 
                     val pending = allOrders.filter { it.status == "pendente" }
                     val paid = allOrders.filter { it.status == "pago" }
                     val totalToday = paid.sumOf { it.total }
+                    val refreshedSelected = keepSelectedId?.let { id ->
+                        pending.firstOrNull { it.id == id }
+                    }
 
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         pendingOrders = pending,
                         paidOrders = paid,
-                        totalToday = totalToday
+                        totalToday = totalToday,
+                        selectedOrder = if (keepSelectedId != null) refreshedSelected else _uiState.value.selectedOrder?.let { cur ->
+                            pending.firstOrNull { it.id == cur.id }
+                        }
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
@@ -101,19 +138,39 @@ class CashierViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(selectedOrder = null)
     }
 
-    fun processPayment(orderId: String, paymentMethod: String) {
+    fun processPayment(
+        orderId: String,
+        paymentMethod: String,
+        amountPaid: Double,
+        tipAmount: Double,
+        payerName: String?,
+        notes: String?
+    ) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
 
             try {
-                val response = apiClient.registerPayment(orderId, paymentMethod)
+                val response = apiClient.registerPayment(
+                    orderId = orderId,
+                    formaPagamento = paymentMethod,
+                    valorPago = amountPaid,
+                    gorjetaIncluida = tipAmount,
+                    nomePagador = payerName?.trim()?.takeIf { it.isNotBlank() },
+                    observacao = notes?.trim()?.takeIf { it.isNotBlank() }
+                )
                 if (response.success) {
+                    val settled = response.data?.get("pedidoQuitado") != "false"
+                    val msg = response.message ?: if (settled) {
+                        "Pagamento registrado com sucesso!"
+                    } else {
+                        "Pagamento parcial registrado!"
+                    }
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        successMessage = "Pagamento registrado com sucesso!",
-                        selectedOrder = null
+                        successMessage = msg,
+                        selectedOrder = if (settled) null else _uiState.value.selectedOrder
                     )
-                    loadOrders()
+                    loadOrders(keepSelectedId = if (settled) null else orderId)
                 } else {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
@@ -125,6 +182,81 @@ class CashierViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     error = "Erro ao processar pagamento: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun applyDiscount(orderId: String, discountPercent: Double, motivo: String?) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val response = apiClient.applyDiscount(
+                    orderId = orderId,
+                    descontoPercentual = discountPercent,
+                    motivo = motivo?.trim()?.takeIf { it.isNotBlank() }
+                )
+                if (response.success) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        successMessage = response.message ?: "Desconto aplicado!"
+                    )
+                    loadOrders(keepSelectedId = orderId)
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = response.error ?: "Erro ao aplicar desconto"
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = "Erro ao aplicar desconto: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun openTipsDialog() {
+        _uiState.value = _uiState.value.copy(showTipsDialog = true)
+        loadTips()
+    }
+
+    fun closeTipsDialog() {
+        _uiState.value = _uiState.value.copy(showTipsDialog = false)
+    }
+
+    fun loadTips() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingTips = true)
+            val resp = apiClient.getTipsOverview()
+            if (resp.success && resp.data != null) {
+                _uiState.value = _uiState.value.copy(
+                    tipsOverview = resp.data,
+                    isLoadingTips = false
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingTips = false,
+                    error = resp.error ?: "Erro ao carregar gorjetas"
+                )
+            }
+        }
+    }
+
+    fun distributeTips() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingTips = true)
+            val resp = apiClient.distributeTips()
+            if (resp.success) {
+                _uiState.value = _uiState.value.copy(
+                    successMessage = resp.message ?: "Gorjetas distribuídas!"
+                )
+                loadTips()
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingTips = false,
+                    error = resp.error ?: "Erro ao distribuir gorjetas"
                 )
             }
         }

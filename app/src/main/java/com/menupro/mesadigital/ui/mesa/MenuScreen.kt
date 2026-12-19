@@ -1,5 +1,6 @@
 package com.menupro.mesadigital.ui.mesa
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -22,6 +23,7 @@ import coil.compose.AsyncImage
 import com.menupro.mesadigital.R
 import com.menupro.mesadigital.data.model.Product
 import com.menupro.mesadigital.ui.cart.CartViewModel
+import com.menupro.mesadigital.ui.orders.FeedbackDialog
 import com.menupro.mesadigital.ui.waiter.CallWaiterDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,7 +43,7 @@ fun MenuScreen(
 
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var showCallWaiterDialog by remember { mutableStateOf(false) }
-    var showBillConfirmDialog by remember { mutableStateOf(false) }
+    var customizingProduct by remember { mutableStateOf<Product?>(null) }
 
     val categories = products.map { it.category }.distinct()
     val filteredProducts = if (selectedCategory != null) {
@@ -92,24 +94,27 @@ fun MenuScreen(
         )
     }
 
-    // Request Bill Confirmation Dialog
-    if (showBillConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showBillConfirmDialog = false },
-            title = { Text("Solicitar Conta") },
-            text = { Text("Deseja pedir o fechamento da conta da Mesa ${cartState.tableNumber}?") },
-            confirmButton = {
-                Button(onClick = {
-                    showBillConfirmDialog = false
-                    cartViewModel.requestBill()
-                }) {
-                    Text("Sim, pedir conta")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBillConfirmDialog = false }) {
-                    Text("Cancelar")
-                }
+    // Product Customization Dialog
+    customizingProduct?.let { product ->
+        ProductCustomizationDialog(
+            product = product,
+            onDismiss = { customizingProduct = null },
+            onConfirm = { qty, notes, selectedVariations ->
+                cartViewModel.addToCart(product, qty, notes, selectedVariations)
+                customizingProduct = null
+                showAddedMessage = true
+            }
+        )
+    }
+
+    // Automatic Post-Payment Feedback Dialog
+    if (cartState.feedbackPromptOrderId != null) {
+        FeedbackDialog(
+            orderNumber = cartState.feedbackPromptOrderNumber,
+            isSubmitting = cartState.isSubmittingFeedback,
+            onDismiss = { cartViewModel.dismissFeedbackPrompt() },
+            onSubmit = { rating, comment ->
+                cartViewModel.submitFeedback(rating, comment)
             }
         )
     }
@@ -190,21 +195,27 @@ fun MenuScreen(
                         ) {
                             Icon(Icons.Default.Receipt, null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.menu_meus_pedidos))
-                            if (cartState.activeOrderCount > 0) {
+                            Text(
+                                if (cartState.openOrderCount > 0) "Meus Pedidos / Conta"
+                                else stringResource(R.string.menu_meus_pedidos)
+                            )
+                            if (cartState.openOrderCount > 0) {
                                 Spacer(Modifier.width(4.dp))
-                                Badge { Text("${cartState.activeOrderCount}") }
+                                Badge { Text("${cartState.openOrderCount}") }
                             }
                         }
                     }
 
                     Button(
-                        onClick = { showBillConfirmDialog = true },
+                        onClick = onNavigateToCart,
                         modifier = Modifier.weight(1f).padding(start = 8.dp)
                     ) {
-                        Icon(Icons.Default.CreditCard, null, Modifier.size(20.dp))
+                        Icon(Icons.Default.ShoppingCart, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.menu_fechar_conta))
+                        Text(
+                            if (cartState.itemCount > 0) "Ver Carrinho (${cartState.itemCount})"
+                            else "Ver Carrinho"
+                        )
                     }
                 }
             }
@@ -296,9 +307,14 @@ fun MenuScreen(
                     items(filteredProducts, key = { it.id }) { product ->
                         ProductCard(
                             product = product,
+                            onCardClick = { customizingProduct = product },
                             onAddToCart = {
-                                cartViewModel.addToCart(product)
-                                showAddedMessage = true
+                                if (product.variations.any { v -> v.options.any { o -> o.available } }) {
+                                    customizingProduct = product
+                                } else {
+                                    cartViewModel.addToCart(product)
+                                    showAddedMessage = true
+                                }
                             }
                         )
                     }
@@ -311,10 +327,14 @@ fun MenuScreen(
 @Composable
 private fun ProductCard(
     product: Product,
+    onCardClick: () -> Unit,
     onAddToCart: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().height(180.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+            .clickable(onClick = onCardClick),
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {

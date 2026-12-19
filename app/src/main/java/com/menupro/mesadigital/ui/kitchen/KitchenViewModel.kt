@@ -53,7 +53,8 @@ data class KitchenOrderItem(
     val id: String,
     val nomeProduto: String,
     val quantidade: Int,
-    val observacao: String? = null
+    val observacao: String? = null,
+    val variacoes: List<String> = emptyList()
 )
 
 // UI State
@@ -124,7 +125,8 @@ class KitchenViewModel @Inject constructor(
                                     id = item.id,
                                     nomeProduto = item.nomeProduto,
                                     quantidade = item.quantidade,
-                                    observacao = item.observacao
+                                    observacao = item.observacao,
+                                    variacoes = item.variacoes.map { it.nomeOpcao }
                                 )
                             },
                             horaPedido = dto.horaPedido

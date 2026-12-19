@@ -1,6 +1,32 @@
 package com.menupro.mesadigital.data.model
 
 /**
+ * Represents a variation option (e.g., "Ao ponto", "+ Bacon").
+ */
+data class VariationOption(
+    val id: String,
+    val variationId: String,
+    val name: String,
+    val description: String? = null,
+    val additionalPrice: Double = 0.0,
+    val order: Int = 0,
+    val available: Boolean = true
+)
+
+/**
+ * Represents a variation group on a product (e.g., "Ponto da carne", "Adicionais").
+ */
+data class ProductVariation(
+    val id: String,
+    val productId: String,
+    val name: String,
+    val type: String = "radio", // radio, check, select
+    val required: Boolean = false,
+    val order: Int = 0,
+    val options: List<VariationOption> = emptyList()
+)
+
+/**
  * Represents a product in the menu.
  */
 data class Product(
@@ -11,7 +37,8 @@ data class Product(
     val category: String,
     val imageUrl: String? = null,
     val available: Boolean = true,
-    val preparationTimeMinutes: Int? = null
+    val preparationTimeMinutes: Int? = null,
+    val variations: List<ProductVariation> = emptyList()
 )
 
 /**
@@ -25,6 +52,14 @@ data class CartItem(
 ) {
     val totalPrice: Double
         get() = (product.price + variations.sumOf { it.additionalPrice }) * quantity
+
+    val cartKey: String
+        get() {
+            val varKey = variations
+                .sortedBy { it.optionId ?: "${it.variationName}:${it.optionName}" }
+                .joinToString("|") { it.optionId ?: "${it.variationName}:${it.optionName}" }
+            return "${product.id}#$varKey#${notes?.trim().orEmpty()}"
+        }
 }
 
 /**
@@ -33,7 +68,8 @@ data class CartItem(
 data class SelectedVariation(
     val variationName: String,
     val optionName: String,
-    val additionalPrice: Double = 0.0
+    val additionalPrice: Double = 0.0,
+    val optionId: String? = null
 )
 
 /**

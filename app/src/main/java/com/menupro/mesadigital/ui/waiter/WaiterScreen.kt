@@ -235,6 +235,7 @@ fun WaiterScreen(
             onDismiss = { viewModel.clearSelectedTable() },
             onMarkAttended = { viewModel.markWaiterAttended(table.id) },
             onRequestBill = { viewModel.requestBill(table.id) },
+            onFreeTable = { viewModel.freeTable(table.id) },
             onFazerPedido = {
                 viewModel.clearSelectedTable()
                 onFazerPedido(table.numero, table.clienteNome)
@@ -399,6 +400,7 @@ private fun TableDetailDialog(
     onDismiss: () -> Unit,
     onMarkAttended: () -> Unit,
     onRequestBill: () -> Unit,
+    onFreeTable: () -> Unit = {},
     onFazerPedido: () -> Unit = {}
 ) {
     AlertDialog(
@@ -470,7 +472,7 @@ private fun TableDetailDialog(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                 }
-                if (table.status == "ocupada") {
+                if (table.status == "ocupada" && table.pedidosAtivos > 0) {
                     Button(
                         onClick = {
                             onRequestBill()
@@ -479,6 +481,17 @@ private fun TableDetailDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE91E63))
                     ) {
                         Text("Pedir Conta")
+                    }
+                }
+                if (table.status == "conta_pedida" || (table.status == "ocupada" && table.pedidosAtivos == 0)) {
+                    Button(
+                        onClick = {
+                            onFreeTable()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
+                    ) {
+                        Text("Liberar Mesa")
                     }
                 }
             }

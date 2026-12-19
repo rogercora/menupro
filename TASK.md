@@ -85,12 +85,15 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 
 ---
 
-## Etapa 4 — Mesa & Caixa Avançados
+## Etapa 4 — Mesa & Caixa Avançados ✅
 
-- [ ] API + UI de variações e adicionais de produtos (`variacoes`, `opcoes_variacao`).
-- [ ] Divisão de conta (split) e registro de múltiplos pagamentos na tabela `pagamentos`.
-- [ ] Descontos com permissão (`gerente`/`admin`) e pool de gorjetas (`gorjetas`).
-- [ ] Tela de feedback pós-pagamento (`feedback_pedido`).
+- [x] API + UI de variações e adicionais de produtos (`variacoes`, `opcoes_variacao`, CRUD no Admin em `ProductVariationsDialog`, personalização na Mesa em `ProductCustomizationDialog`, exibição no Carrinho e na Cozinha, validação obrigatória e recálculo real no servidor).
+- [x] Divisão de conta (split) e registro de múltiplos pagamentos na tabela `pagamentos` (`SplitBillDialog` na Mesa por pessoas ou itens, pagamentos parciais e saldo restante em `CashierScreen`/`CaixaRoutes`, liberação automática da mesa somente quando quitada).
+- [x] Descontos com permissão (`PATCH /api/caixa/pedidos/{id}/desconto`, limite do perfil `caixa` via `configuracoes_sistema.permite_desconto_maximo_percentual`) e pool de gorjetas (`gorjetas`, pré-preenchida em `10%` com botão **"Hoje não"** no Caixa, `TipsPoolDialog` e distribuição no Caixa/Gerente).
+- [x] Feedback pós-pagamento (`feedback_pedido`, pop-up automático 1–5 estrelas na Mesa ao quitar via WebSocket com botão **"Agora não"**, KPI e `FeedbackSummaryDialog` no Gerente).
+- [x] Correção do fluxo **Pedir Conta / Liberar Mesa**: removido botão "Fechar Conta" da `MenuScreen` (substituído por **Ver Carrinho**), movidos **Dividir Conta** e **Pedir Conta** para `MyOrdersScreen` apenas quando houver pedido aberto, validação `400` no servidor (`POST /api/mesas/{id}/pedir-conta` sem pedidos abertos) e botão **Liberar Mesa** no Admin (`TablesManagementScreen`) e Garçom (`WaiterScreen`).
+- [x] Correção de serialização no servidor (`encodeDefaults = true` em `Serialization.kt`), `server/gradlew compileKotlin`, `./gradlew assembleDebug` e 17/17 testes ao vivo contra o Supabase (`test_etapa4.py` — Mesa 2 presa em `conta_pedida` sem pedidos foi liberada).
+- [x] Ajustes de UX pós-teste: rótulo **"Meus Pedidos / Conta"** na `MenuScreen` quando há pedidos abertos, botão **"Avaliar"** manual em `MyOrdersScreen`, `PaymentDialog` em **2 colunas lado a lado** com campo/stepper **"Dividir por quantas pessoas / partes"** (`1..20`) e formas de pagamento sempre visíveis sem rolar, e tela dedicada `FeedbackManagementScreen` acessível pelo card **Avaliações** no Admin e no Gerente.
 
 ---
 

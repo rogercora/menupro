@@ -25,6 +25,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.VariacaoApi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +44,8 @@ data class ProductDto(
     val tempoPreparo: Int = 15,
     val disponivel: Boolean = true,
     val ativo: Boolean = true,
-    val destaque: Boolean = false
+    val destaque: Boolean = false,
+    val variacoesCount: Int = 0
 )
 
 data class CategoryDto(
@@ -58,7 +60,11 @@ data class ProductsUiState(
     val error: String? = null,
     val showAddDialog: Boolean = false,
     val showEditDialog: Boolean = false,
-    val selectedProduct: ProductDto? = null
+    val selectedProduct: ProductDto? = null,
+    val showVariationsDialog: Boolean = false,
+    val variationsProduct: ProductDto? = null,
+    val variations: List<VariacaoApi> = emptyList(),
+    val isLoadingVariations: Boolean = false
 )
 
 @HiltViewModel
@@ -93,7 +99,8 @@ class ProductsViewModel @Inject constructor(
                             tempoPreparo = p.tempoPreparoEstimado ?: 15,
                             disponivel = p.disponivel,
                             ativo = true,
-                            destaque = p.destaque
+                            destaque = p.destaque,
+                            variacoesCount = p.variacoes.size
                         )
                     } ?: emptyList()
                 } else emptyList()
@@ -193,6 +200,108 @@ class ProductsViewModel @Inject constructor(
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
     }
+
+    fun openVariationsDialog(product: ProductDto) {
+        _uiState.value = _uiState.value.copy(
+            showVariationsDialog = true,
+            variationsProduct = product,
+            variations = emptyList()
+        )
+        loadVariations(product.id)
+    }
+
+    fun closeVariationsDialog() {
+        _uiState.value = _uiState.value.copy(
+            showVariationsDialog = false,
+            variationsProduct = null,
+            variations = emptyList()
+        )
+    }
+
+    private fun loadVariations(productId: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingVariations = true)
+            val resp = apiClient.getProductVariations(productId)
+            if (resp.success && resp.data != null) {
+                _uiState.value = _uiState.value.copy(
+                    variations = resp.data,
+                    isLoadingVariations = false,
+                    products = _uiState.value.products.map { p ->
+                        if (p.id == productId) p.copy(variacoesCount = resp.data.size) else p
+                    }
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingVariations = false,
+                    error = resp.error ?: "Erro ao carregar variações"
+                )
+            }
+        }
+    }
+
+    fun createVariation(nome: String, tipo: String, obrigatorio: Boolean) {
+        val productId = _uiState.value.variationsProduct?.id ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingVariations = true)
+            val resp = apiClient.createVariation(productId, nome, tipo, obrigatorio)
+            if (resp.success) {
+                loadVariations(productId)
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingVariations = false,
+                    error = resp.error ?: "Erro ao criar variação"
+                )
+            }
+        }
+    }
+
+    fun deleteVariation(variationId: String) {
+        val productId = _uiState.value.variationsProduct?.id ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingVariations = true)
+            val resp = apiClient.deleteVariation(variationId)
+            if (resp.success) {
+                loadVariations(productId)
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingVariations = false,
+                    error = resp.error ?: "Erro ao excluir variação"
+                )
+            }
+        }
+    }
+
+    fun createVariationOption(variationId: String, nome: String, precoAdicional: Double) {
+        val productId = _uiState.value.variationsProduct?.id ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingVariations = true)
+            val resp = apiClient.createVariationOption(variationId, nome, precoAdicional)
+            if (resp.success) {
+                loadVariations(productId)
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingVariations = false,
+                    error = resp.error ?: "Erro ao criar opção"
+                )
+            }
+        }
+    }
+
+    fun deleteVariationOption(optionId: String) {
+        val productId = _uiState.value.variationsProduct?.id ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingVariations = true)
+            val resp = apiClient.deleteVariationOption(optionId)
+            if (resp.success) {
+                loadVariations(productId)
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingVariations = false,
+                    error = resp.error ?: "Erro ao excluir opção"
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -272,6 +381,7 @@ fun ProductsManagementScreen(
                         ProductCard(
                             product = product,
                             onEdit = { viewModel.showEditDialog(product) },
+                            onManageVariations = { viewModel.openVariationsDialog(product) },
                             onDelete = { viewModel.deleteProduct(product.id) }
                         )
                     }
@@ -318,12 +428,28 @@ fun ProductsManagementScreen(
             }
         )
     }
+
+    if (uiState.showVariationsDialog && uiState.variationsProduct != null) {
+        ProductVariationsDialog(
+            productName = uiState.variationsProduct!!.nome,
+            variations = uiState.variations,
+            isLoading = uiState.isLoadingVariations,
+            onDismiss = { viewModel.closeVariationsDialog() },
+            onCreateVariation = { nome, tipo, obrigatorio ->
+                viewModel.createVariation(nome, tipo, obrigatorio)
+            },
+            onDeleteVariation = { id -> viewModel.deleteVariation(id) },
+            onCreateOption = { vId, nome, preco -> viewModel.createVariationOption(vId, nome, preco) },
+            onDeleteOption = { oId -> viewModel.deleteVariationOption(oId) }
+        )
+    }
 }
 
 @Composable
 private fun ProductCard(
     product: ProductDto,
     onEdit: () -> Unit,
+    onManageVariations: () -> Unit,
     onDelete: () -> Unit
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -395,6 +521,17 @@ private fun ProductCard(
                             .background(Color(0xFFFF6B35).copy(alpha = 0.2f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
+                    if (product.variacoesCount > 0) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${product.variacoesCount} var.",
+                            fontSize = 11.sp,
+                            color = Color(0xFF2196F3),
+                            modifier = Modifier
+                                .background(Color(0xFF2196F3).copy(alpha = 0.18f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
                 if (!product.disponivel || !product.ativo) {
                     Spacer(modifier = Modifier.height(4.dp))
@@ -423,6 +560,9 @@ private fun ProductCard(
             
             // Actions
             Column {
+                IconButton(onClick = onManageVariations, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Tune, contentDescription = "Variações", tint = Color(0xFF2196F3), modifier = Modifier.size(20.dp))
+                }
                 IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35), modifier = Modifier.size(20.dp))
                 }

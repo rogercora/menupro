@@ -36,6 +36,7 @@ fun AdminScreen(
     onNavigateToProducts: () -> Unit,
     onNavigateToCategories: () -> Unit,
     onNavigateToOrders: () -> Unit,
+    onNavigateToFeedback: () -> Unit = {},
     onNavigateToReports: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToKitchen: () -> Unit = {},
@@ -61,6 +62,7 @@ fun AdminScreen(
         AdminMenuItem("Produtos", "Cardápio e preços", Icons.Default.MenuBook, "products", Color(0xFFFF9800)),
         AdminMenuItem("Categorias", "Organizar cardápio", Icons.Default.Category, "categories", Color(0xFF9C27B0)),
         AdminMenuItem("Pedidos", "Histórico de pedidos", Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
+        AdminMenuItem("Avaliações", "Notas e comentários", Icons.Default.Star, "feedback", Color(0xFFFFB300)),
         AdminMenuItem("Relatórios", "Vendas e estatísticas", Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
         AdminMenuItem("Configurações", "Sistema e loja", Icons.Default.Settings, "settings", Color(0xFF795548)),
     )
@@ -149,6 +151,7 @@ fun AdminScreen(
                                 "products" -> onNavigateToProducts()
                                 "categories" -> onNavigateToCategories()
                                 "orders" -> onNavigateToOrders()
+                                "feedback" -> onNavigateToFeedback()
                                 "reports" -> onNavigateToReports()
                                 "settings" -> onNavigateToSettings()
                             }

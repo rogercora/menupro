@@ -3,6 +3,7 @@ package com.menupro.server.routes
 import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.*
 import com.menupro.server.models.ApiResponse
+import com.menupro.server.models.VariacaoSelecionadaDTO
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
 import com.menupro.server.plugins.getLojaId
@@ -14,12 +15,14 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.*
 import java.time.Instant
 import java.util.*
 
 private val KITCHEN_QUEUE_STATUSES = listOf("pendente", "em_preparo", "pronto")
 private val ALL_ORDER_STATUSES = setOf("pendente", "em_preparo", "pronto", "em_entrega", "entregue", "cancelado")
+private val kitchenJson = Json { ignoreUnknownKeys = true }
 
 @Serializable
 data class KitchenOrderDTO(
@@ -38,7 +41,8 @@ data class KitchenOrderItemDTO(
     val id: String,
     val nomeProduto: String,
     val quantidade: Int,
-    val observacao: String? = null
+    val observacao: String? = null,
+    val variacoes: List<VariacaoSelecionadaDTO> = emptyList()
 )
 
 @Serializable
@@ -77,11 +81,17 @@ fun Route.cozinhaRoutes() {
                         pedidoRows.map { pedidoRow ->
                             val pedidoId = pedidoRow[Pedidos.id].value
                             val items = itemsByPedido[pedidoId].orEmpty().map { itemRow ->
+                                val parsedVariacoes = runCatching {
+                                    kitchenJson.decodeFromString<List<VariacaoSelecionadaDTO>>(
+                                        itemRow[ItensPedido.variacoesJson]
+                                    )
+                                }.getOrDefault(emptyList())
                                 KitchenOrderItemDTO(
                                     id = itemRow[ItensPedido.id].toString(),
                                     nomeProduto = itemRow[ItensPedido.nomeProduto],
                                     quantidade = itemRow[ItensPedido.quantidade],
-                                    observacao = itemRow[ItensPedido.observacaoItem]
+                                    observacao = itemRow[ItensPedido.observacaoItem],
+                                    variacoes = parsedVariacoes
                                 )
                             }
 

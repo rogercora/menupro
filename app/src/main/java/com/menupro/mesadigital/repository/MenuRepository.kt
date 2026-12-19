@@ -5,6 +5,8 @@ import com.menupro.mesadigital.data.local.dao.MenuDao
 import com.menupro.mesadigital.data.local.entity.ProdutoEntity
 import com.menupro.mesadigital.data.model.CartItem
 import com.menupro.mesadigital.data.model.Product
+import com.menupro.mesadigital.data.model.ProductVariation
+import com.menupro.mesadigital.data.model.VariationOption
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.CriarPedidoRequest
 import com.menupro.mesadigital.network.ItemPedidoRequest
@@ -76,6 +78,7 @@ class MenuRepository @Inject constructor(
                     observacao = item.notes,
                     variacoes = item.variations.map { v ->
                         VariacaoRequest(
+                            opcaoId = v.optionId,
                             nomeVariacao = v.variationName,
                             nomeOpcao = v.optionName,
                             precoAdicional = v.additionalPrice
@@ -131,6 +134,25 @@ class MenuRepository @Inject constructor(
             Result.failure(Exception(response.error ?: "Falha ao pedir a conta"))
         }
     }
+
+    suspend fun submitFeedback(
+        orderId: String,
+        rating: Int,
+        comment: String?,
+        customerName: String?
+    ): Result<String> {
+        val response = apiClient.submitFeedback(
+            orderId = orderId,
+            nota = rating,
+            comentario = comment?.trim()?.takeIf { it.isNotBlank() },
+            clienteNome = customerName?.trim()?.takeIf { it.isNotBlank() }
+        )
+        return if (response.success) {
+            Result.success(response.message ?: "Obrigado pela sua avaliação!")
+        } else {
+            Result.failure(Exception(response.error ?: "Falha ao enviar avaliação"))
+        }
+    }
 }
 
 private fun ProdutoApi.toProduct() = Product(
@@ -141,7 +163,28 @@ private fun ProdutoApi.toProduct() = Product(
     imageUrl = imagemUrl,
     category = categoriaNome ?: "Outros",
     available = disponivel,
-    preparationTimeMinutes = tempoPreparoEstimado
+    preparationTimeMinutes = tempoPreparoEstimado,
+    variations = variacoes.map { v ->
+        ProductVariation(
+            id = v.id,
+            productId = v.produtoId,
+            name = v.nomeVariacao,
+            type = v.tipo,
+            required = v.obrigatorio,
+            order = v.ordemExibicao,
+            options = v.opcoes.filter { it.disponivel }.map { o ->
+                VariationOption(
+                    id = o.id,
+                    variationId = o.variacaoId,
+                    name = o.nomeOpcao,
+                    description = o.descricao,
+                    additionalPrice = o.precoAdicional,
+                    order = o.ordemExibicao,
+                    available = o.disponivel
+                )
+            }
+        )
+    }
 )
 
 private fun ProdutoEntity.toProduct() = Product(

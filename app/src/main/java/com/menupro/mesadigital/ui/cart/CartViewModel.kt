@@ -6,6 +6,7 @@ import com.menupro.mesadigital.data.model.CartItem
 import com.menupro.mesadigital.data.model.Order
 import com.menupro.mesadigital.data.model.OrderStatus
 import com.menupro.mesadigital.data.model.Product
+import com.menupro.mesadigital.data.model.SelectedVariation
 import com.menupro.mesadigital.network.PedidoApi
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.repository.MenuRepository
@@ -25,6 +26,9 @@ data class CartState(
     val tableOrders: List<PedidoApi> = emptyList(),
     val isLoading: Boolean = false,
     val isLoadingOrders: Boolean = false,
+    val isSubmittingFeedback: Boolean = false,
+    val feedbackPromptOrderId: String? = null,
+    val feedbackPromptOrderNumber: Int? = null,
     val orderSent: Boolean = false,
     val actionMessage: String? = null,
     val error: String? = null
@@ -44,6 +48,9 @@ data class CartState(
     val isEmpty: Boolean
         get() = items.isEmpty()
 
+    val openOrderCount: Int
+        get() = tableOrders.size
+
     val activeOrderCount: Int
         get() = tableOrders.count { it.status !in setOf("entregue", "cancelado") }
 }
@@ -60,8 +67,30 @@ class CartViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             realtimeClient.events.collect { event ->
-                if (event.type in setOf("order_created", "order_status_updated", "payment_registered")) {
-                    loadTableOrders()
+                when (event.type) {
+                    "payment_registered" -> {
+                        val pedidoId = event.payload["pedidoId"].orEmpty()
+                        val pedidoQuitado = event.payload["pedidoQuitado"] == "true"
+                        val eventMesa = event.payload["mesaNumero"]?.toIntOrNull()
+                        val currentState = _state.value
+                        val matchesTable = eventMesa == currentState.tableNumber ||
+                            currentState.tableOrders.any { it.id == pedidoId }
+
+                        if (pedidoQuitado && matchesTable && pedidoId.isNotBlank()) {
+                            val orderNumber = event.payload["numeroPedido"]?.toIntOrNull()
+                                ?: currentState.tableOrders.firstOrNull { it.id == pedidoId }?.numeroPedido
+                            _state.update {
+                                it.copy(
+                                    feedbackPromptOrderId = pedidoId,
+                                    feedbackPromptOrderNumber = orderNumber
+                                )
+                            }
+                        }
+                        loadTableOrders()
+                    }
+                    "order_created", "order_status_updated" -> {
+                        loadTableOrders()
+                    }
                 }
             }
         }
@@ -79,9 +108,15 @@ class CartViewModel @Inject constructor(
         }
     }
 
-    fun addToCart(product: Product, quantity: Int = 1, notes: String? = null) {
+    fun addToCart(
+        product: Product,
+        quantity: Int = 1,
+        notes: String? = null,
+        variations: List<SelectedVariation> = emptyList()
+    ) {
+        val candidate = CartItem(product, quantity, notes?.trim()?.takeIf { it.isNotBlank() }, variations)
         _state.update { currentState ->
-            val existingItemIndex = currentState.items.indexOfFirst { it.product.id == product.id }
+            val existingItemIndex = currentState.items.indexOfFirst { it.cartKey == candidate.cartKey }
 
             val newItems = if (existingItemIndex >= 0) {
                 currentState.items.mapIndexed { index, item ->
@@ -92,31 +127,31 @@ class CartViewModel @Inject constructor(
                     }
                 }
             } else {
-                currentState.items + CartItem(product, quantity, notes)
+                currentState.items + candidate
             }
 
             currentState.copy(items = newItems, orderSent = false)
         }
     }
 
-    fun removeFromCart(productId: String) {
+    fun removeFromCart(cartKey: String) {
         _state.update { currentState ->
             currentState.copy(
-                items = currentState.items.filter { it.product.id != productId }
+                items = currentState.items.filter { it.cartKey != cartKey }
             )
         }
     }
 
-    fun updateQuantity(productId: String, newQuantity: Int) {
+    fun updateQuantity(cartKey: String, newQuantity: Int) {
         if (newQuantity <= 0) {
-            removeFromCart(productId)
+            removeFromCart(cartKey)
             return
         }
 
         _state.update { currentState ->
             currentState.copy(
                 items = currentState.items.map { item ->
-                    if (item.product.id == productId) {
+                    if (item.cartKey == cartKey) {
                         item.copy(quantity = newQuantity)
                     } else {
                         item
@@ -204,7 +239,14 @@ class CartViewModel @Inject constructor(
     }
 
     fun requestBill() {
-        val mesa = _state.value.tableNumber
+        val currentState = _state.value
+        if (currentState.tableOrders.isEmpty()) {
+            _state.update {
+                it.copy(error = "Envie pelo menos um pedido antes de solicitar a conta.")
+            }
+            return
+        }
+        val mesa = currentState.tableNumber
         viewModelScope.launch {
             repository.requestBill(mesa)
                 .onSuccess { msg ->
@@ -213,6 +255,51 @@ class CartViewModel @Inject constructor(
                 .onFailure { err ->
                     _state.update { it.copy(error = err.message ?: "Erro ao solicitar a conta") }
                 }
+        }
+    }
+
+    fun submitFeedback(rating: Int, comment: String) {
+        val orderId = _state.value.feedbackPromptOrderId ?: return
+        val customerName = _state.value.customerName.ifBlank { null }
+        viewModelScope.launch {
+            _state.update { it.copy(isSubmittingFeedback = true) }
+            repository.submitFeedback(orderId, rating, comment, customerName)
+                .onSuccess { msg ->
+                    _state.update {
+                        it.copy(
+                            isSubmittingFeedback = false,
+                            feedbackPromptOrderId = null,
+                            feedbackPromptOrderNumber = null,
+                            actionMessage = msg
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _state.update {
+                        it.copy(
+                            isSubmittingFeedback = false,
+                            error = err.message ?: "Erro ao enviar avaliação"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun openFeedbackPrompt(orderId: String, orderNumber: Int) {
+        _state.update {
+            it.copy(
+                feedbackPromptOrderId = orderId,
+                feedbackPromptOrderNumber = orderNumber
+            )
+        }
+    }
+
+    fun dismissFeedbackPrompt() {
+        _state.update {
+            it.copy(
+                feedbackPromptOrderId = null,
+                feedbackPromptOrderNumber = null
+            )
         }
     }
 

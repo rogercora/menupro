@@ -49,6 +49,7 @@ import com.menupro.mesadigital.ui.admin.UsersManagementScreen
 import com.menupro.mesadigital.ui.admin.TablesManagementScreen
 import com.menupro.mesadigital.ui.admin.ProductsManagementScreen
 import com.menupro.mesadigital.ui.admin.CategoriesManagementScreen
+import com.menupro.mesadigital.ui.admin.FeedbackManagementScreen
 import com.menupro.mesadigital.ui.admin.OrdersManagementScreen
 import com.menupro.mesadigital.ui.auth.LoginScreen
 import com.menupro.mesadigital.ui.auth.LoginViewModel
@@ -94,6 +95,7 @@ object Routes {
     const val ADMIN_PRODUCTS = "admin/products"
     const val ADMIN_CATEGORIES = "admin/categories"
     const val ADMIN_ORDERS = "admin/orders"
+    const val ADMIN_FEEDBACK = "admin/feedback"
     const val ADMIN_REPORTS = "admin/reports"
     const val ADMIN_SETTINGS = "admin/settings"
     const val ADMIN_MESA_PREVIEW = "admin/mesa_preview"
@@ -338,6 +340,7 @@ fun MesaDigitalNavHost(
                 onNavigateToProducts = { navController.navigate(Routes.ADMIN_PRODUCTS) },
                 onNavigateToCategories = { navController.navigate(Routes.ADMIN_CATEGORIES) },
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
+                onNavigateToFeedback = { navController.navigate(Routes.ADMIN_FEEDBACK) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
                 onNavigateToKitchen = { navController.navigate(Routes.KITCHEN) },
@@ -503,6 +506,12 @@ fun MesaDigitalNavHost(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
+
+        composable(Routes.ADMIN_FEEDBACK) {
+            FeedbackManagementScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
         
         // Placeholder screens for the remaining admin routes
         composable(Routes.ADMIN_REPORTS) {
@@ -522,6 +531,7 @@ fun MesaDigitalNavHost(
                 onNavigateToTables = { navController.navigate(Routes.ADMIN_TABLES) },
                 onNavigateToProducts = { navController.navigate(Routes.ADMIN_PRODUCTS) },
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
+                onNavigateToFeedback = { navController.navigate(Routes.ADMIN_FEEDBACK) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onNavigateBack = if (fromAdmin) { { navController.popBackStack() } } else null,
                 onLogout = performLogout

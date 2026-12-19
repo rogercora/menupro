@@ -172,6 +172,21 @@ class TablesViewModel @Inject constructor(
         }
     }
     
+    fun freeTable(id: String) {
+        viewModelScope.launch {
+            try {
+                val response = apiClient.updateTableStatus(id, "livre")
+                if (response.success) {
+                    loadTables()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = response.error ?: "Erro ao liberar mesa")
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
+    }
+
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
     }
@@ -256,6 +271,7 @@ fun TablesManagementScreen(
                         TableCard(
                             table = table,
                             onEdit = { viewModel.showEditDialog(table) },
+                            onFree = { viewModel.freeTable(table.id) },
                             onDelete = { viewModel.deleteTable(table.id) }
                         )
                     }
@@ -305,6 +321,7 @@ fun TablesManagementScreen(
 private fun TableCard(
     table: TableDto,
     onEdit: () -> Unit,
+    onFree: () -> Unit,
     onDelete: () -> Unit
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -313,6 +330,7 @@ private fun TableCard(
         "livre" -> Color(0xFF4CAF50)
         "ocupada" -> Color(0xFFFF9800)
         "reservada" -> Color(0xFF2196F3)
+        "conta_pedida" -> Color(0xFFE91E63)
         else -> Color.Gray
     }
     
@@ -346,7 +364,7 @@ private fun TableCard(
             
             // Status badge
             Text(
-                text = table.status.uppercase(),
+                text = if (table.status == "conta_pedida") "CONTA PEDIDA" else table.status.uppercase(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = statusColor,
@@ -381,6 +399,16 @@ private fun TableCard(
             Spacer(modifier = Modifier.height(12.dp))
             
             // Actions
+            if (table.status != "livre") {
+                TextButton(
+                    onClick = onFree,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF4CAF50), modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Liberar", color = Color(0xFF4CAF50), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
             Row {
                 IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35), modifier = Modifier.size(18.dp))

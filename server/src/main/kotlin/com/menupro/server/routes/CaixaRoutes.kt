@@ -1,12 +1,18 @@
 package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
+import com.menupro.server.database.tables.ConfiguracoesSistema
+import com.menupro.server.database.tables.Gorjetas
 import com.menupro.server.database.tables.Mesas
+import com.menupro.server.database.tables.Pagamentos
 import com.menupro.server.database.tables.Pedidos
+import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.models.ApiResponse
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
 import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.getPerfil
+import com.menupro.server.plugins.getUserId
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -16,7 +22,10 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.sql.*
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.*
@@ -44,7 +53,35 @@ private fun normalizePaymentMethod(raw: String): String? {
 data class RegistrarPagamentoRequest(
     val formaPagamento: String,
     val valorPago: Double? = null,
+    val gorjetaIncluida: Double = 0.0,
+    val nomePagador: String? = null,
     val observacao: String? = null
+)
+
+@Serializable
+data class AplicarDescontoRequest(
+    val descontoPercentual: Double? = null,
+    val descontoValor: Double? = null,
+    val motivo: String? = null
+)
+
+@Serializable
+data class CaixaConfigDTO(
+    val gorjetaPadraoSugerida: Int = 10,
+    val permiteDescontoMaximoPercentual: Double = 20.0
+)
+
+@Serializable
+data class PagamentoTransacaoDTO(
+    val id: String,
+    val pedidoId: String,
+    val nomePagador: String? = null,
+    val forma: String,
+    val valor: Double,
+    val gorjetaIncluida: Double = 0.0,
+    val valorTotalCobrado: Double,
+    val status: String,
+    val horaConfirmacao: String? = null
 )
 
 @Serializable
@@ -59,17 +96,51 @@ data class CaixaPedidoDTO(
     val subtotal: Double,
     val taxaServico: Double,
     val desconto: Double,
+    val descontoPercentual: Double = 0.0,
     val total: Double,
+    val valorPago: Double = 0.0,
+    val valorRestante: Double = total,
+    val gorjetaTotal: Double = 0.0,
     val horaPedido: String,
     val formaPagamento: String? = null,
-    val pagoEm: String? = null
+    val pagoEm: String? = null,
+    val pagamentos: List<PagamentoTransacaoDTO> = emptyList()
 )
+
+private val horaFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
 fun Route.caixaRoutes() {
     authenticate("auth-jwt") {
         route("/api/caixa") {
 
-            // GET /api/caixa/pedidos - SQL-filtered cashier orders
+            // GET /api/caixa/config - Store cashier config (tip suggestion & discount limit)
+            get("/config") {
+                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+
+                try {
+                    val cfg = dbQuery {
+                        ConfiguracoesSistema.selectAll()
+                            .where { ConfiguracoesSistema.lojaId eq lojaUuid }
+                            .singleOrNull()
+                            ?.let { row ->
+                                CaixaConfigDTO(
+                                    gorjetaPadraoSugerida = row[ConfiguracoesSistema.gorjetaPadraoSugerida],
+                                    permiteDescontoMaximoPercentual = row[ConfiguracoesSistema.permiteDescontoMaximoPercentual].toDouble()
+                                )
+                            } ?: CaixaConfigDTO()
+                    }
+                    call.respond(ApiResponse(success = true, data = cfg))
+                } catch (e: Exception) {
+                    call.application.log.error("Error loading cashier config", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<CaixaConfigDTO>(success = false, error = "Erro ao carregar configurações do caixa")
+                    )
+                }
+            }
+
+            // GET /api/caixa/pedidos - SQL-filtered cashier orders with split payments loaded in batch
             get("/pedidos") {
                 val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
@@ -96,30 +167,77 @@ fun Route.caixaRoutes() {
                             query = query.andWhere { Pedidos.statusPagamento eq statusPagamentoFilter }
                         }
 
-                        val formatterHora = DateTimeFormatter.ofPattern("HH:mm")
-                            .withZone(ZoneId.systemDefault())
-
-                        query
+                        val rows = query
                             .orderBy(Pedidos.horaPedido, SortOrder.DESC)
                             .limit(100)
-                            .map { row ->
-                                CaixaPedidoDTO(
-                                    id = row[Pedidos.id].value.toString(),
-                                    numeroPedido = row[Pedidos.numeroPedido],
-                                    mesaNumero = row.getOrNull(Mesas.numero),
-                                    clienteNome = row[Pedidos.clienteNome],
-                                    tipo = row[Pedidos.tipo],
-                                    statusPedido = row[Pedidos.status],
-                                    statusPagamento = row[Pedidos.statusPagamento],
-                                    subtotal = row[Pedidos.subtotalItens].toDouble(),
-                                    taxaServico = row[Pedidos.taxaServicoValor].toDouble(),
-                                    desconto = row[Pedidos.descontoValor].toDouble(),
-                                    total = row[Pedidos.valorTotal].toDouble(),
-                                    horaPedido = formatterHora.format(row[Pedidos.horaPedido]),
-                                    formaPagamento = row[Pedidos.formaPagamento],
-                                    pagoEm = row[Pedidos.pagoEm]?.let { formatterHora.format(it) }
+                            .toList()
+
+                        if (rows.isEmpty()) return@dbQuery emptyList()
+
+                        val pedidoIds = rows.map { it[Pedidos.id].value }
+                        val paymentsByPedido = Pagamentos.selectAll()
+                            .where {
+                                (Pagamentos.lojaId eq lojaUuid) and
+                                    (Pagamentos.pedidoId inList pedidoIds) and
+                                    (Pagamentos.status eq "confirmado")
+                            }
+                            .orderBy(Pagamentos.horaSolicitacao, SortOrder.ASC)
+                            .groupBy { it[Pagamentos.pedidoId] }
+
+                        rows.map { row ->
+                            val pId = row[Pedidos.id].value
+                            val totalBd = row[Pedidos.valorTotal].setScale(2, RoundingMode.HALF_UP)
+                            val paymentDTOs = paymentsByPedido[pId].orEmpty().map { pRow ->
+                                PagamentoTransacaoDTO(
+                                    id = pRow[Pagamentos.id].value.toString(),
+                                    pedidoId = pId.toString(),
+                                    nomePagador = pRow[Pagamentos.nomePagador],
+                                    forma = pRow[Pagamentos.forma],
+                                    valor = pRow[Pagamentos.valor].toDouble(),
+                                    gorjetaIncluida = pRow[Pagamentos.gorjetaIncluida].toDouble(),
+                                    valorTotalCobrado = pRow[Pagamentos.valorTotalCobrado].toDouble(),
+                                    status = pRow[Pagamentos.status],
+                                    horaConfirmacao = pRow[Pagamentos.horaConfirmacao]?.let { horaFormatter.format(it) }
                                 )
                             }
+                            val statusPag = row[Pedidos.statusPagamento]
+                            val sumPaid = paymentDTOs.sumOf { it.valor }
+                            val valorPago = if (statusPag == "pago" && paymentDTOs.isEmpty()) {
+                                totalBd.toDouble()
+                            } else {
+                                BigDecimal.valueOf(sumPaid).setScale(2, RoundingMode.HALF_UP).toDouble()
+                            }
+                            val valorRestante = if (statusPag == "pago") {
+                                0.0
+                            } else {
+                                maxOf(0.0, BigDecimal.valueOf(totalBd.toDouble() - valorPago).setScale(2, RoundingMode.HALF_UP).toDouble())
+                            }
+                            val gorjetaTotal = BigDecimal.valueOf(paymentDTOs.sumOf { it.gorjetaIncluida })
+                                .setScale(2, RoundingMode.HALF_UP)
+                                .toDouble()
+
+                            CaixaPedidoDTO(
+                                id = pId.toString(),
+                                numeroPedido = row[Pedidos.numeroPedido],
+                                mesaNumero = row.getOrNull(Mesas.numero),
+                                clienteNome = row[Pedidos.clienteNome],
+                                tipo = row[Pedidos.tipo],
+                                statusPedido = row[Pedidos.status],
+                                statusPagamento = statusPag,
+                                subtotal = row[Pedidos.subtotalItens].toDouble(),
+                                taxaServico = row[Pedidos.taxaServicoValor].toDouble(),
+                                desconto = row[Pedidos.descontoValor].toDouble(),
+                                descontoPercentual = row[Pedidos.descontoPercentual].toDouble(),
+                                total = totalBd.toDouble(),
+                                valorPago = valorPago,
+                                valorRestante = valorRestante,
+                                gorjetaTotal = gorjetaTotal,
+                                horaPedido = horaFormatter.format(row[Pedidos.horaPedido]),
+                                formaPagamento = row[Pedidos.formaPagamento],
+                                pagoEm = row[Pedidos.pagoEm]?.let { horaFormatter.format(it) },
+                                pagamentos = paymentDTOs
+                            )
+                        }
                     }
 
                     call.respond(ApiResponse(success = true, data = pedidos))
@@ -132,10 +250,168 @@ fun Route.caixaRoutes() {
                 }
             }
 
-            // POST /api/caixa/pedidos/{id}/pagamento - Register payment & free table if all orders settled
+            // GET /api/caixa/pedidos/{id}/pagamentos
+            get("/pedidos/{id}/pagamentos") {
+                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val pedidoUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                    ?: return@get call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<List<PagamentoTransacaoDTO>>(success = false, error = "pedidoId inválido")
+                    )
+
+                try {
+                    val list = dbQuery {
+                        Pagamentos.selectAll()
+                            .where { (Pagamentos.lojaId eq lojaUuid) and (Pagamentos.pedidoId eq pedidoUuid) }
+                            .orderBy(Pagamentos.horaSolicitacao, SortOrder.ASC)
+                            .map { pRow ->
+                                PagamentoTransacaoDTO(
+                                    id = pRow[Pagamentos.id].value.toString(),
+                                    pedidoId = pedidoUuid.toString(),
+                                    nomePagador = pRow[Pagamentos.nomePagador],
+                                    forma = pRow[Pagamentos.forma],
+                                    valor = pRow[Pagamentos.valor].toDouble(),
+                                    gorjetaIncluida = pRow[Pagamentos.gorjetaIncluida].toDouble(),
+                                    valorTotalCobrado = pRow[Pagamentos.valorTotalCobrado].toDouble(),
+                                    status = pRow[Pagamentos.status],
+                                    horaConfirmacao = pRow[Pagamentos.horaConfirmacao]?.let { horaFormatter.format(it) }
+                                )
+                            }
+                    }
+                    call.respond(ApiResponse(success = true, data = list))
+                } catch (e: Exception) {
+                    call.application.log.error("Error listing order payments", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<List<PagamentoTransacaoDTO>>(success = false, error = "Erro ao listar pagamentos")
+                    )
+                }
+            }
+
+            // PATCH /api/caixa/pedidos/{id}/desconto - Apply discount with role/limit enforcement
+            patch("/pedidos/{id}/desconto") {
+                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@patch
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val perfil = principal.getPerfil()
+                val pedidoUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                    ?: return@patch call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<Map<String, String>>(success = false, error = "pedidoId inválido")
+                    )
+
+                try {
+                    val body = call.receive<AplicarDescontoRequest>()
+                    val outcome = dbQuery {
+                        val pedidoRow = Pedidos.selectAll()
+                            .where { (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }
+                            .singleOrNull()
+                            ?: return@dbQuery HttpStatusCode.NotFound to "Pedido não encontrado"
+
+                        if (pedidoRow[Pedidos.statusPagamento] == "pago") {
+                            return@dbQuery HttpStatusCode.BadRequest to "Não é possível aplicar desconto em pedido já pago"
+                        }
+
+                        val subtotal = pedidoRow[Pedidos.subtotalItens].setScale(2, RoundingMode.HALF_UP)
+                        val taxaServico = pedidoRow[Pedidos.taxaServicoValor].setScale(2, RoundingMode.HALF_UP)
+                        if (subtotal <= BigDecimal.ZERO) {
+                            return@dbQuery HttpStatusCode.BadRequest to "Subtotal inválido para desconto"
+                        }
+
+                        val maxPercent = ConfiguracoesSistema.selectAll()
+                            .where { ConfiguracoesSistema.lojaId eq lojaUuid }
+                            .singleOrNull()
+                            ?.get(ConfiguracoesSistema.permiteDescontoMaximoPercentual)
+                            ?: BigDecimal("20.00")
+
+                        val (descValor, descPct) = when {
+                            body.descontoPercentual != null -> {
+                                val pct = BigDecimal.valueOf(maxOf(0.0, body.descontoPercentual)).setScale(2, RoundingMode.HALF_UP)
+                                if (pct > BigDecimal("100.00")) {
+                                    return@dbQuery HttpStatusCode.BadRequest to "Desconto percentual não pode exceder 100%"
+                                }
+                                val valDesc = subtotal.multiply(pct).divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
+                                valDesc to pct
+                            }
+                            body.descontoValor != null -> {
+                                val valDesc = BigDecimal.valueOf(maxOf(0.0, body.descontoValor)).setScale(2, RoundingMode.HALF_UP)
+                                if (valDesc > subtotal) {
+                                    return@dbQuery HttpStatusCode.BadRequest to "Desconto não pode ser maior que o subtotal"
+                                }
+                                val pct = valDesc.multiply(BigDecimal("100")).divide(subtotal, 2, RoundingMode.HALF_UP)
+                                valDesc to pct
+                            }
+                            else -> BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) to BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                        }
+
+                        if (perfil == "caixa" && descPct > maxPercent) {
+                            return@dbQuery HttpStatusCode.Forbidden to
+                                "Desconto de ${descPct.toPlainString()}% excede o limite do Caixa (${maxPercent.toPlainString()}%). Solicite autorização do Gerente ou Admin."
+                        }
+
+                        val newTotal = (subtotal - descValor + taxaServico).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                        val existingObs = pedidoRow[Pedidos.observacoesGerais]
+                        val motivoTxt = body.motivo?.trim()?.takeIf { it.isNotBlank() }
+
+                        Pedidos.update({ (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }) {
+                            it[descontoValor] = descValor
+                            it[descontoPercentual] = descPct
+                            it[valorTotal] = newTotal
+                            if (motivoTxt != null) {
+                                val line = "Desconto ${descPct.toPlainString()}%: $motivoTxt"
+                                it[observacoesGerais] = if (existingObs.isNullOrBlank()) line else "$existingObs\n$line"
+                            }
+                        }
+
+                        HttpStatusCode.OK to "${descValor.toPlainString()}|${descPct.toPlainString()}|${newTotal.toPlainString()}"
+                    }
+
+                    val (status, msg) = outcome
+                    if (status != HttpStatusCode.OK) {
+                        call.respond(status, ApiResponse<Map<String, String>>(success = false, error = msg))
+                        return@patch
+                    }
+
+                    val parts = msg.split("|")
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(
+                            type = "order_status_updated",
+                            lojaId = lojaUuid.toString(),
+                            payload = mapOf(
+                                "pedidoId" to pedidoUuid.toString(),
+                                "descontoValor" to parts[0],
+                                "valorTotal" to parts[2]
+                            )
+                        )
+                    )
+
+                    call.respond(
+                        ApiResponse(
+                            success = true,
+                            data = mapOf(
+                                "pedidoId" to pedidoUuid.toString(),
+                                "descontoValor" to parts[0],
+                                "descontoPercentual" to parts[1],
+                                "valorTotal" to parts[2]
+                            ),
+                            message = "Desconto aplicado com sucesso"
+                        )
+                    )
+                } catch (e: Exception) {
+                    call.application.log.error("Error applying discount", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<Map<String, String>>(success = false, error = "Erro ao aplicar desconto")
+                    )
+                }
+            }
+
+            // POST /api/caixa/pedidos/{id}/pagamento - Partial/split payment + tip pool + auto-free table when settled
             post("/pedidos/{id}/pagamento") {
                 val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@post
                 val lojaUuid = UUID.fromString(principal.getLojaId())
+                val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
                 val pedidoUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@post call.respond(
                         HttpStatusCode.BadRequest,
@@ -153,79 +429,217 @@ fun Route.caixaRoutes() {
                             )
                         )
 
+                    if (body.gorjetaIncluida < 0.0) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<Map<String, String>>(success = false, error = "Gorjeta não pode ser negativa")
+                        )
+                        return@post
+                    }
+
                     val outcome = dbQuery {
                         val pedidoRow = Pedidos.selectAll()
                             .where { (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }
                             .singleOrNull()
-                            ?: return@dbQuery null
+                            ?: return@dbQuery HttpStatusCode.NotFound to mapOf("error" to "Pedido não encontrado")
+
+                        if (pedidoRow[Pedidos.statusPagamento] == "pago") {
+                            return@dbQuery HttpStatusCode.BadRequest to mapOf("error" to "Este pedido já está quitado")
+                        }
+
+                        val valorTotal = pedidoRow[Pedidos.valorTotal].setScale(2, RoundingMode.HALF_UP)
+                        val jaPago = Pagamentos.selectAll()
+                            .where {
+                                (Pagamentos.lojaId eq lojaUuid) and
+                                    (Pagamentos.pedidoId eq pedidoUuid) and
+                                    (Pagamentos.status eq "confirmado")
+                            }
+                            .fold(BigDecimal.ZERO) { acc, r -> acc + r[Pagamentos.valor] }
+                            .setScale(2, RoundingMode.HALF_UP)
+
+                        val restanteAtual = (valorTotal - jaPago).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                        val valorAplicado = if (body.valorPago == null || body.valorPago <= 0.0) {
+                            restanteAtual
+                        } else {
+                            val reqVal = BigDecimal.valueOf(body.valorPago).setScale(2, RoundingMode.HALF_UP)
+                            if (reqVal > restanteAtual + BigDecimal("0.01")) {
+                                return@dbQuery HttpStatusCode.BadRequest to mapOf(
+                                    "error" to "Valor informado (R$ ${reqVal.toPlainString()}) excede o saldo restante (R$ ${restanteAtual.toPlainString()})"
+                                )
+                            }
+                            reqVal.min(restanteAtual)
+                        }
+
+                        val gorjetaBd = BigDecimal.valueOf(body.gorjetaIncluida).setScale(2, RoundingMode.HALF_UP)
+                        val totalCobrado = (valorAplicado + gorjetaBd).setScale(2, RoundingMode.HALF_UP)
+                        val now = Instant.now()
+                        val pagamentoId = UUID.randomUUID()
+
+                        Pagamentos.insert {
+                            it[id] = pagamentoId
+                            it[lojaId] = lojaUuid
+                            it[pedidoId] = pedidoUuid
+                            it[nomePagador] = body.nomePagador?.trim()?.takeIf { n -> n.isNotBlank() }
+                            it[forma] = formaNormalizada
+                            it[valor] = valorAplicado
+                            it[gorjetaIncluida] = gorjetaBd
+                            it[valorTotalCobrado] = totalCobrado
+                            it[status] = "confirmado"
+                            it[caixaResponsavelId] = userUuid
+                            it[horaSolicitacao] = now
+                            it[horaConfirmacao] = now
+                            it[createdAt] = now
+                        }
+
+                        // Accumulate tips in daily pool (turno = "geral")
+                        if (gorjetaBd > BigDecimal.ZERO) {
+                            val hoje = LocalDate.now()
+                            val garconsAtivos = Usuarios.selectAll()
+                                .where {
+                                    (Usuarios.lojaId eq lojaUuid) and
+                                        (Usuarios.perfil eq "garcom") and
+                                        (Usuarios.ativo eq true)
+                                }
+                                .count()
+                                .toInt()
+
+                            val existingTipPool = Gorjetas.selectAll()
+                                .where {
+                                    (Gorjetas.lojaId eq lojaUuid) and
+                                        (Gorjetas.dataReferencia eq hoje) and
+                                        (Gorjetas.turno eq "geral")
+                                }
+                                .singleOrNull()
+
+                            if (existingTipPool == null) {
+                                val perWaiter = if (garconsAtivos > 0) {
+                                    gorjetaBd.divide(BigDecimal.valueOf(garconsAtivos.toLong()), 2, RoundingMode.HALF_UP)
+                                } else {
+                                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                                }
+                                Gorjetas.insert {
+                                    it[lojaId] = lojaUuid
+                                    it[dataReferencia] = hoje
+                                    it[turno] = "geral"
+                                    it[valorTotalRecebido] = gorjetaBd
+                                    it[quantidadeGarcons] = garconsAtivos
+                                    it[valorPorGarcom] = perWaiter
+                                    it[distribuido] = false
+                                    it[createdAt] = now
+                                }
+                            } else {
+                                val newPoolTotal = (existingTipPool[Gorjetas.valorTotalRecebido] + gorjetaBd)
+                                    .setScale(2, RoundingMode.HALF_UP)
+                                val perWaiter = if (garconsAtivos > 0) {
+                                    newPoolTotal.divide(BigDecimal.valueOf(garconsAtivos.toLong()), 2, RoundingMode.HALF_UP)
+                                } else {
+                                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                                }
+                                Gorjetas.update({ Gorjetas.id eq existingTipPool[Gorjetas.id].value }) {
+                                    it[valorTotalRecebido] = newPoolTotal
+                                    it[quantidadeGarcons] = garconsAtivos
+                                    it[valorPorGarcom] = perWaiter
+                                    it[distribuido] = false
+                                }
+                            }
+                        }
 
                         val existingObs = pedidoRow[Pedidos.observacoesGerais]
                         val mesaId = pedidoRow[Pedidos.mesaId]
+                        val numeroPedido = pedidoRow[Pedidos.numeroPedido]
+                        val mesaNumero = mesaId?.let { mId ->
+                            Mesas.selectAll()
+                                .where { (Mesas.id eq mId) and (Mesas.lojaId eq lojaUuid) }
+                                .singleOrNull()
+                                ?.get(Mesas.numero)
+                        }
 
-                        Pedidos.update({ (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }) {
-                            it[statusPagamento] = "pago"
-                            it[formaPagamento] = formaNormalizada
-                            it[pagoEm] = Instant.now()
-                            if (!body.observacao.isNullOrBlank()) {
-                                val appended = if (existingObs.isNullOrBlank()) {
-                                    "Pagamento: ${body.observacao.trim()}"
-                                } else {
-                                    "$existingObs\n\nPagamento: ${body.observacao.trim()}"
-                                }
+                        val totalPagoAcumulado = (jaPago + valorAplicado).setScale(2, RoundingMode.HALF_UP)
+                        val novoRestante = (valorTotal - totalPagoAcumulado).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                        val pedidoQuitado = novoRestante <= BigDecimal("0.01")
+
+                        if (!body.observacao.isNullOrBlank()) {
+                            val appended = if (existingObs.isNullOrBlank()) {
+                                "Pagamento: ${body.observacao.trim()}"
+                            } else {
+                                "$existingObs\nPagamento: ${body.observacao.trim()}"
+                            }
+                            Pedidos.update({ (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }) {
                                 it[observacoesGerais] = appended
                             }
                         }
 
                         var mesaLiberada = false
-                        if (mesaId != null) {
-                            val remainingOpen = Pedidos.selectAll()
-                                .where {
-                                    (Pedidos.lojaId eq lojaUuid) and
-                                        (Pedidos.mesaId eq mesaId) and
-                                        (Pedidos.status neq "cancelado") and
-                                        (Pedidos.statusPagamento neq "pago")
-                                }
-                                .count()
+                        if (pedidoQuitado) {
+                            Pedidos.update({ (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }) {
+                                it[statusPagamento] = "pago"
+                                it[formaPagamento] = formaNormalizada
+                                it[pagoEm] = now
+                            }
 
-                            if (remainingOpen == 0L) {
-                                Mesas.update({ (Mesas.id eq mesaId) and (Mesas.lojaId eq lojaUuid) }) {
-                                    it[status] = "livre"
+                            if (mesaId != null) {
+                                val remainingOpen = Pedidos.selectAll()
+                                    .where {
+                                        (Pedidos.lojaId eq lojaUuid) and
+                                            (Pedidos.mesaId eq mesaId) and
+                                            (Pedidos.status neq "cancelado") and
+                                            (Pedidos.statusPagamento neq "pago")
+                                    }
+                                    .count()
+
+                                if (remainingOpen == 0L) {
+                                    Mesas.update({ (Mesas.id eq mesaId) and (Mesas.lojaId eq lojaUuid) }) {
+                                        it[status] = "livre"
+                                    }
+                                    mesaLiberada = true
                                 }
-                                mesaLiberada = true
                             }
                         }
 
-                        mesaId?.toString() to mesaLiberada
-                    } ?: return@post call.respond(
-                        HttpStatusCode.NotFound,
-                        ApiResponse<Map<String, String>>(success = false, error = "Pedido não encontrado")
-                    )
+                        HttpStatusCode.OK to mapOf(
+                            "pagamentoId" to pagamentoId.toString(),
+                            "pedidoId" to pedidoUuid.toString(),
+                            "numeroPedido" to numeroPedido.toString(),
+                            "mesaId" to (mesaId?.toString() ?: ""),
+                            "mesaNumero" to (mesaNumero?.toString() ?: ""),
+                            "formaPagamento" to formaNormalizada,
+                            "valorPago" to valorAplicado.toPlainString(),
+                            "gorjetaIncluida" to gorjetaBd.toPlainString(),
+                            "valorPagoAcumulado" to totalPagoAcumulado.toPlainString(),
+                            "valorRestante" to (if (pedidoQuitado) "0.00" else novoRestante.toPlainString()),
+                            "pedidoQuitado" to pedidoQuitado.toString(),
+                            "mesaLiberada" to mesaLiberada.toString()
+                        )
+                    }
 
-                    val (mesaIdStr, mesaLiberada) = outcome
+                    val (httpStatus, dataMap) = outcome
+                    if (httpStatus != HttpStatusCode.OK) {
+                        call.respond(
+                            httpStatus,
+                            ApiResponse<Map<String, String>>(success = false, error = dataMap["error"])
+                        )
+                        return@post
+                    }
 
                     RealtimeHub.broadcast(
                         lojaId = lojaUuid.toString(),
                         event = RealtimeEvent(
                             type = "payment_registered",
                             lojaId = lojaUuid.toString(),
-                            payload = mapOf(
-                                "pedidoId" to pedidoUuid.toString(),
-                                "formaPagamento" to formaNormalizada,
-                                "mesaId" to (mesaIdStr ?: ""),
-                                "mesaLiberada" to mesaLiberada.toString()
-                            )
+                            payload = dataMap
                         )
                     )
 
+                    val quitado = dataMap["pedidoQuitado"] == "true"
                     call.respond(
                         ApiResponse(
                             success = true,
-                            data = mapOf(
-                                "pedidoId" to pedidoUuid.toString(),
-                                "formaPagamento" to formaNormalizada,
-                                "mesaLiberada" to mesaLiberada.toString()
-                            ),
-                            message = "Pagamento registrado com sucesso"
+                            data = dataMap,
+                            message = if (quitado) {
+                                "Pagamento confirmado! Pedido quitado."
+                            } else {
+                                "Pagamento parcial registrado. Restante: R$ ${dataMap["valorRestante"]}"
+                            }
                         )
                     )
                 } catch (e: Exception) {

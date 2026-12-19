@@ -71,24 +71,28 @@ fun Route.produtosRoutes() {
 
                 try {
                     val produtos = dbQuery {
-                        Produtos.join(Categorias, JoinType.LEFT, Produtos.categoriaId, Categorias.id)
+                        val rows = Produtos.join(Categorias, JoinType.LEFT, Produtos.categoriaId, Categorias.id)
                             .selectAll()
                             .where { (Produtos.lojaId eq lojaUuid) and (Produtos.ativo eq true) }
-                            .map { row ->
-                                ProdutoDTO(
-                                    id = row[Produtos.id].toString(),
-                                    categoriaId = row[Produtos.categoriaId]?.toString(),
-                                    categoriaNome = row.getOrNull(Categorias.nome),
-                                    nome = row[Produtos.nome],
-                                    descricao = row[Produtos.descricao],
-                                    preco = row[Produtos.precoBase].toDouble(),
-                                    precoPromocional = row[Produtos.precoPromocional]?.toDouble(),
-                                    imagemUrl = row[Produtos.imagemUrl],
-                                    tempoPreparoEstimado = row[Produtos.tempoPreparoEstimado],
-                                    disponivel = row[Produtos.disponivel],
-                                    destaque = row[Produtos.destaque]
-                                )
-                            }
+                            .toList()
+                        val variacoesMap = loadVariacoesByProduto(rows.map { it[Produtos.id].value })
+                        rows.map { row ->
+                            val prodId = row[Produtos.id].value
+                            ProdutoDTO(
+                                id = prodId.toString(),
+                                categoriaId = row[Produtos.categoriaId]?.toString(),
+                                categoriaNome = row.getOrNull(Categorias.nome),
+                                nome = row[Produtos.nome],
+                                descricao = row[Produtos.descricao],
+                                preco = row[Produtos.precoBase].toDouble(),
+                                precoPromocional = row[Produtos.precoPromocional]?.toDouble(),
+                                imagemUrl = row[Produtos.imagemUrl],
+                                tempoPreparoEstimado = row[Produtos.tempoPreparoEstimado],
+                                disponivel = row[Produtos.disponivel],
+                                destaque = row[Produtos.destaque],
+                                variacoes = variacoesMap[prodId].orEmpty()
+                            )
+                        }
                     }
                     call.respond(ApiResponse(success = true, data = produtos))
                 } catch (e: Exception) {
@@ -112,28 +116,32 @@ fun Route.produtosRoutes() {
 
                 try {
                     val produtos = dbQuery {
-                        Produtos.join(Categorias, JoinType.LEFT, Produtos.categoriaId, Categorias.id)
+                        val rows = Produtos.join(Categorias, JoinType.LEFT, Produtos.categoriaId, Categorias.id)
                             .selectAll()
                             .where {
                                 (Produtos.lojaId eq lojaUuid) and
                                     (Produtos.categoriaId eq categoriaUuid) and
                                     (Produtos.ativo eq true)
                             }
-                            .map { row ->
-                                ProdutoDTO(
-                                    id = row[Produtos.id].toString(),
-                                    categoriaId = row[Produtos.categoriaId]?.toString(),
-                                    categoriaNome = row.getOrNull(Categorias.nome),
-                                    nome = row[Produtos.nome],
-                                    descricao = row[Produtos.descricao],
-                                    preco = row[Produtos.precoBase].toDouble(),
-                                    precoPromocional = row[Produtos.precoPromocional]?.toDouble(),
-                                    imagemUrl = row[Produtos.imagemUrl],
-                                    tempoPreparoEstimado = row[Produtos.tempoPreparoEstimado],
-                                    disponivel = row[Produtos.disponivel],
-                                    destaque = row[Produtos.destaque]
-                                )
-                            }
+                            .toList()
+                        val variacoesMap = loadVariacoesByProduto(rows.map { it[Produtos.id].value })
+                        rows.map { row ->
+                            val prodId = row[Produtos.id].value
+                            ProdutoDTO(
+                                id = prodId.toString(),
+                                categoriaId = row[Produtos.categoriaId]?.toString(),
+                                categoriaNome = row.getOrNull(Categorias.nome),
+                                nome = row[Produtos.nome],
+                                descricao = row[Produtos.descricao],
+                                preco = row[Produtos.precoBase].toDouble(),
+                                precoPromocional = row[Produtos.precoPromocional]?.toDouble(),
+                                imagemUrl = row[Produtos.imagemUrl],
+                                tempoPreparoEstimado = row[Produtos.tempoPreparoEstimado],
+                                disponivel = row[Produtos.disponivel],
+                                destaque = row[Produtos.destaque],
+                                variacoes = variacoesMap[prodId].orEmpty()
+                            )
+                        }
                     }
                     call.respond(ApiResponse(success = true, data = produtos))
                 } catch (e: Exception) {

@@ -353,6 +353,14 @@ private fun OrderCard(
                         )
                     }
                 }
+                if (item.variacoes.isNotEmpty()) {
+                    Text(
+                        text = "• " + item.variacoes.joinToString(" • "),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 24.dp)
+                    )
+                }
                 if (!item.observacao.isNullOrBlank()) {
                     Text(
                         text = "→ ${item.observacao}",

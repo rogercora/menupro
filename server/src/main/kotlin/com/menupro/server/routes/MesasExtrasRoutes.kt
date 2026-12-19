@@ -2,6 +2,7 @@ package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.Mesas
+import com.menupro.server.database.tables.Pedidos
 import com.menupro.server.models.ApiResponse
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
@@ -39,20 +40,46 @@ fun Route.mesasExtrasRoutes() {
                     )
 
                 try {
-                    val mesaNumero = dbQuery {
+                    val outcome = dbQuery {
                         val row = Mesas.selectAll()
                             .where { (Mesas.id eq mesaUuid) and (Mesas.lojaId eq lojaUuid) }
                             .singleOrNull()
                             ?: return@dbQuery null
 
+                        val openOrdersCount = Pedidos.selectAll()
+                            .where {
+                                (Pedidos.lojaId eq lojaUuid) and
+                                    (Pedidos.mesaId eq mesaUuid) and
+                                    (Pedidos.status neq "cancelado") and
+                                    (Pedidos.statusPagamento eq "pendente")
+                            }
+                            .count()
+
+                        if (openOrdersCount == 0L) {
+                            return@dbQuery Result.failure<Int>(
+                                IllegalStateException("Não há pedidos em aberto nesta mesa para solicitar a conta.")
+                            )
+                        }
+
                         Mesas.update({ (Mesas.id eq mesaUuid) and (Mesas.lojaId eq lojaUuid) }) {
                             it[status] = "conta_pedida"
                         }
-                        row[Mesas.numero]
+                        Result.success(row[Mesas.numero])
                     } ?: return@post call.respond(
                         HttpStatusCode.NotFound,
                         ApiResponse<Map<String, String>>(success = false, error = "Mesa não encontrada")
                     )
+
+                    val mesaNumero = outcome.getOrElse { err ->
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<Map<String, String>>(
+                                success = false,
+                                error = err.message ?: "Não há pedidos em aberto nesta mesa para solicitar a conta."
+                            )
+                        )
+                        return@post
+                    }
 
                     RealtimeHub.broadcast(
                         lojaId = lojaUuid.toString(),

@@ -456,6 +456,86 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = "Erro ao chamar garçom: ${e.message}")
         }
     }
+
+    suspend fun updateTableStatus(tableId: String, status: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.patch("$baseUrl/api/mesas/$tableId/status") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("status" to status))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = "Erro ao atualizar status da mesa: ${e.message}")
+        }
+    }
+
+    // ==================== PRODUCT VARIATIONS ENDPOINTS ====================
+
+    suspend fun getProductVariations(productId: String): ApiResponse<List<VariacaoApi>> {
+        return try {
+            client.get("$baseUrl/api/produtos/$productId/variacoes") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun createVariation(
+        productId: String,
+        nomeVariacao: String,
+        tipo: String,
+        obrigatorio: Boolean,
+        ordemExibicao: Int = 0
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/produtos/$productId/variacoes") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(CreateVariacaoBody(nomeVariacao, tipo, obrigatorio, ordemExibicao))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = "Erro ao criar variação: ${e.message}")
+        }
+    }
+
+    suspend fun deleteVariation(variationId: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.delete("$baseUrl/api/variacoes/$variationId") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = "Erro ao excluir variação: ${e.message}")
+        }
+    }
+
+    suspend fun createVariationOption(
+        variationId: String,
+        nomeOpcao: String,
+        precoAdicional: Double,
+        descricao: String? = null,
+        ordemExibicao: Int = 0
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/variacoes/$variationId/opcoes") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(CreateOpcaoVariacaoBody(nomeOpcao, descricao, precoAdicional, ordemExibicao, true))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = "Erro ao criar opção: ${e.message}")
+        }
+    }
+
+    suspend fun deleteVariationOption(optionId: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.delete("$baseUrl/api/opcoes/$optionId") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = "Erro ao excluir opção: ${e.message}")
+        }
+    }
     
     // ==================== ADMIN - PRODUCTS ENDPOINTS ====================
     
@@ -583,15 +663,113 @@ class ApiClient @Inject constructor(
         }
     }
 
+    suspend fun getCashierConfig(): ApiResponse<CashierConfigApi> {
+        return try {
+            client.get("$baseUrl/api/caixa/config") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
     suspend fun registerPayment(
         orderId: String,
-        formaPagamento: String
+        formaPagamento: String,
+        valorPago: Double? = null,
+        gorjetaIncluida: Double = 0.0,
+        nomePagador: String? = null,
+        observacao: String? = null
     ): ApiResponse<Map<String, String>> {
         return try {
             client.post("$baseUrl/api/caixa/pedidos/$orderId/pagamento") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
-                setBody(mapOf("formaPagamento" to formaPagamento))
+                setBody(
+                    RegisterPaymentRequestBody(
+                        formaPagamento = formaPagamento,
+                        valorPago = valorPago,
+                        gorjetaIncluida = gorjetaIncluida,
+                        nomePagador = nomePagador,
+                        observacao = observacao
+                    )
+                )
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun applyDiscount(
+        orderId: String,
+        descontoPercentual: Double? = null,
+        descontoValor: Double? = null,
+        motivo: String? = null
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.patch("$baseUrl/api/caixa/pedidos/$orderId/desconto") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(
+                    ApplyDiscountRequestBody(
+                        descontoPercentual = descontoPercentual,
+                        descontoValor = descontoValor,
+                        motivo = motivo
+                    )
+                )
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    // ==================== TIPS POOL (GORJETAS) ENDPOINTS ====================
+
+    suspend fun getTipsOverview(): ApiResponse<GorjetasOverviewApi> {
+        return try {
+            client.get("$baseUrl/api/gorjetas") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun distributeTips(dataReferencia: String? = null): ApiResponse<GorjetaPoolApi> {
+        return try {
+            client.post("$baseUrl/api/gorjetas/distribuir") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(DistribuirGorjetasBody(dataReferencia))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    // ==================== FEEDBACK ENDPOINTS ====================
+
+    suspend fun submitFeedback(
+        orderId: String,
+        nota: Int,
+        comentario: String? = null,
+        clienteNome: String? = null
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/pedidos/$orderId/feedback") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(SubmitFeedbackBody(nota = nota, comentario = comentario, clienteNome = clienteNome))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun getFeedbackSummary(): ApiResponse<FeedbackSummaryApi> {
+        return try {
+            client.get("$baseUrl/api/feedback") {
+                addAuthHeader()
             }.body()
         } catch (e: Exception) {
             ApiResponse(success = false, error = e.message)
@@ -649,6 +827,29 @@ data class CategoriaApi(
 )
 
 @Serializable
+data class OpcaoVariacaoApi(
+    val id: String,
+    val variacaoId: String,
+    val nomeOpcao: String,
+    val descricao: String? = null,
+    val precoAdicional: Double = 0.0,
+    val ordemExibicao: Int = 0,
+    val disponivel: Boolean = true
+)
+
+@Serializable
+data class VariacaoApi(
+    val id: String,
+    val produtoId: String,
+    val nomeVariacao: String,
+    val tipo: String = "radio",
+    val obrigatorio: Boolean = false,
+    val ordemExibicao: Int = 0,
+    val ativa: Boolean = true,
+    val opcoes: List<OpcaoVariacaoApi> = emptyList()
+)
+
+@Serializable
 data class ProdutoApi(
     val id: String,
     val categoriaId: String? = null,
@@ -660,7 +861,8 @@ data class ProdutoApi(
     val imagemUrl: String? = null,
     val tempoPreparoEstimado: Int? = null,
     val disponivel: Boolean = true,
-    val destaque: Boolean = false
+    val destaque: Boolean = false,
+    val variacoes: List<VariacaoApi> = emptyList()
 )
 
 @Serializable
@@ -690,6 +892,7 @@ data class ItemPedidoRequest(
 
 @Serializable
 data class VariacaoRequest(
+    val opcaoId: String? = null,
     val nomeVariacao: String,
     val nomeOpcao: String,
     val precoAdicional: Double = 0.0
@@ -749,10 +952,30 @@ data class KitchenOrderItemApi(
     val id: String,
     val nomeProduto: String,
     val quantidade: Int,
-    val observacao: String? = null
+    val observacao: String? = null,
+    val variacoes: List<PedidoItemVariacaoApi> = emptyList()
 )
 
 // ==================== CASHIER DTOs ====================
+
+@Serializable
+data class CashierConfigApi(
+    val gorjetaPadraoSugerida: Int = 10,
+    val permiteDescontoMaximoPercentual: Double = 20.0
+)
+
+@Serializable
+data class CashierPaymentItemApi(
+    val id: String,
+    val pedidoId: String,
+    val nomePagador: String? = null,
+    val forma: String,
+    val valor: Double,
+    val gorjetaIncluida: Double = 0.0,
+    val valorTotalCobrado: Double,
+    val status: String,
+    val horaConfirmacao: String? = null
+)
 
 @Serializable
 data class CashierOrderApi(
@@ -766,10 +989,62 @@ data class CashierOrderApi(
     val subtotal: Double,
     val taxaServico: Double,
     val desconto: Double,
+    val descontoPercentual: Double = 0.0,
     val total: Double,
+    val valorPago: Double = 0.0,
+    val valorRestante: Double = total,
+    val gorjetaTotal: Double = 0.0,
     val horaPedido: String,
     val formaPagamento: String? = null,
-    val pagoEm: String? = null
+    val pagoEm: String? = null,
+    val pagamentos: List<CashierPaymentItemApi> = emptyList()
+)
+
+// ==================== TIPS & FEEDBACK DTOs ====================
+
+@Serializable
+data class GarcomTipApi(
+    val id: String,
+    val nome: String
+)
+
+@Serializable
+data class GorjetaPoolApi(
+    val id: String? = null,
+    val dataReferencia: String,
+    val turno: String = "geral",
+    val valorTotalRecebido: Double = 0.0,
+    val quantidadeGarcons: Int = 0,
+    val valorPorGarcom: Double = 0.0,
+    val distribuido: Boolean = false,
+    val horaDistribuicao: String? = null
+)
+
+@Serializable
+data class GorjetasOverviewApi(
+    val hoje: GorjetaPoolApi,
+    val historico: List<GorjetaPoolApi> = emptyList(),
+    val garconsAtivos: List<GarcomTipApi> = emptyList()
+)
+
+@Serializable
+data class FeedbackItemApi(
+    val id: String,
+    val pedidoId: String,
+    val numeroPedido: Int? = null,
+    val mesaNumero: Int? = null,
+    val nota: Int,
+    val comentario: String? = null,
+    val clienteNome: String? = null,
+    val createdAt: String
+)
+
+@Serializable
+data class FeedbackSummaryApi(
+    val mediaNotas: Double = 0.0,
+    val totalAvaliacoes: Int = 0,
+    val distribuicao: Map<Int, Int> = emptyMap(),
+    val feedbacks: List<FeedbackItemApi> = emptyList()
 )
 
 // ==================== REQUEST BODIES ====================
@@ -836,4 +1111,49 @@ data class UpdateProductRequestBody(
     val disponivel: Boolean = true,
     val ativo: Boolean = true,
     val destaque: Boolean = false
+)
+
+@Serializable
+data class CreateVariacaoBody(
+    val nomeVariacao: String,
+    val tipo: String = "radio",
+    val obrigatorio: Boolean = false,
+    val ordemExibicao: Int = 0
+)
+
+@Serializable
+data class CreateOpcaoVariacaoBody(
+    val nomeOpcao: String,
+    val descricao: String? = null,
+    val precoAdicional: Double = 0.0,
+    val ordemExibicao: Int = 0,
+    val disponivel: Boolean = true
+)
+
+@Serializable
+data class RegisterPaymentRequestBody(
+    val formaPagamento: String,
+    val valorPago: Double? = null,
+    val gorjetaIncluida: Double = 0.0,
+    val nomePagador: String? = null,
+    val observacao: String? = null
+)
+
+@Serializable
+data class ApplyDiscountRequestBody(
+    val descontoPercentual: Double? = null,
+    val descontoValor: Double? = null,
+    val motivo: String? = null
+)
+
+@Serializable
+data class DistribuirGorjetasBody(
+    val dataReferencia: String? = null
+)
+
+@Serializable
+data class SubmitFeedbackBody(
+    val nota: Int,
+    val comentario: String? = null,
+    val clienteNome: String? = null
 )

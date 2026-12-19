@@ -81,13 +81,13 @@ fun CartScreen(
                     modifier = Modifier.weight(1f).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(state.items, key = { it.product.id }) { item ->
+                    items(state.items, key = { it.cartKey }) { item ->
                         CartItemCard(
                             item = item,
                             onQuantityChange = { newQty ->
-                                viewModel.updateQuantity(item.product.id, newQty)
+                                viewModel.updateQuantity(item.cartKey, newQty)
                             },
-                            onRemove = { viewModel.removeFromCart(item.product.id) }
+                            onRemove = { viewModel.removeFromCart(item.cartKey) }
                         )
                     }
                 }
@@ -167,11 +167,23 @@ private fun CartItemCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
+                val unitFinal = item.product.price + item.variations.sumOf { it.additionalPrice }
                 Text(
-                    text = "R$ %.2f cada".format(item.product.price),
+                    text = "R$ %.2f cada".format(unitFinal),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (item.variations.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = item.variations.joinToString(" • ") { v ->
+                            if (v.additionalPrice > 0) "${v.optionName} (+R$ %.2f)".format(v.additionalPrice)
+                            else v.optionName
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
+                }
                 if (item.notes != null) {
                     Spacer(Modifier.height(4.dp))
                     Text(

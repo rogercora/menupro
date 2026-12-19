@@ -114,6 +114,9 @@ fun Route.pedidosRoutes() {
                             }
                             .associateBy { it[Produtos.id].value }
 
+                        // Batch-load variations and options to validate required groups and prevent price tampering
+                        val variacoesMap = loadVariacoesByProduto(produtoUuids)
+
                         val computedItems = mutableListOf<ComputedOrderItem>()
                         for (item in request.itens) {
                             val prodUuid = UUID.fromString(item.produtoId)
@@ -122,9 +125,60 @@ fun Route.pedidosRoutes() {
                                     IllegalArgumentException("Produto não encontrado ou inativo: ${item.nomeProduto}")
                                 )
 
+                            val prodVariacoes = variacoesMap[prodUuid].orEmpty()
+                            val optionsById = prodVariacoes
+                                .flatMap { v -> v.opcoes.map { o -> o.id to (v to o) } }
+                                .toMap()
+                            val optionsByNames = prodVariacoes
+                                .flatMap { v ->
+                                    v.opcoes.map { o ->
+                                        (v.nomeVariacao.trim().lowercase() to o.nomeOpcao.trim().lowercase()) to (v to o)
+                                    }
+                                }
+                                .toMap()
+
+                            val resolvedVariacoes = mutableListOf<VariacaoSelecionadaDTO>()
+                            val selectedVariationIds = mutableSetOf<String>()
+
+                            for (sel in item.variacoes) {
+                                val match = sel.opcaoId?.takeIf { it.isNotBlank() }?.let { optionsById[it] }
+                                    ?: optionsByNames[sel.nomeVariacao.trim().lowercase() to sel.nomeOpcao.trim().lowercase()]
+                                    ?: return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                        IllegalArgumentException(
+                                            "Opção inválida para ${prodRow[Produtos.nome]}: ${sel.nomeVariacao} - ${sel.nomeOpcao}"
+                                        )
+                                    )
+
+                                val (variacao, opcao) = match
+                                if (!opcao.disponivel) {
+                                    return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                        IllegalArgumentException("Opção indisponível: ${opcao.nomeOpcao}")
+                                    )
+                                }
+                                selectedVariationIds += variacao.id
+                                resolvedVariacoes += VariacaoSelecionadaDTO(
+                                    opcaoId = opcao.id,
+                                    nomeVariacao = variacao.nomeVariacao,
+                                    nomeOpcao = opcao.nomeOpcao,
+                                    precoAdicional = opcao.precoAdicional
+                                )
+                            }
+
+                            // Validate required variation groups that have at least one available option
+                            val missingRequired = prodVariacoes.firstOrNull { v ->
+                                v.obrigatorio && v.opcoes.any { it.disponivel } && v.id !in selectedVariationIds
+                            }
+                            if (missingRequired != null) {
+                                return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                    IllegalArgumentException(
+                                        "Selecione uma opção obrigatória para '${missingRequired.nomeVariacao}' em ${prodRow[Produtos.nome]}"
+                                    )
+                                )
+                            }
+
                             val unitBase = (prodRow[Produtos.precoPromocional] ?: prodRow[Produtos.precoBase])
                                 .setScale(2, RoundingMode.HALF_UP)
-                            val unitAdd = item.variacoes
+                            val unitAdd = resolvedVariacoes
                                 .fold(BigDecimal.ZERO) { acc, v -> acc + BigDecimal.valueOf(maxOf(0.0, v.precoAdicional)) }
                                 .setScale(2, RoundingMode.HALF_UP)
                             val unitFinal = (unitBase + unitAdd).setScale(2, RoundingMode.HALF_UP)
@@ -135,7 +189,7 @@ fun Route.pedidosRoutes() {
                                 produtoId = prodUuid,
                                 nomeProduto = prodRow[Produtos.nome],
                                 quantidade = item.quantidade,
-                                variacoesJson = wsOrderJson.encodeToString(item.variacoes),
+                                variacoesJson = wsOrderJson.encodeToString(resolvedVariacoes),
                                 precoUnitarioBase = unitBase,
                                 precoAdicional = unitAdd,
                                 precoUnitarioFinal = unitFinal,

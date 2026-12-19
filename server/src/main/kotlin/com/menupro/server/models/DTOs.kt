@@ -13,6 +13,29 @@ data class CategoriaDTO(
 )
 
 @Serializable
+data class OpcaoVariacaoDTO(
+    val id: String,
+    val variacaoId: String,
+    val nomeOpcao: String,
+    val descricao: String? = null,
+    val precoAdicional: Double = 0.0,
+    val ordemExibicao: Int = 0,
+    val disponivel: Boolean = true
+)
+
+@Serializable
+data class VariacaoDTO(
+    val id: String,
+    val produtoId: String,
+    val nomeVariacao: String,
+    val tipo: String = "radio",
+    val obrigatorio: Boolean = false,
+    val ordemExibicao: Int = 0,
+    val ativa: Boolean = true,
+    val opcoes: List<OpcaoVariacaoDTO> = emptyList()
+)
+
+@Serializable
 data class ProdutoDTO(
     val id: String,
     val categoriaId: String? = null,
@@ -24,7 +47,8 @@ data class ProdutoDTO(
     val imagemUrl: String? = null,
     val tempoPreparoEstimado: Int? = null,
     val disponivel: Boolean = true,
-    val destaque: Boolean = false
+    val destaque: Boolean = false,
+    val variacoes: List<VariacaoDTO> = emptyList()
 )
 
 @Serializable
@@ -49,6 +73,7 @@ data class ItemPedidoDTO(
 
 @Serializable
 data class VariacaoSelecionadaDTO(
+    val opcaoId: String? = null,
     val nomeVariacao: String,
     val nomeOpcao: String,
     val precoAdicional: Double = 0.0

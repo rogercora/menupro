@@ -180,6 +180,26 @@ class WaiterViewModel @Inject constructor(
         }
     }
 
+    fun freeTable(tableId: String) {
+        viewModelScope.launch {
+            try {
+                val response = apiClient.updateTableStatus(tableId, "livre")
+                if (response.success) {
+                    loadTables()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = response.error ?: "Erro ao liberar mesa"
+                    )
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Error freeing table")
+                _uiState.value = _uiState.value.copy(
+                    error = "Erro ao liberar mesa: ${e.message}"
+                )
+            }
+        }
+    }
+
     fun dismissAlertBanner() {
         _uiState.value = _uiState.value.copy(alertBanner = null)
     }
