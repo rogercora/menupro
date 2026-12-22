@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.menupro.mesadigital.network.PedidoApi
 import com.menupro.mesadigital.ui.cart.CartViewModel
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,11 +52,15 @@ fun MyOrdersScreen(
         val totalOpen = cartState.tableOrders.sumOf { it.total }
         AlertDialog(
             onDismissRequest = { showBillConfirmDialog = false },
-            title = { Text("Solicitar Conta") },
+            title = { Text(t("Solicitar Conta", "Request Bill")) },
             text = {
                 Text(
-                    "Deseja pedir o fechamento da conta da Mesa ${cartState.tableNumber}?\n" +
-                        "Total em aberto: R$ %.2f (%d pedido(s))".format(totalOpen, cartState.tableOrders.size)
+                    t(
+                        "Deseja pedir o fechamento da conta da Mesa ${cartState.tableNumber}?\n" +
+                            "Total em aberto: ${formatMoney(totalOpen)} (${cartState.tableOrders.size} pedido(s))",
+                        "Would you like to request the bill for Table ${cartState.tableNumber}?\n" +
+                            "Outstanding total: ${formatMoney(totalOpen)} (${cartState.tableOrders.size} order(s))"
+                    )
                 )
             },
             confirmButton = {
@@ -62,12 +68,12 @@ fun MyOrdersScreen(
                     showBillConfirmDialog = false
                     cartViewModel.requestBill()
                 }) {
-                    Text("Sim, pedir conta")
+                    Text(t("Sim, pedir conta", "Yes, request bill"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showBillConfirmDialog = false }) {
-                    Text("Cancelar")
+                    Text(t("Cancelar", "Cancel"))
                 }
             }
         )
@@ -99,9 +105,9 @@ fun MyOrdersScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Meus Pedidos", fontWeight = FontWeight.Bold)
+                        Text(t("Meus Pedidos", "My Orders"), fontWeight = FontWeight.Bold)
                         Text(
-                            text = "Mesa ${cartState.tableNumber}",
+                            text = t("Mesa ${cartState.tableNumber}", "Table ${cartState.tableNumber}"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
                         )
@@ -109,12 +115,12 @@ fun MyOrdersScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { cartViewModel.loadTableOrders() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -145,12 +151,15 @@ fun MyOrdersScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Total em aberto (${cartState.tableOrders.size} pedido(s))",
+                                text = t(
+                                    "Total em aberto (${cartState.tableOrders.size} pedido(s))",
+                                    "Outstanding total (${cartState.tableOrders.size} order(s))"
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "R$ %.2f".format(totalOpen),
+                                text = formatMoney(totalOpen),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -166,7 +175,7 @@ fun MyOrdersScreen(
                             ) {
                                 Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Dividir Conta")
+                                Text(t("Dividir Conta", "Split Bill"))
                             }
                             Button(
                                 onClick = { showBillConfirmDialog = true },
@@ -174,7 +183,7 @@ fun MyOrdersScreen(
                             ) {
                                 Icon(Icons.Default.CreditCard, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Pedir Conta")
+                                Text(t("Pedir Conta", "Request Bill"))
                             }
                         }
                     }
@@ -212,12 +221,15 @@ fun MyOrdersScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         )
                         Text(
-                            text = "Nenhum pedido enviado ainda",
+                            text = t("Nenhum pedido enviado ainda", "No orders placed yet"),
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Os pedidos em aberto da Mesa ${cartState.tableNumber} aparecerão aqui em tempo real.",
+                            text = t(
+                                "Os pedidos em aberto da Mesa ${cartState.tableNumber} aparecerão aqui em tempo real.",
+                                "Open orders for Table ${cartState.tableNumber} will appear here in real time."
+                            ),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
@@ -240,7 +252,10 @@ fun MyOrdersScreen(
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = "Você tem ${cartState.itemCount} item(ns) no carrinho aguardando envio. Volte ao cardápio e abra o carrinho para finalizar!",
+                                        text = t(
+                                            "Você tem ${cartState.itemCount} item(ns) no carrinho aguardando envio. Volte ao cardápio e abra o carrinho para finalizar!",
+                                            "You have ${cartState.itemCount} item(s) in your basket waiting to be sent. Return to the menu and open your basket to place the order!"
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -276,12 +291,12 @@ private fun OrderCard(
     onRate: () -> Unit
 ) {
     val (statusColor, statusIcon, statusText) = when (order.status.lowercase()) {
-        "pendente" -> Triple(Color(0xFFFFA000), Icons.Default.Schedule, "Aguardando")
-        "em_preparo" -> Triple(Color(0xFF2196F3), Icons.Default.LocalDining, "Preparando")
-        "pronto" -> Triple(Color(0xFF4CAF50), Icons.Default.CheckCircle, "Pronto")
-        "em_entrega" -> Triple(Color(0xFF00BCD4), Icons.Default.DeliveryDining, "A caminho")
-        "entregue" -> Triple(Color(0xFF9E9E9E), Icons.Default.Done, "Entregue")
-        "cancelado" -> Triple(Color(0xFFF44336), Icons.Default.Cancel, "Cancelado")
+        "pendente" -> Triple(Color(0xFFFFA000), Icons.Default.Schedule, t("Aguardando", "Pending"))
+        "em_preparo" -> Triple(Color(0xFF2196F3), Icons.Default.LocalDining, t("Preparando", "Preparing"))
+        "pronto" -> Triple(Color(0xFF4CAF50), Icons.Default.CheckCircle, t("Pronto", "Ready"))
+        "em_entrega" -> Triple(Color(0xFF00BCD4), Icons.Default.DeliveryDining, t("A caminho", "On the way"))
+        "entregue" -> Triple(Color(0xFF9E9E9E), Icons.Default.Done, t("Entregue", "Delivered"))
+        "cancelado" -> Triple(Color(0xFFF44336), Icons.Default.Cancel, t("Cancelado", "Cancelled"))
         else -> Triple(Color.Gray, Icons.Default.Info, order.status)
     }
 
@@ -303,13 +318,17 @@ private fun OrderCard(
             ) {
                 Column {
                     Text(
-                        text = "Pedido #${order.numeroPedido}",
+                        text = t("Pedido #${order.numeroPedido}", "Order #${order.numeroPedido}"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(2.dp))
+                    val itemCount = order.itens.sumOf { it.quantidade }
                     Text(
-                        text = "${order.itens.sumOf { it.quantidade }} item(ns) • R$ %.2f • ${order.horaPedido}".format(order.total),
+                        text = t(
+                            "$itemCount item(ns) • ${formatMoney(order.total)} • ${order.horaPedido}",
+                            "$itemCount item(s) • ${formatMoney(order.total)} • ${order.horaPedido}"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -357,7 +376,7 @@ private fun OrderCard(
                         }
                         if (!item.observacao.isNullOrBlank()) {
                             Text(
-                                text = "   Obs: ${item.observacao}",
+                                text = t("   Obs: ${item.observacao}", "   Notes: ${item.observacao}"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -378,7 +397,7 @@ private fun OrderCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Avaliar", color = Color(0xFFFFD700), fontWeight = FontWeight.SemiBold)
+                    Text(t("Avaliar", "Rate"), color = Color(0xFFFFD700), fontWeight = FontWeight.SemiBold)
                 }
             }
         }

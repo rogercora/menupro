@@ -33,8 +33,18 @@ class ApiClient @Inject constructor(
     private val authDataStore: AuthDataStore
 ) {
     
-    // Configured via local.properties (API_BASE_URL); defaults to 10.0.2.2:8080 for emulator
-    private val baseUrl = BuildConfig.API_BASE_URL
+    // Configured via local.properties (API_BASE_URL) or overridden at runtime for LAN/tunnel devices
+    @Volatile
+    private var customBaseUrl: String? = null
+    private val baseUrl: String
+        get() = customBaseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.API_BASE_URL.trim().trimEnd('/')
+
+    fun getEffectiveBaseUrl(): String = baseUrl
+
+    fun setCustomServerUrl(url: String?) {
+        customBaseUrl = url?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+    }
     
     // Token provider - will be set by AuthRepository or restored from DataStore
     private var authToken: String? = null
@@ -45,9 +55,10 @@ class ApiClient @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     
     init {
-        // Restore token from DataStore on initialization
+        // Restore token and custom server URL from DataStore on initialization
         scope.launch {
             try {
+                customBaseUrl = authDataStore.getCustomServerUrl()
                 authToken = authDataStore.getToken()
                 if (authToken != null) {
                     Timber.d("Auth token restored from DataStore")
@@ -1323,7 +1334,59 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = e.message)
         }
     }
+
+    // ==================== STORE SETTINGS (REGION / LOCALE / CURRENCY) ====================
+
+    suspend fun getStoreSettings(): ApiResponse<StoreSettingsApi> {
+        return try {
+            client.get("$baseUrl/api/configuracoes") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateStoreSettings(body: UpdateStoreSettingsBody): ApiResponse<StoreSettingsApi> {
+        return try {
+            client.put("$baseUrl/api/configuracoes") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
 }
+
+@Serializable
+data class StoreSettingsApi(
+    val nomeEstabelecimento: String = "MesaDigital Pro",
+    val mensagemRodapeTicket: String = "Obrigado pela preferencia!",
+    val pais: String = "BR",
+    val idioma: String = "pt-BR",
+    val moeda: String = "BRL",
+    val simboloMoeda: String = "R$",
+    val fusoHorario: String = "America/Sao_Paulo",
+    val metodosPagamento: List<String> = listOf("pix", "dinheiro", "credito", "debito", "voucher"),
+    val gorjetaPadraoSugerida: Int = 10,
+    val permiteDescontoMaximoPercentual: Double = 20.0
+)
+
+@Serializable
+data class UpdateStoreSettingsBody(
+    val nomeEstabelecimento: String? = null,
+    val mensagemRodapeTicket: String? = null,
+    val pais: String? = null,
+    val idioma: String? = null,
+    val moeda: String? = null,
+    val simboloMoeda: String? = null,
+    val fusoHorario: String? = null,
+    val metodosPagamento: List<String>? = null,
+    val gorjetaPadraoSugerida: Int? = null,
+    val permiteDescontoMaximoPercentual: Double? = null
+)
 
 // API Response DTOs
 @Serializable

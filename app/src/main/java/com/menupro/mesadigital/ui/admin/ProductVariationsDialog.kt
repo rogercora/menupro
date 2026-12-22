@@ -17,6 +17,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.menupro.mesadigital.network.VariacaoApi
+import com.menupro.mesadigital.ui.i18n.currencySymbol
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 
 @Composable
 fun ProductVariationsDialog(
@@ -47,7 +50,7 @@ fun ProductVariationsDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Variações e Adicionais", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(t("Variações e Adicionais", "Variations & Add-ons"), color = Color.White, fontWeight = FontWeight.Bold)
                 Text(productName, color = Color.Gray, fontSize = 13.sp)
             }
         },
@@ -69,7 +72,7 @@ fun ProductVariationsDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            "Novo grupo",
+                            t("Novo grupo", "New group"),
                             color = Color(0xFFFF6B35),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
@@ -77,7 +80,7 @@ fun ProductVariationsDialog(
                         OutlinedTextField(
                             value = newGroupName,
                             onValueChange = { newGroupName = it },
-                            label = { Text("Ex: Ponto da carne, Adicionais") },
+                            label = { Text(t("Ex: Ponto da carne, Adicionais", "e.g. Milk choice, Extras")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             colors = textFieldColors
@@ -89,12 +92,12 @@ fun ProductVariationsDialog(
                             FilterChip(
                                 selected = newGroupType == "radio",
                                 onClick = { newGroupType = "radio" },
-                                label = { Text("Escolha única") }
+                                label = { Text(t("Escolha única", "Single choice")) }
                             )
                             FilterChip(
                                 selected = newGroupType == "check",
                                 onClick = { newGroupType = "check" },
-                                label = { Text("Múltipla") }
+                                label = { Text(t("Múltipla", "Multiple choice")) }
                             )
                         }
                         Row(
@@ -107,7 +110,7 @@ fun ProductVariationsDialog(
                                     checked = newGroupRequired,
                                     onCheckedChange = { newGroupRequired = it }
                                 )
-                                Text("Obrigatório", color = Color.White, fontSize = 13.sp)
+                                Text(t("Obrigatório", "Required"), color = Color.White, fontSize = 13.sp)
                             }
                             Button(
                                 onClick = {
@@ -122,7 +125,7 @@ fun ProductVariationsDialog(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Grupo")
+                                Text(t("Grupo", "Group"))
                             }
                         }
                     }
@@ -134,7 +137,7 @@ fun ProductVariationsDialog(
                     }
                 } else if (variations.isEmpty()) {
                     Text(
-                        "Nenhuma variação cadastrada ainda.",
+                        t("Nenhuma variação cadastrada ainda.", "No variations added yet."),
                         color = Color.Gray,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 8.dp)
@@ -167,8 +170,8 @@ fun ProductVariationsDialog(
                                         fontSize = 14.sp
                                     )
                                     val meta = buildString {
-                                        append(if (variation.tipo == "check") "Múltipla" else "Única")
-                                        if (variation.obrigatorio) append(" • Obrigatório")
+                                        append(if (variation.tipo == "check") t("Múltipla", "Multiple choice") else t("Única", "Single choice"))
+                                        if (variation.obrigatorio) append(t(" • Obrigatório", " • Required"))
                                     }
                                     Text(meta, color = Color.Gray, fontSize = 11.sp)
                                 }
@@ -178,7 +181,7 @@ fun ProductVariationsDialog(
                                 ) {
                                     Icon(
                                         Icons.Default.Delete,
-                                        contentDescription = "Excluir grupo",
+                                        contentDescription = t("Excluir grupo", "Delete group"),
                                         tint = Color.Red,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -202,7 +205,7 @@ fun ProductVariationsDialog(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
-                                        text = if (opt.precoAdicional > 0) "+ R$ %.2f".format(opt.precoAdicional) else "Incluso",
+                                        text = if (opt.precoAdicional > 0) "+ ${formatMoney(opt.precoAdicional)}" else t("Incluso", "Included"),
                                         color = if (opt.precoAdicional > 0) Color(0xFF4CAF50) else Color.Gray,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium
@@ -213,7 +216,7 @@ fun ProductVariationsDialog(
                                     ) {
                                         Icon(
                                             Icons.Default.Delete,
-                                            contentDescription = "Remover opção",
+                                            contentDescription = t("Remover opção", "Remove option"),
                                             tint = Color.Red.copy(alpha = 0.85f),
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -222,6 +225,7 @@ fun ProductVariationsDialog(
                             }
 
                             // Add option row
+                            val sym = currencySymbol()
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -230,7 +234,7 @@ fun ProductVariationsDialog(
                                 OutlinedTextField(
                                     value = newOptionName,
                                     onValueChange = { newOptionName = it },
-                                    label = { Text("Opção") },
+                                    label = { Text(t("Opção", "Option")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1.4f),
                                     colors = textFieldColors
@@ -238,7 +242,7 @@ fun ProductVariationsDialog(
                                 OutlinedTextField(
                                     value = newOptionPrice,
                                     onValueChange = { newOptionPrice = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
-                                    label = { Text("+R$") },
+                                    label = { Text("+$sym") },
                                     singleLine = true,
                                     modifier = Modifier.weight(0.75f),
                                     colors = textFieldColors
@@ -258,7 +262,7 @@ fun ProductVariationsDialog(
                                         contentColor = Color.White
                                     )
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Adicionar opção")
+                                    Icon(Icons.Default.Add, contentDescription = t("Adicionar opção", "Add option"))
                                 }
                             }
                         }
@@ -268,7 +272,7 @@ fun ProductVariationsDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fechar", color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold)
+                Text(t("Fechar", "Close"), color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold)
             }
         }
     )

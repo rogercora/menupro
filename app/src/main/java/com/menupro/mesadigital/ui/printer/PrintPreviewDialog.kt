@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.menupro.mesadigital.printer.EscPosDocument
 import com.menupro.mesadigital.printer.PrinterConfig
+import com.menupro.mesadigital.ui.i18n.t
 
 @Composable
 fun PrintPreviewDialog(
@@ -47,7 +48,7 @@ fun PrintPreviewDialog(
                     color = Color(0xFFFF6B35).copy(alpha = 0.2f)
                 ) {
                     Text(
-                        "Papel ${config.paperLabel}",
+                        t("Papel ${config.paperLabel}", "Paper ${config.paperLabel}"),
                         color = Color(0xFFFF6B35),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -83,9 +84,18 @@ fun PrintPreviewDialog(
 
                 Text(
                     text = when (config.connectionType) {
-                        PrinterConfig.MODE_TCP -> "Destino: TCP ${config.tcpHost}:${config.tcpPort}"
-                        PrinterConfig.MODE_BLUETOOTH -> "Destino: Bluetooth (${config.bluetoothName.ifBlank { config.bluetoothAddress }})"
-                        else -> "Modo pré-visualização: configure uma impressora em Admin > Impressora para imprimir."
+                        PrinterConfig.MODE_TCP -> t(
+                            "Destino: TCP ${config.tcpHost}:${config.tcpPort}",
+                            "Destination: TCP ${config.tcpHost}:${config.tcpPort}"
+                        )
+                        PrinterConfig.MODE_BLUETOOTH -> t(
+                            "Destino: Bluetooth (${config.bluetoothName.ifBlank { config.bluetoothAddress }})",
+                            "Destination: Bluetooth (${config.bluetoothName.ifBlank { config.bluetoothAddress }})"
+                        )
+                        else -> t(
+                            "Modo pré-visualização: configure uma impressora em Admin > Impressora para imprimir.",
+                            "Preview mode: configure a printer in Admin > Printer to print."
+                        )
                     },
                     fontSize = 11.sp,
                     color = Color.LightGray
@@ -95,7 +105,7 @@ fun PrintPreviewDialog(
                     Text(
                         text = msg,
                         fontSize = 12.sp,
-                        color = if (msg.startsWith("Falha")) Color(0xFFFF5252) else Color(0xFF81C784),
+                        color = if (msg.startsWith("Falha") || msg.startsWith("Failed")) Color(0xFFFF5252) else Color(0xFF81C784),
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -113,14 +123,14 @@ fun PrintPreviewDialog(
                     } else {
                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Imprimir Agora", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(t("Imprimir Agora", "Print Now"), color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isPrinting) {
-                Text("Fechar", color = if (config.connectionType == PrinterConfig.MODE_PREVIEW) Color(0xFFFF6B35) else Color.Gray, fontWeight = FontWeight.SemiBold)
+                Text(t("Fechar", "Close"), color = if (config.connectionType == PrinterConfig.MODE_PREVIEW) Color(0xFFFF6B35) else Color.Gray, fontWeight = FontWeight.SemiBold)
             }
         }
     )

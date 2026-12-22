@@ -1,5 +1,7 @@
 package com.menupro.mesadigital.printer
 
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.StoreLocaleState
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -103,6 +105,61 @@ class EscPosBuilderTest {
             assertArrayEquals(doc.bytes, received)
             assertTrue(doc.previewText.contains("PIX (Maria)"))
             assertTrue(doc.previewText.contains("Volte sempre!"))
+        }
+    }
+
+    @Test
+    fun ukLocale_generatesEnglishReceiptsWithGbp() {
+        val previous = AppLocaleManager.current
+        try {
+            AppLocaleManager.update(
+                StoreLocaleState(
+                    pais = "UK",
+                    idioma = "en-GB",
+                    moeda = "GBP",
+                    simboloMoeda = "£",
+                    fusoHorario = "Europe/London"
+                )
+            )
+            val cfg = PrinterConfig(
+                connectionType = PrinterConfig.MODE_TCP,
+                paperWidthCols = 48,
+                storeHeader = "London Met",
+                footerMessage = "Thank you for visiting!",
+                autoCut = true
+            )
+
+            val kitchenDoc = EscPosBuilder.buildKitchenTicket(
+                config = cfg,
+                orderNumber = 7,
+                destinationLabel = "TABLE 2",
+                customerName = "Roger",
+                items = listOf(TicketItemLine(quantity = 1, name = "Flat White", notes = "Oat milk"))
+            )
+            assertTrue(kitchenDoc.previewText.contains("KITCHEN TICKET"))
+            assertTrue(kitchenDoc.previewText.contains("ORDER #7"))
+            assertTrue(kitchenDoc.previewText.contains("NOTE: Oat milk"))
+
+            val receiptDoc = EscPosBuilder.buildCashierReceipt(
+                config = cfg,
+                orderNumber = 7,
+                tableLabel = "TABLE 2",
+                customerName = "Roger",
+                orderTime = "22/12 10:15",
+                subtotal = 3.8,
+                serviceFee = 0.0,
+                discount = 0.0,
+                total = 3.8,
+                paidAmount = 3.8,
+                remainingAmount = 0.0,
+                tipTotal = 0.0,
+                payments = listOf(ReceiptPaymentLine("credito", "Roger", 3.8))
+            )
+            assertTrue(receiptDoc.previewText.contains("PAYMENT RECEIPT"))
+            assertTrue(receiptDoc.previewText.contains("GBP 3.80"))
+            assertTrue(receiptDoc.previewText.contains("Non-fiscal receipt"))
+        } finally {
+            AppLocaleManager.update(previous)
         }
     }
 }

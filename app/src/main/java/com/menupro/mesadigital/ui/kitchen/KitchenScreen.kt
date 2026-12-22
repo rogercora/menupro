@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.menupro.mesadigital.ui.i18n.t
 import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,12 +61,12 @@ fun KitchenScreen(
                             modifier = Modifier.size(28.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Cozinha", fontWeight = FontWeight.Bold)
+                        Text(t("Cozinha", "Kitchen"), fontWeight = FontWeight.Bold)
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
@@ -73,13 +74,13 @@ fun KitchenScreen(
                     FilterChip(
                         selected = uiState.selectedFilter == null,
                         onClick = { viewModel.setFilter(null) },
-                        label = { Text("Todos") },
+                        label = { Text(t("Todos", "All")) },
                         modifier = Modifier.padding(end = 4.dp)
                     )
                     FilterChip(
                         selected = uiState.selectedFilter == OrderType.MESA,
                         onClick = { viewModel.setFilter(OrderType.MESA) },
-                        label = { Text("Mesa") },
+                        label = { Text(t("Mesa", "Table")) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFF4CAF50).copy(alpha = 0.2f)
                         ),
@@ -88,7 +89,7 @@ fun KitchenScreen(
                     FilterChip(
                         selected = uiState.selectedFilter == OrderType.DELIVERY,
                         onClick = { viewModel.setFilter(OrderType.DELIVERY) },
-                        label = { Text("Delivery") },
+                        label = { Text(t("Delivery", "Delivery")) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFFFF9800).copy(alpha = 0.2f)
                         ),
@@ -97,7 +98,7 @@ fun KitchenScreen(
                     FilterChip(
                         selected = uiState.selectedFilter == OrderType.PARA_LEVAR,
                         onClick = { viewModel.setFilter(OrderType.PARA_LEVAR) },
-                        label = { Text("Para Levar") },
+                        label = { Text(t("Para Levar", "Takeaway")) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFF9C27B0).copy(alpha = 0.2f)
                         ),
@@ -106,12 +107,12 @@ fun KitchenScreen(
                     
                     // Refresh button
                     IconButton(onClick = { viewModel.loadOrders() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                     
                     // Logout button
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = "Sair", tint = Color.Red)
+                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign out"), tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -140,7 +141,7 @@ fun KitchenScreen(
             ) {
                 // Pending column
                 KanbanColumn(
-                    title = "Pendente",
+                    title = t("Pendente", "Pending"),
                     count = uiState.pendingOrders.size,
                     color = Color(0xFFFFA726),
                     orders = uiState.pendingOrders,
@@ -152,7 +153,7 @@ fun KitchenScreen(
                 
                 // Preparing column
                 KanbanColumn(
-                    title = "Preparando",
+                    title = t("Preparando", "Preparing"),
                     count = uiState.preparingOrders.size,
                     color = Color(0xFF42A5F5),
                     orders = uiState.preparingOrders,
@@ -164,7 +165,7 @@ fun KitchenScreen(
                 
                 // Ready column
                 KanbanColumn(
-                    title = "Pronto",
+                    title = t("Pronto", "Ready"),
                     count = uiState.readyOrders.size,
                     color = Color(0xFF66BB6A),
                     orders = uiState.readyOrders,
@@ -307,7 +308,11 @@ private fun OrderCard(
                         color = typeColor.copy(alpha = 0.2f)
                     ) {
                         Text(
-                            text = if (order.tipo == OrderType.MESA) "Mesa ${order.mesaNumero}" else order.tipo.displayName,
+                            text = if (order.tipo == OrderType.MESA) {
+                                t("Mesa ${order.mesaNumero}", "Table ${order.mesaNumero}")
+                            } else {
+                                t(order.tipo.displayName, order.tipo.displayNameEn)
+                            },
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -325,7 +330,7 @@ private fun OrderCard(
                         ) {
                             Icon(
                                 Icons.Default.Print,
-                                contentDescription = "Imprimir Comanda",
+                                contentDescription = t("Imprimir Comanda", "Print Kitchen Ticket"),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -417,7 +422,7 @@ private fun OrderCard(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Iniciar Preparo")
+                        Text(t("Iniciar Preparo", "Start Preparing"))
                     }
                 }
                 OrderStatus.EM_PREPARO -> {
@@ -430,7 +435,7 @@ private fun OrderCard(
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Marcar Pronto")
+                        Text(t("Marcar Pronto", "Mark Ready"))
                     }
                 }
                 OrderStatus.PRONTO -> {
@@ -454,7 +459,7 @@ private fun OrderCard(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    "Pronto — Aguardando Retirada / Delivery",
+                                    t("Pronto — Aguardando Retirada / Delivery", "Ready — Awaiting Collection / Delivery"),
                                     color = Color(0xFF81C784),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
@@ -471,7 +476,7 @@ private fun OrderCard(
                         ) {
                             Icon(Icons.Default.Done, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Entregue")
+                            Text(t("Entregue", "Delivered"))
                         }
                     }
                 }

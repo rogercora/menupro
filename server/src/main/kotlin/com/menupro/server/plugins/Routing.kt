@@ -2,6 +2,7 @@ package com.menupro.server.plugins
 
 import com.menupro.server.routes.authRoutes
 import com.menupro.server.routes.caixaRoutes
+import com.menupro.server.routes.configuracoesRoutes
 import com.menupro.server.routes.cozinhaRoutes
 import com.menupro.server.routes.deliveryRoutes
 import com.menupro.server.routes.expedientesRoutes
@@ -49,5 +50,6 @@ fun Application.configureRouting() {
         segurancaRoutes()   // Alertas Kiosk + saída híbrida (PIN equipe / Gerente)
         reservasRoutes()    // Módulo de Reservas (garcom/caixa/gerente/admin)
         deliveryRoutes()    // Módulo de Delivery e Entregadores (caixa/gerente/admin)
+        configuracoesRoutes() // Configurações regionais / idioma / moeda / fuso por loja
     }
 }

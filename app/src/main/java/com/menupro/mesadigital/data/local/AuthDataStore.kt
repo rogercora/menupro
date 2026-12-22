@@ -3,9 +3,12 @@ package com.menupro.mesadigital.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.menupro.mesadigital.ui.i18n.StoreLocaleState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -26,6 +29,17 @@ class AuthDataStore @Inject constructor(
         private val USER_EMAIL_KEY = stringPreferencesKey("user_email")
         private val USER_PROFILE_KEY = stringPreferencesKey("user_profile")
         private val LOJA_ID_KEY = stringPreferencesKey("loja_id")
+        private val CUSTOM_SERVER_URL_KEY = stringPreferencesKey("custom_server_url")
+        private val STORE_PAIS_KEY = stringPreferencesKey("store_pais")
+        private val STORE_IDIOMA_KEY = stringPreferencesKey("store_idioma")
+        private val STORE_MOEDA_KEY = stringPreferencesKey("store_moeda")
+        private val STORE_SIMBOLO_KEY = stringPreferencesKey("store_simbolo_moeda")
+        private val STORE_FUSO_KEY = stringPreferencesKey("store_fuso")
+        private val STORE_NOME_KEY = stringPreferencesKey("store_nome")
+        private val STORE_RODAPE_KEY = stringPreferencesKey("store_rodape")
+        private val STORE_METODOS_KEY = stringPreferencesKey("store_metodos_pagamento")
+        private val STORE_GORJETA_KEY = intPreferencesKey("store_gorjeta_padrao")
+        private val STORE_DESC_MAX_KEY = doublePreferencesKey("store_desconto_max")
     }
     
     // Save auth data after login
@@ -47,9 +61,65 @@ class AuthDataStore @Inject constructor(
         }
     }
     
-    // Clear auth data on logout
+    // Clear ONLY auth session data on logout (preserve custom server URL and last locale)
     suspend fun clearAuthData() {
-        context.dataStore.edit { it.clear() }
+        context.dataStore.edit { prefs ->
+            prefs.remove(TOKEN_KEY)
+            prefs.remove(USER_ID_KEY)
+            prefs.remove(USER_NAME_KEY)
+            prefs.remove(USER_EMAIL_KEY)
+            prefs.remove(USER_PROFILE_KEY)
+            prefs.remove(LOJA_ID_KEY)
+        }
+    }
+
+    // Custom server URL for connecting physical tablets/phones on LAN or tunnel
+    suspend fun getCustomServerUrl(): String? {
+        return context.dataStore.data.first()[CUSTOM_SERVER_URL_KEY]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun saveCustomServerUrl(url: String?) {
+        val cleaned = url?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        context.dataStore.edit { prefs ->
+            if (cleaned == null) prefs.remove(CUSTOM_SERVER_URL_KEY)
+            else prefs[CUSTOM_SERVER_URL_KEY] = cleaned
+        }
+    }
+
+    // Cached store locale / region settings
+    suspend fun saveStoreLocale(state: StoreLocaleState) {
+        context.dataStore.edit { prefs ->
+            prefs[STORE_PAIS_KEY] = state.pais
+            prefs[STORE_IDIOMA_KEY] = state.idioma
+            prefs[STORE_MOEDA_KEY] = state.moeda
+            prefs[STORE_SIMBOLO_KEY] = state.simboloMoeda
+            prefs[STORE_FUSO_KEY] = state.fusoHorario
+            prefs[STORE_NOME_KEY] = state.nomeEstabelecimento
+            prefs[STORE_RODAPE_KEY] = state.mensagemRodapeTicket
+            prefs[STORE_METODOS_KEY] = state.metodosPagamento.joinToString(",")
+            prefs[STORE_GORJETA_KEY] = state.gorjetaPadraoSugerida
+            prefs[STORE_DESC_MAX_KEY] = state.permiteDescontoMaximoPercentual
+        }
+    }
+
+    suspend fun getStoreLocale(): StoreLocaleState? {
+        val prefs = context.dataStore.data.first()
+        val idioma = prefs[STORE_IDIOMA_KEY] ?: return null
+        val methodsRaw = prefs[STORE_METODOS_KEY].orEmpty()
+        val methods = methodsRaw.split(",").map { it.trim() }.filter { it.isNotBlank() }
+            .ifEmpty { StoreLocaleState().metodosPagamento }
+        return StoreLocaleState(
+            pais = prefs[STORE_PAIS_KEY] ?: "BR",
+            idioma = idioma,
+            moeda = prefs[STORE_MOEDA_KEY] ?: "BRL",
+            simboloMoeda = prefs[STORE_SIMBOLO_KEY] ?: "R$",
+            fusoHorario = prefs[STORE_FUSO_KEY] ?: "America/Sao_Paulo",
+            nomeEstabelecimento = prefs[STORE_NOME_KEY] ?: "MesaDigital Pro",
+            mensagemRodapeTicket = prefs[STORE_RODAPE_KEY] ?: "Obrigado pela preferencia!",
+            metodosPagamento = methods,
+            gorjetaPadraoSugerida = prefs[STORE_GORJETA_KEY] ?: 10,
+            permiteDescontoMaximoPercentual = prefs[STORE_DESC_MAX_KEY] ?: 20.0
+        )
     }
     
     // Get token flow

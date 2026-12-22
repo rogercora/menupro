@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.menupro.mesadigital.network.ExpedienteAtualApi
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.t
 import java.text.NumberFormat
 
 @Composable
@@ -38,7 +40,7 @@ fun CloseDayDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.EventAvailable, contentDescription = null, tint = Color(0xFFFF6B35))
                 Spacer(Modifier.width(8.dp))
-                Text("Fechamento do Dia", fontWeight = FontWeight.Bold, color = Color.White)
+                Text(t("Fechamento do Dia", "End of Day Close"), fontWeight = FontWeight.Bold, color = Color.White)
             }
         },
         text = {
@@ -55,7 +57,7 @@ fun CloseDayDialog(
                     }
                 } else {
                     Text(
-                        "Expediente iniciado em: ${expediente.inicioExpediente}",
+                        t("Expediente iniciado em: ${expediente.inicioExpediente}", "Shift started: ${expediente.inicioExpediente}"),
                         fontSize = 12.sp,
                         color = Color.Gray
                     )
@@ -68,11 +70,11 @@ fun CloseDayDialog(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            CloseDayRow("Pedidos hoje", expediente.totalPedidosHoje.toString(), Color.White)
-                            CloseDayRow("Faturamento hoje", currencyFormat.format(expediente.faturamentoHoje), Color(0xFF4CAF50))
-                            CloseDayRow("Gorjetas hoje", currencyFormat.format(expediente.gorjetasHoje), Color(0xFF81C784))
+                            CloseDayRow(t("Pedidos hoje", "Orders today"), expediente.totalPedidosHoje.toString(), Color.White)
+                            CloseDayRow(t("Faturamento hoje", "Revenue today"), currencyFormat.format(expediente.faturamentoHoje), Color(0xFF4CAF50))
+                            CloseDayRow(t("Gorjetas hoje", "Tips today"), currencyFormat.format(expediente.gorjetasHoje), Color(0xFF81C784))
                             CloseDayRow(
-                                "Mesas ocupadas",
+                                t("Mesas ocupadas", "Occupied tables"),
                                 "${expediente.mesasOcupadas}/${expediente.totalMesasAtivas}",
                                 if (expediente.mesasOcupadas > 0) Color(0xFFFFB74D) else Color.White
                             )
@@ -80,7 +82,7 @@ fun CloseDayDialog(
                     }
 
                     if (expediente.faturamentoPorForma.isNotEmpty()) {
-                        Text("Por forma de pagamento", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.LightGray)
+                        Text(t("Por forma de pagamento", "By payment method"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.LightGray)
                         Card(
                             colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.06f)),
                             shape = RoundedCornerShape(8.dp)
@@ -109,18 +111,24 @@ fun CloseDayDialog(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Pendências em aberto!", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(t("Pendências em aberto!", "Open items remaining!"), color = Color(0xFFFF5252), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 }
                                 if (expediente.contasEmAbertoCount > 0) {
                                     Text(
-                                        "• ${expediente.contasEmAbertoCount} conta(s) em aberto (${currencyFormat.format(expediente.contasEmAbertoValor)})",
+                                        t(
+                                            "• ${expediente.contasEmAbertoCount} conta(s) em aberto (${currencyFormat.format(expediente.contasEmAbertoValor)})",
+                                            "• ${expediente.contasEmAbertoCount} open bill(s) (${currencyFormat.format(expediente.contasEmAbertoValor)})"
+                                        ),
                                         color = Color.White,
                                         fontSize = 12.sp
                                     )
                                 }
                                 if (expediente.evasoesPendentesCount > 0) {
                                     Text(
-                                        "• ${expediente.evasoesPendentesCount} conta(s) sem pagamento (${currencyFormat.format(expediente.evasoesPendentesValor)})",
+                                        t(
+                                            "• ${expediente.evasoesPendentesCount} conta(s) sem pagamento (${currencyFormat.format(expediente.evasoesPendentesValor)})",
+                                            "• ${expediente.evasoesPendentesCount} unpaid bill(s) (${currencyFormat.format(expediente.evasoesPendentesValor)})"
+                                        ),
                                         color = Color(0xFFFF8A80),
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp
@@ -128,7 +136,10 @@ fun CloseDayDialog(
                                 }
                                 if (expediente.mesasOcupadas > 0) {
                                     Text(
-                                        "• ${expediente.mesasOcupadas} mesa(s) ainda ocupada(s)",
+                                        t(
+                                            "• ${expediente.mesasOcupadas} mesa(s) ainda ocupada(s)",
+                                            "• ${expediente.mesasOcupadas} table(s) still occupied"
+                                        ),
                                         color = Color.White,
                                         fontSize = 12.sp
                                     )
@@ -143,7 +154,10 @@ fun CloseDayDialog(
                                         colors = CheckboxDefaults.colors(checkedColor = Color(0xFFF44336))
                                     )
                                     Text(
-                                        "Estou ciente e quero encerrar o dia (as pendências continuarão no Caixa).",
+                                        t(
+                                            "Estou ciente e quero encerrar o dia (as pendências continuarão no Caixa).",
+                                            "I understand and want to close the day (open bills will stay in the Till)."
+                                        ),
                                         color = Color.White,
                                         fontSize = 11.sp
                                     )
@@ -155,14 +169,14 @@ fun CloseDayDialog(
                     OutlinedTextField(
                         value = observacao,
                         onValueChange = { observacao = it },
-                        label = { Text("Observação do fechamento (opcional)") },
+                        label = { Text(t("Observação do fechamento (opcional)", "Closing notes (optional)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     if (expediente.historico.isNotEmpty()) {
                         HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-                        Text("Últimos fechamentos", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.LightGray)
+                        Text(t("Últimos fechamentos", "Recent closings"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.LightGray)
                         expediente.historico.take(5).forEach { h ->
                             Row(
                                 modifier = Modifier
@@ -173,7 +187,7 @@ fun CloseDayDialog(
                             ) {
                                 Column {
                                     Text(h.dataReferencia, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Medium)
-                                    Text("${h.totalPedidos} pedidos • ${h.encerradoEm ?: ""}", fontSize = 10.sp, color = Color.Gray)
+                                    Text(t("${h.totalPedidos} pedidos • ${h.encerradoEm ?: ""}", "${h.totalPedidos} orders • ${h.encerradoEm ?: ""}"), fontSize = 10.sp, color = Color.Gray)
                                 }
                                 Text(
                                     currencyFormat.format(h.faturamentoTotal),
@@ -196,13 +210,13 @@ fun CloseDayDialog(
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                 } else {
-                    Text("Encerrar Dia", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(t("Encerrar Dia", "Close Day"), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isLoading) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )
@@ -221,9 +235,9 @@ private fun CloseDayRow(label: String, value: String, valueColor: Color) {
 
 private fun formatFormaLabel(forma: String): String = when (forma) {
     "pix", "pix_online" -> "PIX"
-    "cartao_credito" -> "Cartão Crédito"
-    "cartao_debito" -> "Cartão Débito"
-    "dinheiro" -> "Dinheiro"
+    "cartao_credito", "credito" -> AppLocaleManager.t("Cartão Crédito", "Credit Card")
+    "cartao_debito", "debito" -> AppLocaleManager.t("Cartão Débito", "Debit Card")
+    "dinheiro" -> AppLocaleManager.t("Dinheiro", "Cash")
     "voucher" -> "Voucher"
     else -> forma
 }

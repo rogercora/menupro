@@ -29,18 +29,17 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-private val RES_ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
-private val resDisplayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(RES_ZONE)
-private val resIsoFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm").withZone(RES_ZONE)
+private fun resDisplayFmt(zone: ZoneId): DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zone)
+private fun resIsoFmt(zone: ZoneId): DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm").withZone(zone)
 private val VALID_RESERVATION_STATUSES = setOf("confirmada", "em_andamento", "concluida", "cancelada", "nao_compareceu")
 private val RESERVATION_CONFLICT_WINDOW: Duration = Duration.ofMinutes(90)
 
-private fun parseLocalDateTimeIso(raw: String): Instant? {
+private fun parseLocalDateTimeIso(raw: String, zone: ZoneId): Instant? {
     val clean = raw.trim()
     return runCatching {
-        LocalDateTime.parse(clean, DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")).atZone(RES_ZONE).toInstant()
+        LocalDateTime.parse(clean, DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")).atZone(zone).toInstant()
     }.getOrElse {
-        runCatching { LocalDateTime.parse(clean).atZone(RES_ZONE).toInstant() }
+        runCatching { LocalDateTime.parse(clean).atZone(zone).toInstant() }
             .getOrElse { runCatching { Instant.parse(clean) }.getOrNull() }
     }
 }
@@ -63,8 +62,9 @@ private fun releaseTableIfIdle(lojaUuid: UUID, mesaUuid: UUID, excludeReservaId:
 
     if (hasUnpaidOrders) return false
 
-    val todayStart = LocalDate.now(RES_ZONE).atStartOfDay(RES_ZONE).toInstant()
-    val tomorrowStart = LocalDate.now(RES_ZONE).plusDays(1).atStartOfDay(RES_ZONE).toInstant()
+    val storeZone = loadStoreZone(lojaUuid)
+    val todayStart = LocalDate.now(storeZone).atStartOfDay(storeZone).toInstant()
+    val tomorrowStart = LocalDate.now(storeZone).plusDays(1).atStartOfDay(storeZone).toInstant()
     val hasOtherActiveToday = Reservas.selectAll()
         .where {
             (Reservas.lojaId eq lojaUuid) and
@@ -121,7 +121,9 @@ data class AtualizarStatusReservaRequest(
     val motivo: String? = null
 )
 
-private fun rowToReservaDTO(row: ResultRow, mesaNumeroById: Map<UUID, Int>): ReservaDTO {
+private fun rowToReservaDTO(row: ResultRow, mesaNumeroById: Map<UUID, Int>, zone: ZoneId): ReservaDTO {
+    val displayFmt = resDisplayFmt(zone)
+    val isoFmt = resIsoFmt(zone)
     val mId = row[Reservas.mesaId]
     val dh = row[Reservas.dataHora]
     return ReservaDTO(
@@ -131,14 +133,14 @@ private fun rowToReservaDTO(row: ResultRow, mesaNumeroById: Map<UUID, Int>): Res
         nomeCliente = row[Reservas.nomeCliente],
         telefone = row[Reservas.telefone],
         email = row[Reservas.email],
-        dataHora = resDisplayFormatter.format(dh),
-        dataHoraIso = resIsoFormatter.format(dh),
+        dataHora = displayFmt.format(dh),
+        dataHoraIso = isoFmt.format(dh),
         quantidadePessoas = row[Reservas.quantidadePessoas],
         ocasiao = row[Reservas.ocasiao],
         observacoes = row[Reservas.observacoes],
         status = row[Reservas.status],
-        horaChegada = row[Reservas.horaChegada]?.let { resDisplayFormatter.format(it) },
-        horaSaida = row[Reservas.horaSaida]?.let { resDisplayFormatter.format(it) },
+        horaChegada = row[Reservas.horaChegada]?.let { displayFmt.format(it) },
+        horaSaida = row[Reservas.horaSaida]?.let { displayFmt.format(it) },
         motivoCancelamento = row[Reservas.motivoCancelamento]
     )
 }
@@ -165,9 +167,10 @@ fun Route.reservasRoutes() {
 
                 try {
                     val list = dbQuery {
-                        val today = LocalDate.now(RES_ZONE)
-                        val todayStart = today.atStartOfDay(RES_ZONE).toInstant()
-                        val tomorrowStart = today.plusDays(1).atStartOfDay(RES_ZONE).toInstant()
+                        val storeZone = loadStoreZone(lojaUuid)
+                        val today = LocalDate.now(storeZone)
+                        val todayStart = today.atStartOfDay(storeZone).toInstant()
+                        val tomorrowStart = today.plusDays(1).atStartOfDay(storeZone).toInstant()
 
                         var query = Reservas.selectAll().where { Reservas.lojaId eq lojaUuid }
                         when (filtro) {
@@ -195,7 +198,7 @@ fun Route.reservasRoutes() {
                                 .associate { it[Mesas.id].value to it[Mesas.numero] }
                         } else emptyMap()
 
-                        rows.map { rowToReservaDTO(it, mesaNumById) }
+                        rows.map { rowToReservaDTO(it, mesaNumById, storeZone) }
                             .filter { dto ->
                                 busca.isBlank() ||
                                     dto.nomeCliente.lowercase().contains(busca) ||
@@ -236,12 +239,6 @@ fun Route.reservasRoutes() {
                         )
                         return@post
                     }
-                    val targetInstant = parseLocalDateTimeIso(req.dataHoraIso)
-                        ?: return@post call.respond(
-                            HttpStatusCode.BadRequest,
-                            ApiResponse<ReservaDTO>(success = false, error = "Data/hora inválida. Use AAAA-MM-DDTHH:mm.")
-                        )
-
                     val mesaUuid = req.mesaId?.takeIf { it.isNotBlank() }?.let {
                         runCatching { UUID.fromString(it) }.getOrNull()
                             ?: return@post call.respond(
@@ -251,6 +248,9 @@ fun Route.reservasRoutes() {
                     }
 
                     val outcome = dbQuery {
+                        val storeZone = loadStoreZone(lojaUuid)
+                        val targetInstant = parseLocalDateTimeIso(req.dataHoraIso, storeZone)
+                            ?: return@dbQuery HttpStatusCode.BadRequest to ("Data/hora inválida. Use AAAA-MM-DDTHH:mm." to null)
                         var mesaNum: Int? = null
                         var tableMarkedReserved = false
                         if (mesaUuid != null) {
@@ -275,7 +275,7 @@ fun Route.reservasRoutes() {
                                     ("A Mesa $mesaNum já possui uma reserva ativa próxima a este horário (±90 min)." to null)
                             }
 
-                            val isToday = LocalDate.ofInstant(targetInstant, RES_ZONE) == LocalDate.now(RES_ZONE)
+                            val isToday = LocalDate.ofInstant(targetInstant, storeZone) == LocalDate.now(storeZone)
                             if (isToday && mesaRow[Mesas.status] == "livre") {
                                 Mesas.update({ (Mesas.id eq mesaUuid) and (Mesas.lojaId eq lojaUuid) }) {
                                     it[status] = "reservada"
@@ -308,8 +308,8 @@ fun Route.reservasRoutes() {
                             nomeCliente = req.nomeCliente.trim(),
                             telefone = req.telefone.trim(),
                             email = req.email?.trim()?.takeIf { e -> e.isNotBlank() },
-                            dataHora = resDisplayFormatter.format(targetInstant),
-                            dataHoraIso = resIsoFormatter.format(targetInstant),
+                            dataHora = resDisplayFmt(storeZone).format(targetInstant),
+                            dataHoraIso = resIsoFmt(storeZone).format(targetInstant),
                             quantidadePessoas = req.quantidadePessoas,
                             ocasiao = req.ocasiao?.trim()?.takeIf { o -> o.isNotBlank() },
                             observacoes = req.observacoes?.trim()?.takeIf { o -> o.isNotBlank() },
@@ -368,15 +368,15 @@ fun Route.reservasRoutes() {
                         call.respond(HttpStatusCode.BadRequest, ApiResponse<ReservaDTO>(success = false, error = "Nome, telefone e pessoas (> 0) são obrigatórios."))
                         return@put
                     }
-                    val targetInstant = parseLocalDateTimeIso(req.dataHoraIso)
-                        ?: return@put call.respond(HttpStatusCode.BadRequest, ApiResponse<ReservaDTO>(success = false, error = "Data/hora inválida."))
-
                     val newMesaUuid = req.mesaId?.takeIf { it.isNotBlank() }?.let {
                         runCatching { UUID.fromString(it) }.getOrNull()
                             ?: return@put call.respond(HttpStatusCode.BadRequest, ApiResponse<ReservaDTO>(success = false, error = "mesaId inválido."))
                     }
 
                     val outcome = dbQuery {
+                        val storeZone = loadStoreZone(lojaUuid)
+                        val targetInstant = parseLocalDateTimeIso(req.dataHoraIso, storeZone)
+                            ?: return@dbQuery HttpStatusCode.BadRequest to ("Data/hora inválida." to null)
                         val existing = Reservas.selectAll()
                             .where { (Reservas.id eq reservaUuid) and (Reservas.lojaId eq lojaUuid) }
                             .singleOrNull()
@@ -422,7 +422,7 @@ fun Route.reservasRoutes() {
                             releaseTableIfIdle(lojaUuid, oldMesaUuid, excludeReservaId = reservaUuid)
                         }
 
-                        val isToday = LocalDate.ofInstant(targetInstant, RES_ZONE) == LocalDate.now(RES_ZONE)
+                        val isToday = LocalDate.ofInstant(targetInstant, storeZone) == LocalDate.now(storeZone)
                         if (newMesaUuid != null && isToday && existing[Reservas.status] == "confirmada") {
                             val newRow = Mesas.selectAll().where { (Mesas.id eq newMesaUuid) and (Mesas.lojaId eq lojaUuid) }.singleOrNull()
                             if (newRow != null && newRow[Mesas.status] == "livre") {
@@ -436,7 +436,7 @@ fun Route.reservasRoutes() {
                             Mesas.selectAll().where { Mesas.id eq id }.singleOrNull()?.let { mapOf(id to it[Mesas.numero]) }
                         }.orEmpty()
                         val updatedRow = Reservas.selectAll().where { Reservas.id eq reservaUuid }.single()
-                        HttpStatusCode.OK to ("ok" to rowToReservaDTO(updatedRow, mesaNumMap))
+                        HttpStatusCode.OK to ("ok" to rowToReservaDTO(updatedRow, mesaNumMap, storeZone))
                     }
 
                     val (httpStatus, pair) = outcome
@@ -544,7 +544,7 @@ fun Route.reservasRoutes() {
                             Mesas.selectAll().where { Mesas.id eq id }.singleOrNull()?.let { mapOf(id to it[Mesas.numero]) }
                         }.orEmpty()
                         val updatedRow = Reservas.selectAll().where { Reservas.id eq reservaUuid }.single()
-                        HttpStatusCode.OK to ((tableStatusChangedTo ?: "") to rowToReservaDTO(updatedRow, mesaNumMap))
+                        HttpStatusCode.OK to ((tableStatusChangedTo ?: "") to rowToReservaDTO(updatedRow, mesaNumMap, loadStoreZone(lojaUuid)))
                     }
 
                     val (httpStatus, pair) = outcome

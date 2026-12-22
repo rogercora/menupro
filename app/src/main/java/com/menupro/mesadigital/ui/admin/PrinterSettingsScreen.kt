@@ -33,6 +33,8 @@ import com.menupro.mesadigital.printer.EscPosDocument
 import com.menupro.mesadigital.printer.PrintResult
 import com.menupro.mesadigital.printer.PrinterConfig
 import com.menupro.mesadigital.printer.ThermalPrinterManager
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.printer.PrintPreviewDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,7 +73,7 @@ class PrinterSettingsViewModel @Inject constructor(
             printerManager.preferences.saveConfig(config)
             _uiState.value = _uiState.value.copy(
                 config = config,
-                feedbackMessage = "Configurações de impressora salvas!"
+                feedbackMessage = AppLocaleManager.t("Configurações de impressora salvas!", "Printer settings saved!")
             )
         }
     }
@@ -81,11 +83,17 @@ class PrinterSettingsViewModel @Inject constructor(
             .onSuccess { devices ->
                 _uiState.value = _uiState.value.copy(
                     pairedDevices = devices,
-                    feedbackMessage = if (devices.isEmpty()) "Nenhum dispositivo Bluetooth pareado encontrado." else "${devices.size} dispositivo(s) encontrado(s)."
+                    feedbackMessage = if (devices.isEmpty()) {
+                        AppLocaleManager.t("Nenhum dispositivo Bluetooth pareado encontrado.", "No paired Bluetooth devices found.")
+                    } else {
+                        AppLocaleManager.t("${devices.size} dispositivo(s) encontrado(s).", "${devices.size} device(s) found.")
+                    }
                 )
             }
             .onFailure { err ->
-                _uiState.value = _uiState.value.copy(error = err.message ?: "Erro ao listar Bluetooth")
+                _uiState.value = _uiState.value.copy(
+                    error = err.message ?: AppLocaleManager.t("Erro ao listar Bluetooth", "Failed to list Bluetooth devices")
+                )
             }
     }
 
@@ -176,13 +184,17 @@ fun PrinterSettingsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Impressora Térmica ESC/POS", fontWeight = FontWeight.Bold)
-                        Text("Rede TCP/IP (9100), Bluetooth e Pré-visualização", fontSize = 12.sp, color = Color.Gray)
+                        Text(t("Impressora Térmica ESC/POS", "ESC/POS Thermal Printer"), fontWeight = FontWeight.Bold)
+                        Text(
+                            t("Rede TCP/IP (9100), Bluetooth e Pré-visualização", "TCP/IP Network (9100), Bluetooth and Preview"),
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -210,17 +222,17 @@ fun PrinterSettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Modo de Conexão", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(t("Modo de Conexão", "Connection Mode"), color = Color.White, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = mode == PrinterConfig.MODE_PREVIEW,
                             onClick = { mode = PrinterConfig.MODE_PREVIEW },
-                            label = { Text("Pré-visualização") }
+                            label = { Text(t("Pré-visualização", "Preview")) }
                         )
                         FilterChip(
                             selected = mode == PrinterConfig.MODE_TCP,
                             onClick = { mode = PrinterConfig.MODE_TCP },
-                            label = { Text("Rede TCP/IP") }
+                            label = { Text(t("Rede TCP/IP", "TCP/IP Network")) }
                         )
                         FilterChip(
                             selected = mode == PrinterConfig.MODE_BLUETOOTH,
@@ -234,14 +246,14 @@ fun PrinterSettingsScreen(
                             OutlinedTextField(
                                 value = tcpHost,
                                 onValueChange = { tcpHost = it },
-                                label = { Text("IP da Impressora (ex.: 192.168.1.50)") },
+                                label = { Text(t("IP da Impressora (ex.: 192.168.1.50)", "Printer IP (e.g. 192.168.1.50)")) },
                                 singleLine = true,
                                 modifier = Modifier.weight(2f)
                             )
                             OutlinedTextField(
                                 value = tcpPort,
                                 onValueChange = { if (it.all { c -> c.isDigit() }) tcpPort = it },
-                                label = { Text("Porta") },
+                                label = { Text(t("Porta", "Port")) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f)
@@ -256,8 +268,11 @@ fun PrinterSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                if (btAddress.isBlank()) "Nenhuma impressora selecionada"
-                                else "Selecionada: ${btName.ifBlank { btAddress }} ($btAddress)",
+                                if (btAddress.isBlank()) t("Nenhuma impressora selecionada", "No printer selected")
+                                else t(
+                                    "Selecionada: ${btName.ifBlank { btAddress }} ($btAddress)",
+                                    "Selected: ${btName.ifBlank { btAddress }} ($btAddress)"
+                                ),
                                 color = Color.LightGray,
                                 fontSize = 12.sp
                             )
@@ -270,7 +285,7 @@ fun PrinterSettingsScreen(
                             }) {
                                 Icon(Icons.Default.BluetoothSearching, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Buscar Pareadas")
+                                Text(t("Buscar Pareadas", "Scan Paired"))
                             }
                         }
                         uiState.pairedDevices.forEach { dev ->
@@ -312,7 +327,7 @@ fun PrinterSettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Papel e Cupom", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(t("Papel e Cupom", "Paper & Receipt"), color = Color.White, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = cols <= 32,
@@ -328,14 +343,14 @@ fun PrinterSettingsScreen(
                     OutlinedTextField(
                         value = header,
                         onValueChange = { header = it },
-                        label = { Text("Cabeçalho do Cupom") },
+                        label = { Text(t("Cabeçalho do Cupom", "Receipt Header")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = footer,
                         onValueChange = { footer = it },
-                        label = { Text("Rodapé do Cupom") },
+                        label = { Text(t("Rodapé do Cupom", "Receipt Footer")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -344,7 +359,7 @@ fun PrinterSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Corte automático de papel (guilhotina)", color = Color.White)
+                        Text(t("Corte automático de papel (guilhotina)", "Auto paper cut (cutter)"), color = Color.White)
                         Switch(checked = autoCut, onCheckedChange = { autoCut = it })
                     }
                 }
@@ -360,7 +375,7 @@ fun PrinterSettingsScreen(
                 ) {
                     Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Testar / Pré-visualizar")
+                    Text(t("Testar / Pré-visualizar", "Test / Preview"))
                 }
                 Button(
                     onClick = { viewModel.saveConfig(buildDraft()) },
@@ -369,7 +384,7 @@ fun PrinterSettingsScreen(
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Salvar", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(t("Salvar", "Save"), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }

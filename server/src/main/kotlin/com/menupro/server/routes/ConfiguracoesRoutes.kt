@@ -1,0 +1,395 @@
+package com.menupro.server.routes
+
+import com.menupro.server.database.DatabaseFactory.dbQuery
+import com.menupro.server.database.tables.Auditoria
+import com.menupro.server.database.tables.ConfiguracoesSistema
+import com.menupro.server.database.tables.Lojas
+import com.menupro.server.models.ApiResponse
+import com.menupro.server.plugins.RealtimeEvent
+import com.menupro.server.plugins.RealtimeHub
+import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.getNome
+import com.menupro.server.plugins.getPerfil
+import com.menupro.server.plugins.getUserId
+import com.menupro.server.plugins.requireRoles
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.auth.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.exposed.sql.*
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
+
+private const val REGION_JSON_KEY = "regiao"
+private val configJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+private val VALID_COUNTRIES = setOf("BR", "UK")
+private val VALID_PAYMENT_METHODS = setOf("pix", "dinheiro", "credito", "debito", "voucher")
+private val DEFAULT_BR_METHODS = listOf("pix", "dinheiro", "credito", "debito", "voucher")
+private val DEFAULT_UK_METHODS = listOf("credito", "debito", "dinheiro", "voucher")
+
+@Serializable
+data class StoreSettingsDTO(
+    val nomeEstabelecimento: String = "MesaDigital Pro",
+    val mensagemRodapeTicket: String = "Obrigado pela preferencia!",
+    val pais: String = "BR",
+    val idioma: String = "pt-BR",
+    val moeda: String = "BRL",
+    val simboloMoeda: String = "R$",
+    val fusoHorario: String = "America/Sao_Paulo",
+    val metodosPagamento: List<String> = DEFAULT_BR_METHODS,
+    val gorjetaPadraoSugerida: Int = 10,
+    val permiteDescontoMaximoPercentual: Double = 20.0
+)
+
+@Serializable
+data class UpdateStoreSettingsRequest(
+    val nomeEstabelecimento: String? = null,
+    val mensagemRodapeTicket: String? = null,
+    val pais: String? = null,
+    val idioma: String? = null,
+    val moeda: String? = null,
+    val simboloMoeda: String? = null,
+    val fusoHorario: String? = null,
+    val metodosPagamento: List<String>? = null,
+    val gorjetaPadraoSugerida: Int? = null,
+    val permiteDescontoMaximoPercentual: Double? = null
+)
+
+private fun parseConfigJsonObject(raw: String?): JsonObject {
+    if (raw.isNullOrBlank()) return JsonObject(emptyMap())
+    return runCatching { configJson.parseToJsonElement(raw).jsonObject }
+        .getOrElse { JsonObject(emptyMap()) }
+}
+
+private fun regionPresetDefaults(pais: String): StoreSettingsDTO = if (pais.uppercase() == "UK") {
+    StoreSettingsDTO(
+        nomeEstabelecimento = "London Met",
+        mensagemRodapeTicket = "Thank you for visiting!",
+        pais = "UK",
+        idioma = "en-GB",
+        moeda = "GBP",
+        simboloMoeda = "£",
+        fusoHorario = "Europe/London",
+        metodosPagamento = DEFAULT_UK_METHODS
+    )
+} else {
+    StoreSettingsDTO(
+        nomeEstabelecimento = "MesaDigital Pro",
+        mensagemRodapeTicket = "Obrigado pela preferencia!",
+        pais = "BR",
+        idioma = "pt-BR",
+        moeda = "BRL",
+        simboloMoeda = "R$",
+        fusoHorario = "America/Sao_Paulo",
+        metodosPagamento = DEFAULT_BR_METHODS
+    )
+}
+
+/**
+ * Loads the store's configured ZoneId inside an active Exposed transaction.
+ * Falls back safely to America/Sao_Paulo.
+ */
+fun loadStoreZone(lojaUuid: UUID): ZoneId {
+    val raw = ConfiguracoesSistema.selectAll()
+        .where { ConfiguracoesSistema.lojaId eq lojaUuid }
+        .singleOrNull()
+        ?.get(ConfiguracoesSistema.integracoesJson)
+    val regionObj = parseConfigJsonObject(raw)[REGION_JSON_KEY]?.let {
+        runCatching { it.jsonObject }.getOrNull()
+    }
+    val tz = regionObj?.get("fuso_horario")?.jsonPrimitive?.contentOrNull?.trim()
+    return if (!tz.isNullOrBlank()) {
+        runCatching { ZoneId.of(tz) }.getOrDefault(ZoneId.of("America/Sao_Paulo"))
+    } else {
+        ZoneId.of("America/Sao_Paulo")
+    }
+}
+
+/**
+ * Loads full store settings inside an active Exposed transaction.
+ */
+fun loadStoreSettings(lojaUuid: UUID): StoreSettingsDTO {
+    val lojaNome = Lojas.selectAll()
+        .where { Lojas.id eq lojaUuid }
+        .singleOrNull()
+        ?.get(Lojas.nome)
+        ?.takeIf { it.isNotBlank() }
+        ?: "MesaDigital Pro"
+
+    val cfgRow = ConfiguracoesSistema.selectAll()
+        .where { ConfiguracoesSistema.lojaId eq lojaUuid }
+        .singleOrNull()
+
+    val rootObj = parseConfigJsonObject(cfgRow?.get(ConfiguracoesSistema.integracoesJson))
+    val regionObj = rootObj[REGION_JSON_KEY]?.let {
+        runCatching { it.jsonObject }.getOrNull()
+    }
+
+    val pais = regionObj?.get("pais")?.jsonPrimitive?.contentOrNull?.uppercase()
+        ?.takeIf { it in VALID_COUNTRIES } ?: "BR"
+    val preset = regionPresetDefaults(pais)
+
+    val idioma = regionObj?.get("idioma")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: preset.idioma
+    val moeda = regionObj?.get("moeda")?.jsonPrimitive?.contentOrNull?.uppercase()?.takeIf { it.isNotBlank() } ?: preset.moeda
+    val simboloMoeda = regionObj?.get("simbolo_moeda")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: preset.simboloMoeda
+    val fusoHorario = regionObj?.get("fuso_horario")?.jsonPrimitive?.contentOrNull?.takeIf { raw ->
+        raw.isNotBlank() && runCatching { ZoneId.of(raw) }.isSuccess
+    } ?: preset.fusoHorario
+
+    val metodosPagamento = regionObj?.get("metodos_pagamento")?.let { el ->
+        runCatching {
+            el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase()?.trim() }
+                .filter { it in VALID_PAYMENT_METHODS }
+                .distinct()
+        }.getOrNull()
+    }?.takeIf { it.isNotEmpty() } ?: preset.metodosPagamento
+
+    val nomeEstabelecimento = cfgRow?.get(ConfiguracoesSistema.nomeEstabelecimento)
+        ?.takeIf { it.isNotBlank() } ?: lojaNome
+    val mensagemRodape = cfgRow?.get(ConfiguracoesSistema.mensagemRodapeTicket)
+        ?.takeIf { it.isNotBlank() } ?: preset.mensagemRodapeTicket
+    val gorjetaPadrao = cfgRow?.get(ConfiguracoesSistema.gorjetaPadraoSugerida) ?: 10
+    val descontoMax = cfgRow?.get(ConfiguracoesSistema.permiteDescontoMaximoPercentual)?.toDouble() ?: 20.0
+
+    return StoreSettingsDTO(
+        nomeEstabelecimento = nomeEstabelecimento,
+        mensagemRodapeTicket = mensagemRodape,
+        pais = pais,
+        idioma = idioma,
+        moeda = moeda,
+        simboloMoeda = simboloMoeda,
+        fusoHorario = fusoHorario,
+        metodosPagamento = metodosPagamento,
+        gorjetaPadraoSugerida = gorjetaPadrao,
+        permiteDescontoMaximoPercentual = descontoMax
+    )
+}
+
+fun Route.configuracoesRoutes() {
+    authenticate("auth-jwt") {
+        route("/api/configuracoes") {
+
+            // GET /api/configuracoes - Available to any authenticated user of the store
+            get {
+                val principal = call.requireRoles() ?: return@get
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+
+                try {
+                    val settings = dbQuery { loadStoreSettings(lojaUuid) }
+                    call.respond(ApiResponse(success = true, data = settings))
+                } catch (e: Exception) {
+                    call.application.log.error("Error loading store settings", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<StoreSettingsDTO>(success = false, error = "Erro ao carregar configurações")
+                    )
+                }
+            }
+
+            // PUT /api/configuracoes - Admin / Gerente only
+            put {
+                val principal = call.requireRoles("admin", "gerente") ?: return@put
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+
+                val req = try {
+                    call.receive<UpdateStoreSettingsRequest>()
+                } catch (_: Exception) {
+                    return@put call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<StoreSettingsDTO>(success = false, error = "Dados inválidos")
+                    )
+                }
+
+                try {
+                    val (status, result) = dbQuery {
+                        val current = loadStoreSettings(lojaUuid)
+
+                        val targetPais = req.pais?.trim()?.uppercase() ?: current.pais
+                        if (targetPais !in VALID_COUNTRIES) {
+                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "País inválido. Use BR ou UK."
+                            )
+                        }
+
+                        val countryChanged = targetPais != current.pais
+                        val preset = regionPresetDefaults(targetPais)
+
+                        val targetIdioma = req.idioma?.trim()?.takeIf { it.isNotBlank() }
+                            ?: if (countryChanged) preset.idioma else current.idioma
+                        val targetMoeda = req.moeda?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+                            ?: if (countryChanged) preset.moeda else current.moeda
+                        val targetSimbolo = req.simboloMoeda?.trim()?.takeIf { it.isNotBlank() }
+                            ?: if (countryChanged) preset.simboloMoeda else current.simboloMoeda
+                        val targetFuso = req.fusoHorario?.trim()?.takeIf { it.isNotBlank() }
+                            ?: if (countryChanged) preset.fusoHorario else current.fusoHorario
+
+                        if (runCatching { ZoneId.of(targetFuso) }.isFailure) {
+                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "Fuso horário inválido: $targetFuso"
+                            )
+                        }
+
+                        val rawMethods = req.metodosPagamento
+                            ?: if (countryChanged) preset.metodosPagamento else current.metodosPagamento
+                        val targetMethods = rawMethods
+                            .map { it.trim().lowercase() }
+                            .filter { it in VALID_PAYMENT_METHODS }
+                            .distinct()
+                        if (targetMethods.isEmpty()) {
+                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "Selecione ao menos uma forma de pagamento válida."
+                            )
+                        }
+
+                        val targetTip = req.gorjetaPadraoSugerida ?: current.gorjetaPadraoSugerida
+                        if (targetTip !in 0..30) {
+                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "Gorjeta sugerida deve estar entre 0% e 30%."
+                            )
+                        }
+
+                        val targetMaxDiscount = req.permiteDescontoMaximoPercentual
+                            ?: current.permiteDescontoMaximoPercentual
+                        if (targetMaxDiscount < 0.0 || targetMaxDiscount > 100.0) {
+                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "Desconto máximo deve estar entre 0% e 100%."
+                            )
+                        }
+
+                        val targetNome = req.nomeEstabelecimento?.trim()?.takeIf { it.isNotBlank() }
+                            ?: current.nomeEstabelecimento
+                        val targetRodape = req.mensagemRodapeTicket?.trim()?.takeIf { it.isNotBlank() }
+                            ?: if (countryChanged) preset.mensagemRodapeTicket else current.mensagemRodapeTicket
+
+                        // CRITICAL: Merge only "regiao" inside integracoes_json to preserve other keys
+                        val existing = ConfiguracoesSistema.selectAll()
+                            .where { ConfiguracoesSistema.lojaId eq lojaUuid }
+                            .singleOrNull()
+                        val existingJson = parseConfigJsonObject(existing?.get(ConfiguracoesSistema.integracoesJson))
+                        val merged = existingJson.toMutableMap()
+                        val regionMap = linkedMapOf<String, JsonElement>(
+                            "pais" to JsonPrimitive(targetPais),
+                            "idioma" to JsonPrimitive(targetIdioma),
+                            "moeda" to JsonPrimitive(targetMoeda),
+                            "simbolo_moeda" to JsonPrimitive(targetSimbolo),
+                            "fuso_horario" to JsonPrimitive(targetFuso),
+                            "metodos_pagamento" to JsonArray(targetMethods.map { JsonPrimitive(it) })
+                        )
+                        merged[REGION_JSON_KEY] = JsonObject(regionMap)
+                        val serialized = configJson.encodeToString(JsonObject(merged))
+                        val now = Instant.now()
+                        val maxDiscBd = BigDecimal.valueOf(targetMaxDiscount).setScale(2, RoundingMode.HALF_UP)
+
+                        if (existing == null) {
+                            ConfiguracoesSistema.insert {
+                                it[id] = UUID.randomUUID()
+                                it[lojaId] = lojaUuid
+                                it[nomeEstabelecimento] = targetNome
+                                it[mensagemRodapeTicket] = targetRodape
+                                it[gorjetaPadraoSugerida] = targetTip
+                                it[permiteDescontoMaximoPercentual] = maxDiscBd
+                                it[integracoesJson] = serialized
+                                it[updatedAt] = now
+                                it[updatedPor] = userUuid
+                            }
+                        } else {
+                            ConfiguracoesSistema.update({ ConfiguracoesSistema.lojaId eq lojaUuid }) {
+                                it[nomeEstabelecimento] = targetNome
+                                it[mensagemRodapeTicket] = targetRodape
+                                it[gorjetaPadraoSugerida] = targetTip
+                                it[permiteDescontoMaximoPercentual] = maxDiscBd
+                                it[integracoesJson] = serialized
+                                it[updatedAt] = now
+                                it[updatedPor] = userUuid
+                            }
+                        }
+
+                        // Keep lojas.nome in sync
+                        Lojas.update({ Lojas.id eq lojaUuid }) {
+                            it[nome] = targetNome
+                            it[updatedAt] = now
+                        }
+
+                        Auditoria.insert {
+                            it[id] = UUID.randomUUID()
+                            it[lojaId] = lojaUuid
+                            it[tipo] = "update"
+                            it[tabelaAfetada] = "configuracoes_sistema"
+                            it[usuarioId] = userUuid
+                            it[usuarioNome] = principal.getNome()
+                            it[perfilUsuario] = principal.getPerfil()
+                            it[descricao] = "Configurações atualizadas: $targetPais ($targetIdioma / $targetMoeda / $targetFuso)"
+                            it[createdAt] = now
+                        }
+
+                        val saved = StoreSettingsDTO(
+                            nomeEstabelecimento = targetNome,
+                            mensagemRodapeTicket = targetRodape,
+                            pais = targetPais,
+                            idioma = targetIdioma,
+                            moeda = targetMoeda,
+                            simboloMoeda = targetSimbolo,
+                            fusoHorario = targetFuso,
+                            metodosPagamento = targetMethods,
+                            gorjetaPadraoSugerida = targetTip,
+                            permiteDescontoMaximoPercentual = maxDiscBd.toDouble()
+                        )
+                        HttpStatusCode.OK to ApiResponse(
+                            success = true,
+                            data = saved,
+                            message = if (targetIdioma.startsWith("en")) "Settings saved!" else "Configurações salvas!"
+                        )
+                    }
+
+                    if (status == HttpStatusCode.OK && result.data != null) {
+                        val d = result.data
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(
+                                type = "settings_updated",
+                                lojaId = lojaUuid.toString(),
+                                payload = mapOf(
+                                    "pais" to d.pais,
+                                    "idioma" to d.idioma,
+                                    "moeda" to d.moeda,
+                                    "simboloMoeda" to d.simboloMoeda
+                                )
+                            ),
+                            targetRoles = null
+                        )
+                    }
+                    call.respond(status, result)
+                } catch (e: Exception) {
+                    call.application.log.error("Error updating store settings", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<StoreSettingsDTO>(success = false, error = "Erro ao salvar configurações")
+                    )
+                }
+            }
+        }
+    }
+}
+

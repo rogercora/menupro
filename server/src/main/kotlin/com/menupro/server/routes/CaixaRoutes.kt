@@ -143,9 +143,10 @@ data class TransacoesResumoDTO(
     val transacoes: List<TransacaoDTO> = emptyList()
 )
 
-private val APP_CAIXA_ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
-private val horaFormatter = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(APP_CAIXA_ZONE)
-private val txDateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(APP_CAIXA_ZONE)
+private fun caixaHoraFormatter(zone: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(zone)
+private fun caixaTxDateFormatter(zone: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zone)
 
 fun Route.caixaRoutes() {
     authenticate("auth-jwt") {
@@ -196,7 +197,9 @@ fun Route.caixaRoutes() {
 
                 try {
                     val pedidos = dbQuery {
-                        val inicio = if (apenasHoje) resolveExpedienteStart(lojaUuid) else null
+                        val storeZone = loadStoreZone(lojaUuid)
+                        val horaFmt = caixaHoraFormatter(storeZone)
+                        val inicio = if (apenasHoje) resolveExpedienteStart(lojaUuid, storeZone) else null
 
                         var query = Pedidos
                             .leftJoin(Mesas, { Pedidos.mesaId }, { Mesas.id })
@@ -264,7 +267,7 @@ fun Route.caixaRoutes() {
                                     gorjetaIncluida = pRow[Pagamentos.gorjetaIncluida].toDouble(),
                                     valorTotalCobrado = pRow[Pagamentos.valorTotalCobrado].toDouble(),
                                     status = pRow[Pagamentos.status],
-                                    horaConfirmacao = pRow[Pagamentos.horaConfirmacao]?.let { horaFormatter.format(it) }
+                                    horaConfirmacao = pRow[Pagamentos.horaConfirmacao]?.let { horaFmt.format(it) }
                                 )
                             }
                             val statusPag = row[Pedidos.statusPagamento]
@@ -305,9 +308,9 @@ fun Route.caixaRoutes() {
                                 valorPago = valorPago,
                                 valorRestante = valorRestante,
                                 gorjetaTotal = gorjetaTotal,
-                                horaPedido = horaFormatter.format(row[Pedidos.horaPedido]),
+                                horaPedido = horaFmt.format(row[Pedidos.horaPedido]),
                                 formaPagamento = row[Pedidos.formaPagamento],
-                                pagoEm = row[Pedidos.pagoEm]?.let { horaFormatter.format(it) },
+                                pagoEm = row[Pedidos.pagoEm]?.let { horaFmt.format(it) },
                                 pagamentos = paymentDTOs,
                                 pendenciaSemPagamento = walkoutPending,
                                 mesaOrigemPendencia = exMesaOrigem,
@@ -340,6 +343,7 @@ fun Route.caixaRoutes() {
 
                 try {
                     val list = dbQuery {
+                        val horaFmt = caixaHoraFormatter(loadStoreZone(lojaUuid))
                         Pagamentos.selectAll()
                             .where { (Pagamentos.lojaId eq lojaUuid) and (Pagamentos.pedidoId eq pedidoUuid) }
                             .orderBy(Pagamentos.horaSolicitacao, SortOrder.ASC)
@@ -353,7 +357,7 @@ fun Route.caixaRoutes() {
                                     gorjetaIncluida = pRow[Pagamentos.gorjetaIncluida].toDouble(),
                                     valorTotalCobrado = pRow[Pagamentos.valorTotalCobrado].toDouble(),
                                     status = pRow[Pagamentos.status],
-                                    horaConfirmacao = pRow[Pagamentos.horaConfirmacao]?.let { horaFormatter.format(it) }
+                                    horaConfirmacao = pRow[Pagamentos.horaConfirmacao]?.let { horaFmt.format(it) }
                                 )
                             }
                     }
@@ -571,7 +575,7 @@ fun Route.caixaRoutes() {
 
                         // Accumulate tips in daily pool (turno = "geral")
                         if (gorjetaBd > BigDecimal.ZERO) {
-                            val hoje = LocalDate.now(APP_CAIXA_ZONE)
+                            val hoje = LocalDate.now(loadStoreZone(lojaUuid))
                             val garconsAtivos = resolveActiveTipParticipants(lojaUuid).size
 
                             val existingTipPool = Gorjetas.selectAll()
@@ -740,15 +744,17 @@ fun Route.caixaRoutes() {
 
                 try {
                     val resumo = dbQuery {
-                        val today = LocalDate.now(APP_CAIXA_ZONE)
+                        val storeZone = loadStoreZone(lojaUuid)
+                        val txFmt = caixaTxDateFormatter(storeZone)
+                        val today = LocalDate.now(storeZone)
                         val (startInstant, endInstant) = when (periodo) {
-                            "hoje" -> resolveExpedienteStart(lojaUuid) to null
-                            "7d" -> today.minusDays(6).atStartOfDay(APP_CAIXA_ZONE).toInstant() to null
-                            "30d" -> today.minusDays(29).atStartOfDay(APP_CAIXA_ZONE).toInstant() to null
+                            "hoje" -> resolveExpedienteStart(lojaUuid, storeZone) to null
+                            "7d" -> today.minusDays(6).atStartOfDay(storeZone).toInstant() to null
+                            "30d" -> today.minusDays(29).atStartOfDay(storeZone).toInstant() to null
                             "mes_anterior" -> {
-                                val prevMonth = YearMonth.now(APP_CAIXA_ZONE).minusMonths(1)
-                                prevMonth.atDay(1).atStartOfDay(APP_CAIXA_ZONE).toInstant() to
-                                    prevMonth.plusMonths(1).atDay(1).atStartOfDay(APP_CAIXA_ZONE).toInstant()
+                                val prevMonth = YearMonth.now(storeZone).minusMonths(1)
+                                prevMonth.atDay(1).atStartOfDay(storeZone).toInstant() to
+                                    prevMonth.plusMonths(1).atDay(1).atStartOfDay(storeZone).toInstant()
                             }
                             else -> null to null
                         }
@@ -813,7 +819,7 @@ fun Route.caixaRoutes() {
                                 valorPago = pRow[Pagamentos.valor].toDouble(),
                                 gorjetaIncluida = pRow[Pagamentos.gorjetaIncluida].toDouble(),
                                 valorTotalCobrado = pRow[Pagamentos.valorTotalCobrado].toDouble(),
-                                dataHora = txDateFormatter.format(ts),
+                                dataHora = txFmt.format(ts),
                                 timestampMs = ts.toEpochMilli(),
                                 status = pRow[Pagamentos.status]
                             )
@@ -842,7 +848,7 @@ fun Route.caixaRoutes() {
                                 valorPago = total,
                                 gorjetaIncluida = 0.0,
                                 valorTotalCobrado = total,
-                                dataHora = txDateFormatter.format(ts),
+                                dataHora = txFmt.format(ts),
                                 timestampMs = ts.toEpochMilli(),
                                 status = "confirmado"
                             )

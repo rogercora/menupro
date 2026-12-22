@@ -41,8 +41,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
-private val DEL_ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
-private val delDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(DEL_ZONE)
+private fun delDateFmt(zone: ZoneId): DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zone)
 private val deliveryJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 private fun normalizePhoneDigits(raw: String): String = raw.filter { it.isDigit() }
@@ -300,6 +299,7 @@ private val OPEN_COURIER_ROUTE_STATUSES = listOf("saiu_para_entrega", "chegou_no
 private val DELIVERY_STAFF_AND_COURIER_ROLES = setOf("caixa", "gerente", "admin", "entregador")
 
 private fun loadEnrichedCouriers(lojaUuid: UUID): List<EntregadorDTO> {
+    val delDateFormatter = delDateFmt(loadStoreZone(lojaUuid))
     val rows = Entregadores.selectAll()
         .where { Entregadores.lojaId eq lojaUuid }
         .toList()
@@ -435,6 +435,7 @@ private fun resolveTargetCourierId(
 
 private fun mapRotasToDTO(rotas: List<ResultRow>): List<DeliveryRotaDTO> {
     if (rotas.isEmpty()) return emptyList()
+    val delDateFormatter = delDateFmt(loadStoreZone(rotas.first()[RotasEntrega.lojaId]))
 
     val pedidoIds = rotas.map { it[RotasEntrega.pedidoId] }.distinct()
     val pedidosMap = Pedidos.selectAll()
@@ -1459,7 +1460,7 @@ fun Route.deliveryRoutes() {
                                 it[createdAt] = now
                             }
                             if (tipBd > BigDecimal.ZERO) {
-                                val hoje = LocalDate.now(DEL_ZONE)
+                                val hoje = LocalDate.now(loadStoreZone(lojaUuid))
                                 val countPart = resolveActiveTipParticipants(lojaUuid).size
                                 val pool = Gorjetas.selectAll()
                                     .where { (Gorjetas.lojaId eq lojaUuid) and (Gorjetas.dataReferencia eq hoje) and (Gorjetas.turno eq "geral") }
@@ -1636,7 +1637,8 @@ fun Route.deliveryRoutes() {
                                 )
                             } else emptyList()
 
-                            val todayStart = LocalDate.now(DEL_ZONE).atStartOfDay(DEL_ZONE).toInstant()
+                            val storeZone = loadStoreZone(lojaUuid)
+                            val todayStart = LocalDate.now(storeZone).atStartOfDay(storeZone).toInstant()
                             val doneToday = if (targetId != null) {
                                 RotasEntrega.selectAll()
                                     .where {

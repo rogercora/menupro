@@ -48,6 +48,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -227,15 +228,15 @@ fun CategoriesManagementScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Gerenciar Categorias") },
+                title = { Text(t("Gerenciar Categorias", "Manage Categories")) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadCategories() }) {
-                        Icon(Icons.Default.Category, contentDescription = "Recarregar")
+                        Icon(Icons.Default.Category, contentDescription = t("Recarregar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -251,7 +252,7 @@ fun CategoriesManagementScreen(
                 onClick = { viewModel.showAddDialog() },
                 containerColor = Color(0xFFFF6B35)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
+                Icon(Icons.Default.Add, contentDescription = t("Adicionar", "Add"), tint = Color.White)
             }
         }
     ) { padding ->
@@ -286,7 +287,7 @@ fun CategoriesManagementScreen(
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            "Nenhuma categoria cadastrada",
+                            t("Nenhuma categoria cadastrada", "No categories yet"),
                             color = Color.White.copy(alpha = 0.7f)
                         )
                     }
@@ -402,7 +403,7 @@ private fun CategoryCard(
                     if (!category.ativa) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "INATIVA",
+                            text = t("INATIVA", "INACTIVE"),
                             fontSize = 10.sp,
                             color = Color.Red,
                             modifier = Modifier
@@ -424,7 +425,7 @@ private fun CategoryCard(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Ordem de exibição: ${category.ordemExibicao}",
+                    text = t("Ordem de exibição: ${category.ordemExibicao}", "Display order: ${category.ordemExibicao}"),
                     fontSize = 11.sp,
                     color = Color.White.copy(alpha = 0.6f)
                 )
@@ -433,14 +434,14 @@ private fun CategoryCard(
             IconButton(onClick = onEdit) {
                 Icon(
                     Icons.Default.Edit,
-                    contentDescription = "Editar",
+                    contentDescription = t("Editar", "Edit"),
                     tint = Color(0xFFFF6B35)
                 )
             }
             IconButton(onClick = { showDeleteConfirm = true }) {
                 Icon(
                     Icons.Default.Delete,
-                    contentDescription = "Excluir",
+                    contentDescription = t("Excluir", "Delete"),
                     tint = Color.Red
                 )
             }
@@ -450,16 +451,16 @@ private fun CategoryCard(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Confirmar exclusão") },
-            text = { Text("Deseja realmente excluir a categoria ${category.nome}?") },
+            title = { Text(t("Confirmar exclusão", "Confirm delete")) },
+            text = { Text(t("Deseja realmente excluir a categoria ${category.nome}?", "Delete category ${category.nome}?")) },
             confirmButton = {
                 TextButton(onClick = { showDeleteConfirm = false; onDelete() }) {
-                    Text("Excluir", color = Color.Red)
+                    Text(t("Excluir", "Delete"), color = Color.Red)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar")
+                    Text(t("Cancelar", "Cancel"))
                 }
             }
         )
@@ -489,13 +490,13 @@ private fun AddCategoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nova Categoria", color = Color.White) },
+        title = { Text(t("Nova Categoria", "New Category"), color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
-                    label = { Text("Nome") },
+                    label = { Text(t("Nome", "Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -503,14 +504,14 @@ private fun AddCategoryDialog(
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
-                    label = { Text("Descrição") },
+                    label = { Text(t("Descrição", "Description")) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = ordemExibicao,
                     onValueChange = { ordemExibicao = it.filter { c -> c.isDigit() || c == '-' } },
-                    label = { Text("Ordem de exibição") },
+                    label = { Text(t("Ordem de exibição", "Display order")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -518,7 +519,7 @@ private fun AddCategoryDialog(
                 OutlinedTextField(
                     value = imagemUrl,
                     onValueChange = { imagemUrl = it },
-                    label = { Text("URL da imagem (opcional)") },
+                    label = { Text(t("URL da imagem (opcional)", "Image URL (optional)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -538,12 +539,12 @@ private fun AddCategoryDialog(
                 enabled = nome.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Criar", color = Color.White)
+                Text(t("Criar", "Create"), color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )
@@ -579,13 +580,13 @@ private fun EditCategoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Categoria", color = Color.White) },
+        title = { Text(t("Editar Categoria", "Edit Category"), color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
-                    label = { Text("Nome") },
+                    label = { Text(t("Nome", "Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -593,14 +594,14 @@ private fun EditCategoryDialog(
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
-                    label = { Text("Descrição") },
+                    label = { Text(t("Descrição", "Description")) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
                 )
                 OutlinedTextField(
                     value = ordemExibicao,
                     onValueChange = { ordemExibicao = it.filter { c -> c.isDigit() || c == '-' } },
-                    label = { Text("Ordem de exibição") },
+                    label = { Text(t("Ordem de exibição", "Display order")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -608,13 +609,13 @@ private fun EditCategoryDialog(
                 OutlinedTextField(
                     value = imagemUrl,
                     onValueChange = { imagemUrl = it },
-                    label = { Text("URL da imagem (opcional)") },
+                    label = { Text(t("URL da imagem (opcional)", "Image URL (optional)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ativa", color = Color.White)
+                    Text(t("Ativa", "Active"), color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = ativa,
@@ -638,12 +639,12 @@ private fun EditCategoryDialog(
                 enabled = nome.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Salvar", color = Color.White)
+                Text(t("Salvar", "Save"), color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )

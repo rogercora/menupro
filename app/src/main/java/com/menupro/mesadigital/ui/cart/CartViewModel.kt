@@ -10,6 +10,7 @@ import com.menupro.mesadigital.data.model.SelectedVariation
 import com.menupro.mesadigital.network.PedidoApi
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.repository.MenuRepository
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -177,7 +178,7 @@ class CartViewModel @Inject constructor(
                     _state.update {
                         it.copy(
                             isLoadingOrders = false,
-                            error = exception.message ?: "Erro ao carregar pedidos"
+                            error = exception.message ?: AppLocaleManager.t("Erro ao carregar pedidos", "Failed to load orders")
                         )
                     }
                 }
@@ -192,7 +193,7 @@ class CartViewModel @Inject constructor(
 
         viewModelScope.launch {
             repository.createOrder(
-                clienteNome = currentState.customerName.ifBlank { "Mesa ${currentState.tableNumber}" },
+                clienteNome = currentState.customerName.ifBlank { AppLocaleManager.t("Mesa ${currentState.tableNumber}", "Table ${currentState.tableNumber}") },
                 mesaNumero = currentState.tableNumber,
                 items = currentState.items,
                 subtotal = currentState.subtotal,
@@ -220,7 +221,7 @@ class CartViewModel @Inject constructor(
                 }
                 loadTableOrders()
             }.onFailure { exception ->
-                _state.update { it.copy(isLoading = false, error = exception.message ?: "Erro ao enviar pedido") }
+                _state.update { it.copy(isLoading = false, error = exception.message ?: AppLocaleManager.t("Erro ao enviar pedido", "Failed to send order")) }
             }
         }
     }
@@ -233,7 +234,7 @@ class CartViewModel @Inject constructor(
                     _state.update { it.copy(actionMessage = msg) }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(error = err.message ?: "Erro ao chamar garçom") }
+                    _state.update { it.copy(error = err.message ?: AppLocaleManager.t("Erro ao chamar garçom", "Failed to call waiter")) }
                 }
         }
     }
@@ -242,7 +243,7 @@ class CartViewModel @Inject constructor(
         val currentState = _state.value
         if (currentState.tableOrders.isEmpty()) {
             _state.update {
-                it.copy(error = "Envie pelo menos um pedido antes de solicitar a conta.")
+                it.copy(error = AppLocaleManager.t("Envie pelo menos um pedido antes de solicitar a conta.", "Please place at least one order before requesting the bill."))
             }
             return
         }
@@ -253,7 +254,7 @@ class CartViewModel @Inject constructor(
                     _state.update { it.copy(actionMessage = msg) }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(error = err.message ?: "Erro ao solicitar a conta") }
+                    _state.update { it.copy(error = err.message ?: AppLocaleManager.t("Erro ao solicitar a conta", "Failed to request the bill")) }
                 }
         }
     }
@@ -278,7 +279,7 @@ class CartViewModel @Inject constructor(
                     _state.update {
                         it.copy(
                             isSubmittingFeedback = false,
-                            error = err.message ?: "Erro ao enviar avaliação"
+                            error = err.message ?: AppLocaleManager.t("Erro ao enviar avaliação", "Failed to submit feedback")
                         )
                     }
                 }

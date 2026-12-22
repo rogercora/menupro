@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.menupro.mesadigital.network.GorjetasOverviewApi
+import com.menupro.mesadigital.ui.i18n.t
 import java.text.NumberFormat
 
 @Composable
@@ -34,7 +35,7 @@ fun TipsPoolDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color(0xFF4CAF50))
                 Spacer(Modifier.width(8.dp))
-                Text("Pool de Gorjetas", fontWeight = FontWeight.Bold, color = Color.White)
+                Text(t("Pool de Gorjetas", "Tips Pool"), fontWeight = FontWeight.Bold, color = Color.White)
             }
         },
         text = {
@@ -52,7 +53,13 @@ fun TipsPoolDialog(
                         }
                     }
                     overview == null -> {
-                        Text("Não foi possível carregar os dados de gorjetas.", color = Color.Gray)
+                        Text(
+                            t(
+                                "Não foi possível carregar os dados de gorjetas.",
+                                "Could not load tips data."
+                            ),
+                            color = Color.Gray
+                        )
                     }
                     else -> {
                         val hoje = overview.hoje
@@ -71,14 +78,18 @@ fun TipsPoolDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Hoje (${hoje.dataReferencia})", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        t("Hoje (${hoje.dataReferencia})", "Today (${hoje.dataReferencia})"),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
                                         color = if (hoje.distribuido) Color(0xFF4CAF50).copy(alpha = 0.25f)
                                         else Color(0xFFFFA000).copy(alpha = 0.25f)
                                     ) {
                                         Text(
-                                            text = if (hoje.distribuido) "DISTRIBUÍDO" else "PENDENTE",
+                                            text = if (hoje.distribuido) t("DISTRIBUÍDO", "DISTRIBUTED") else t("PENDENTE", "PENDING"),
                                             color = if (hoje.distribuido) Color(0xFF81C784) else Color(0xFFFFCC80),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
@@ -96,7 +107,10 @@ fun TipsPoolDialog(
                                     Icon(Icons.Default.People, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        "${overview.garconsAtivos.size} garçom(ns) ativo(s) • ${currencyFormat.format(hoje.valorPorGarcom)} cada",
+                                        t(
+                                            "${overview.garconsAtivos.size} garçom(ns) ativo(s) • ${currencyFormat.format(hoje.valorPorGarcom)} cada",
+                                            "${overview.garconsAtivos.size} active waiter(s) • ${currencyFormat.format(hoje.valorPorGarcom)} each"
+                                        ),
                                         fontSize = 12.sp,
                                         color = Color.White.copy(alpha = 0.8f)
                                     )
@@ -105,7 +119,7 @@ fun TipsPoolDialog(
                         }
 
                         if (overview.garconsAtivos.isNotEmpty()) {
-                            Text("Garçons ativos:", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Text(t("Garçons ativos:", "Active waiters:"), color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                             overview.garconsAtivos.forEach { g ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -122,7 +136,7 @@ fun TipsPoolDialog(
 
                         if (overview.historico.isNotEmpty()) {
                             HorizontalDivider(color = Color.Gray.copy(alpha = 0.3f))
-                            Text("Histórico recente:", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Text(t("Histórico recente:", "Recent history:"), color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                             overview.historico.take(7).forEach { pool ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -161,13 +175,13 @@ fun TipsPoolDialog(
                     enabled = !isLoading,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
                 ) {
-                    Text("Distribuir Hoje", fontWeight = FontWeight.Bold)
+                    Text(t("Distribuir Hoje", "Distribute Today"), fontWeight = FontWeight.Bold)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fechar")
+                Text(t("Fechar", "Close"))
             }
         }
     )

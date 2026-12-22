@@ -54,6 +54,8 @@ import com.menupro.mesadigital.ui.admin.ProductsManagementScreen
 import com.menupro.mesadigital.ui.admin.CategoriesManagementScreen
 import com.menupro.mesadigital.ui.admin.FeedbackManagementScreen
 import com.menupro.mesadigital.ui.admin.OrdersManagementScreen
+import com.menupro.mesadigital.ui.admin.SettingsScreen
+import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.auth.LoginScreen
 import com.menupro.mesadigital.ui.auth.LoginViewModel
 import com.menupro.mesadigital.ui.cart.CartScreen
@@ -466,7 +468,7 @@ fun MesaDigitalNavHost(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Modo Pré-visualização (Mesa Cliente)",
+                                text = t("Modo Pré-visualização (Mesa Cliente)", "Preview Mode (Customer Table)"),
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp
@@ -482,7 +484,7 @@ fun MesaDigitalNavHost(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Voltar ao Admin", fontWeight = FontWeight.Bold)
+                            Text(t("Voltar ao Admin", "Back to Admin"), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -622,12 +624,12 @@ fun MesaDigitalNavHost(
             )
         }
         
-        // Placeholder screens for the remaining admin routes
+        // Remaining placeholder route: Reports
         composable(Routes.ADMIN_REPORTS) {
-            PlaceholderScreen(title = "Relatórios", onBack = { navController.popBackStack() })
+            PlaceholderScreen(title = t("Relatórios", "Reports"), onBack = { navController.popBackStack() })
         }
         composable(Routes.ADMIN_SETTINGS) {
-            PlaceholderScreen(title = "Configurações", onBack = { navController.popBackStack() })
+            SettingsScreen(onNavigateBack = { navController.popBackStack() })
         }
         
         // Manager - operational view (different from Admin)
@@ -648,6 +650,7 @@ fun MesaDigitalNavHost(
                 onNavigateToKiosk = { navController.navigate(Routes.ADMIN_KIOSK) },
                 onNavigateToPrinter = { navController.navigate(Routes.ADMIN_PRINTER) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
+                onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
                 onNavigateBack = if (fromAdmin) { { navController.popBackStack() } } else null,
                 onLogout = performLogout
             )
@@ -664,7 +667,7 @@ private fun PlaceholderScreen(title: String, onBack: () -> Unit) {
                 title = { Text(title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 }
             )
@@ -676,7 +679,7 @@ private fun PlaceholderScreen(title: String, onBack: () -> Unit) {
                 .padding(padding),
             contentAlignment = Alignment.Center
         ) {
-            Text("$title - Em desenvolvimento")
+            Text(t("$title - Em desenvolvimento", "$title - Coming soon"))
         }
     }
 }
@@ -713,13 +716,13 @@ private fun OrderSentScreen(
             )
             
             Text(
-                text = "Pedido Enviado!",
+                text = t("Pedido Enviado!", "Order Sent!"),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
             
             Text(
-                text = "Acompanhe o status em Meus Pedidos",
+                text = t("Acompanhe o status em Meus Pedidos", "Track your order status in My Orders"),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -730,7 +733,7 @@ private fun OrderSentScreen(
                 onClick = onBackToMenu,
                 modifier = Modifier.padding(horizontal = 32.dp)
             ) {
-                Text("Continuar Pedindo")
+                Text(t("Continuar Pedindo", "Keep Ordering"))
             }
         }
     }

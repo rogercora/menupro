@@ -25,6 +25,10 @@ import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.ExpedienteAtualApi
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.manager.CloseDayDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,13 +95,13 @@ class AdminDashboardViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isClosingDay = false,
                     showCloseDayDialog = false,
-                    successMessage = resp.message ?: "Dia encerrado com sucesso!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Dia encerrado com sucesso!", "Day closed successfully!")
                 )
                 loadExpediente()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isClosingDay = false,
-                    error = resp.error ?: "Erro ao encerrar o dia"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao encerrar o dia", "Failed to close the day")
                 )
             }
         }
@@ -147,7 +151,8 @@ fun AdminScreen(
     dashboardViewModel: AdminDashboardViewModel = hiltViewModel()
 ) {
     val dashState by dashboardViewModel.uiState.collectAsState()
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val appLocale = LocalAppLocale.current
+    val currencyFormat = remember(appLocale.idioma) { NumberFormat.getCurrencyInstance(appLocale.javaLocale) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(dashState.error) {
@@ -166,30 +171,30 @@ fun AdminScreen(
 
     // Operational items (quick access)
     val operationalItems = listOf(
-        AdminMenuItem("Mesa (Cliente)", "Pré-visualizar cardápio", Icons.Default.TabletAndroid, "mesa_preview", Color(0xFF2196F3)),
-        AdminMenuItem("Cozinha", "Ver fila de pedidos", Icons.Default.Restaurant, "kitchen", Color(0xFFFF9800)),
-        AdminMenuItem("Garçom", "Visão das mesas", Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
-        AdminMenuItem("Caixa", "Pagamentos", Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),
-        AdminMenuItem("Transações", "Histórico e 2ª via", Icons.Default.ReceiptLong, "transactions", Color(0xFF00BCD4)),
-        AdminMenuItem("Reservas", "Agenda de mesas", Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
-        AdminMenuItem("Delivery", "Entregas e entregadores", Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
-        AdminMenuItem("Entregador (Celular)", "Pré-visualizar entregas", Icons.Default.TwoWheeler, "courier_preview", Color(0xFF00BFA5)),
-        AdminMenuItem("Gerente", "Painel operacional", Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
+        AdminMenuItem(t("Mesa (Cliente)", "Table (Customer)"), t("Pré-visualizar cardápio", "Preview menu"), Icons.Default.TabletAndroid, "mesa_preview", Color(0xFF2196F3)),
+        AdminMenuItem(t("Cozinha", "Kitchen"), t("Ver fila de pedidos", "Order queue (KDS)"), Icons.Default.Restaurant, "kitchen", Color(0xFFFF9800)),
+        AdminMenuItem(t("Garçom", "Waiter"), t("Visão das mesas", "Floor & tables"), Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
+        AdminMenuItem(t("Caixa", "Till"), t("Pagamentos", "Payments & billing"), Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),
+        AdminMenuItem(t("Transações", "Transactions"), t("Histórico e 2ª via", "History & reprints"), Icons.Default.ReceiptLong, "transactions", Color(0xFF00BCD4)),
+        AdminMenuItem(t("Reservas", "Reservations"), t("Agenda de mesas", "Table bookings"), Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
+        AdminMenuItem(t("Delivery", "Delivery"), t("Entregas e entregadores", "Dispatch & couriers"), Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
+        AdminMenuItem(t("Entregador (Celular)", "Courier (Mobile)"), t("Pré-visualizar entregas", "Preview courier view"), Icons.Default.TwoWheeler, "courier_preview", Color(0xFF00BFA5)),
+        AdminMenuItem(t("Gerente", "Manager"), t("Painel operacional", "Operations panel"), Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
     )
     
     // Admin items (configuration)
     val adminItems = listOf(
-        AdminMenuItem("Usuários", "Gerenciar funcionários", Icons.Default.People, "users", Color(0xFF4CAF50)),
-        AdminMenuItem("Mesas", "Configurar mesas", Icons.Default.TableBar, "tables", Color(0xFF2196F3)),
-        AdminMenuItem("Produtos", "Cardápio e preços", Icons.Default.MenuBook, "products", Color(0xFFFF9800)),
-        AdminMenuItem("Categorias", "Organizar cardápio", Icons.Default.Category, "categories", Color(0xFF9C27B0)),
-        AdminMenuItem("Pedidos", "Histórico de pedidos", Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
-        AdminMenuItem("Avaliações", "Notas e comentários", Icons.Default.Star, "feedback", Color(0xFFFFB300)),
-        AdminMenuItem("Gorjetas", "Rateio e funcionários", Icons.Default.VolunteerActivism, "tips", Color(0xFF4CAF50)),
-        AdminMenuItem("Segurança Kiosk", "PIN híbrido e alertas", Icons.Default.Security, "kiosk", Color(0xFFF44336)),
-        AdminMenuItem("Impressora", "Térmica ESC/POS", Icons.Default.Print, "printer", Color(0xFF009688)),
-        AdminMenuItem("Relatórios", "Vendas e estatísticas", Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
-        AdminMenuItem("Configurações", "Sistema e loja", Icons.Default.Settings, "settings", Color(0xFF795548)),
+        AdminMenuItem(t("Usuários", "Users"), t("Gerenciar funcionários", "Manage staff"), Icons.Default.People, "users", Color(0xFF4CAF50)),
+        AdminMenuItem(t("Mesas", "Tables"), t("Configurar mesas", "Configure tables"), Icons.Default.TableBar, "tables", Color(0xFF2196F3)),
+        AdminMenuItem(t("Produtos", "Products"), t("Cardápio e preços", "Menu & prices"), Icons.Default.MenuBook, "products", Color(0xFFFF9800)),
+        AdminMenuItem(t("Categorias", "Categories"), t("Organizar cardápio", "Organise menu"), Icons.Default.Category, "categories", Color(0xFF9C27B0)),
+        AdminMenuItem(t("Pedidos", "Orders"), t("Histórico de pedidos", "Order history"), Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
+        AdminMenuItem(t("Avaliações", "Reviews"), t("Notas e comentários", "Ratings & feedback"), Icons.Default.Star, "feedback", Color(0xFFFFB300)),
+        AdminMenuItem(t("Gorjetas", "Tips"), t("Rateio e funcionários", "Tip pool & staff"), Icons.Default.VolunteerActivism, "tips", Color(0xFF4CAF50)),
+        AdminMenuItem(t("Segurança Kiosk", "Kiosk Security"), t("PIN híbrido e alertas", "PIN & alerts"), Icons.Default.Security, "kiosk", Color(0xFFF44336)),
+        AdminMenuItem(t("Impressora", "Printer"), t("Térmica ESC/POS", "Thermal ESC/POS"), Icons.Default.Print, "printer", Color(0xFF009688)),
+        AdminMenuItem(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
+        AdminMenuItem(t("Configurações", "Settings"), t("Idioma, moeda e loja", "Language, currency & store"), Icons.Default.Settings, "settings", Color(0xFF795548)),
     )
 
     Scaffold(
@@ -198,18 +203,18 @@ fun AdminScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("MesaDigital Pro", fontWeight = FontWeight.Bold)
-                        Text("Painel Administrativo", fontSize = 12.sp, color = Color.Gray)
+                        Text(appLocale.nomeEstabelecimento, fontWeight = FontWeight.Bold)
+                        Text(t("Painel Administrativo", "Admin Dashboard"), fontSize = 12.sp, color = Color.Gray)
                     }
                 },
                 actions = {
                     TextButton(onClick = { dashboardViewModel.openCloseDayDialog() }) {
                         Icon(Icons.Default.EventAvailable, contentDescription = null, tint = Color(0xFFFF6B35), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Encerrar Dia", color = Color(0xFFFF6B35), fontWeight = FontWeight.SemiBold)
+                        Text(t("Encerrar Dia", "Close Day"), color = Color(0xFFFF6B35), fontWeight = FontWeight.SemiBold)
                     }
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = "Sair", tint = Color.Red)
+                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -258,14 +263,17 @@ fun AdminScreen(
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF5252))
                                     Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = "$evasoesCount conta(s) sem pagamento (${currencyFormat.format(evasoesValor)})",
+                                        text = t(
+                                            "$evasoesCount conta(s) sem pagamento (${formatMoney(evasoesValor)})",
+                                            "$evasoesCount unpaid bill(s) (${formatMoney(evasoesValor)})"
+                                        ),
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp
                                     )
                                 }
                                 Text(
-                                    text = "Ver no Caixa →",
+                                    text = t("Ver no Caixa →", "View in Till →"),
                                     color = Color(0xFFFF8A80),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp
@@ -278,7 +286,7 @@ fun AdminScreen(
                 // Section: Operacional
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     Text(
-                        "Operacional",
+                        t("Operacional", "Operations"),
                         color = Color(0xFFFF6B35),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -308,7 +316,7 @@ fun AdminScreen(
                 // Section: Administração
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     Text(
-                        "Administração",
+                        t("Administração", "Administration"),
                         color = Color(0xFFFF6B35),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,

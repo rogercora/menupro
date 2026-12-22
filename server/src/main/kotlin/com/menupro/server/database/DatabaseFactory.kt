@@ -183,6 +183,149 @@ object DatabaseFactory {
                 }
             }
             conn.commit()
+
+            // Step 4: Idempotent 2nd multi-tenant store "London Met" (UK EN-GB / GBP £ — zero products so user adds their own café menu)
+            var londonLojaId: String? = null
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT id FROM lojas WHERE LOWER(email) = 'admin@londonmet.co.uk' LIMIT 1").use { rs ->
+                    if (rs.next()) londonLojaId = rs.getString("id")
+                }
+            }
+            if (londonLojaId == null) {
+                val newLojaId = java.util.UUID.randomUUID().toString()
+                conn.prepareStatement(
+                    """
+                    INSERT INTO lojas (id, nome, endereco, telefone, email, ativa)
+                    VALUES (?::uuid, 'London Met', '166-220 Holloway Rd, London N7 8DB, UK', '+44 20 7133 4200', 'admin@londonmet.co.uk', true)
+                    """.trimIndent()
+                ).use { ps ->
+                    ps.setString(1, newLojaId)
+                    ps.executeUpdate()
+                }
+                londonLojaId = newLojaId
+            }
+
+            val lmLoja = londonLojaId!!
+            var hasLmConfig = false
+            conn.prepareStatement(
+                "SELECT id FROM configuracoes_sistema WHERE loja_id = ?::uuid LIMIT 1"
+            ).use { ps ->
+                ps.setString(1, lmLoja)
+                ps.executeQuery().use { rs ->
+                    hasLmConfig = rs.next()
+                }
+            }
+            if (!hasLmConfig) {
+                val ukRegionJson = """{"regiao":{"pais":"UK","idioma":"en-GB","moeda":"GBP","simbolo_moeda":"£","fuso_horario":"Europe/London","metodos_pagamento":["credito","debito","dinheiro","voucher"]}}"""
+                conn.prepareStatement(
+                    """
+                    INSERT INTO configuracoes_sistema (id, loja_id, nome_estabelecimento, mensagem_rodape_ticket, gorjeta_padrao_sugerida, permite_desconto_maximo_percentual, integracoes_json)
+                    VALUES (?::uuid, ?::uuid, 'London Met', 'Thank you for visiting London Met!', 10, 20.00, ?::jsonb)
+                    """.trimIndent()
+                ).use { ps ->
+                    ps.setString(1, java.util.UUID.randomUUID().toString())
+                    ps.setString(2, lmLoja)
+                    ps.setString(3, ukRegionJson)
+                    ps.executeUpdate()
+                }
+            }
+
+            val ukUsers = listOf(
+                Triple("admin@londonmet.co.uk", "Admin London Met", "admin"),
+                Triple("manager@londonmet.co.uk", "Manager London Met", "gerente"),
+                Triple("kitchen@londonmet.co.uk", "Kitchen London Met", "cheff"),
+                Triple("waiter@londonmet.co.uk", "Waiter London Met", "garcom"),
+                Triple("cashier@londonmet.co.uk", "Cashier London Met", "caixa"),
+                Triple("table@londonmet.co.uk", "Table Tablet", "cliente_mesa"),
+                Triple("courier@londonmet.co.uk", "Courier London Met", "entregador")
+            )
+            var lmCourierUserId: String? = null
+            for ((email, nome, perfil) in ukUsers) {
+                var existingUserId: String? = null
+                conn.prepareStatement(
+                    "SELECT id FROM usuarios WHERE loja_id = ?::uuid AND LOWER(email) = LOWER(?) LIMIT 1"
+                ).use { ps ->
+                    ps.setString(1, lmLoja)
+                    ps.setString(2, email)
+                    ps.executeQuery().use { rs ->
+                        if (rs.next()) existingUserId = rs.getString("id")
+                    }
+                }
+                if (existingUserId == null) {
+                    val uid = java.util.UUID.randomUUID().toString()
+                    conn.prepareStatement(
+                        """
+                        INSERT INTO usuarios (id, loja_id, email, nome, perfil, senha_hash, ativo)
+                        VALUES (?::uuid, ?::uuid, ?, ?, ?::perfil_usuario, ?, true)
+                        """.trimIndent()
+                    ).use { ps ->
+                        ps.setString(1, uid)
+                        ps.setString(2, lmLoja)
+                        ps.setString(3, email)
+                        ps.setString(4, nome)
+                        ps.setString(5, perfil)
+                        ps.setString(6, demoPasswordHash)
+                        ps.executeUpdate()
+                    }
+                    existingUserId = uid
+                }
+                if (perfil == "entregador") {
+                    lmCourierUserId = existingUserId
+                }
+            }
+
+            if (lmCourierUserId != null) {
+                var hasLmCourier = false
+                conn.prepareStatement(
+                    "SELECT id FROM entregadores WHERE loja_id = ?::uuid AND usuario_id = ?::uuid LIMIT 1"
+                ).use { ps ->
+                    ps.setString(1, lmLoja)
+                    ps.setString(2, lmCourierUserId)
+                    ps.executeQuery().use { rs ->
+                        hasLmCourier = rs.next()
+                    }
+                }
+                if (!hasLmCourier) {
+                    conn.prepareStatement(
+                        """
+                        INSERT INTO entregadores (id, loja_id, usuario_id, nome, telefone, email, tipo_veiculo, ativo, disponivel, disponivel_desde, max_pedidos_simultaneos)
+                        VALUES (?::uuid, ?::uuid, ?::uuid, 'Courier London Met', '+44 7700 900001', 'courier@londonmet.co.uk', 'Bike', true, true, CURRENT_TIMESTAMP, 3)
+                        """.trimIndent()
+                    ).use { ps ->
+                        ps.setString(1, java.util.UUID.randomUUID().toString())
+                        ps.setString(2, lmLoja)
+                        ps.setString(3, lmCourierUserId)
+                        ps.executeUpdate()
+                    }
+                }
+            }
+
+            var lmTableCount = 0
+            conn.prepareStatement(
+                "SELECT COUNT(*) FROM mesas WHERE loja_id = ?::uuid"
+            ).use { ps ->
+                ps.setString(1, lmLoja)
+                ps.executeQuery().use { rs ->
+                    if (rs.next()) lmTableCount = rs.getInt(1)
+                }
+            }
+            if (lmTableCount == 0) {
+                for (num in 1..8) {
+                    conn.prepareStatement(
+                        """
+                        INSERT INTO mesas (id, loja_id, numero, status, capacidade, localizacao, qr_code_identificador, ativa)
+                        VALUES (?::uuid, ?::uuid, ?, 'livre'::status_mesa, 4, 'Main Floor', ?, true)
+                        """.trimIndent()
+                    ).use { ps ->
+                        ps.setString(1, java.util.UUID.randomUUID().toString())
+                        ps.setString(2, lmLoja)
+                        ps.setInt(3, num)
+                        ps.setString(4, "LM-TABLE-$num")
+                        ps.executeUpdate()
+                    }
+                }
+            }
+            conn.commit()
         }
 
         println("✅ Connected to PostgreSQL at $dbUrl")

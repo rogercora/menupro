@@ -14,17 +14,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
-import com.menupro.mesadigital.R
 import com.menupro.mesadigital.data.model.Product
 import com.menupro.mesadigital.kiosk.KioskExitDialog
 import com.menupro.mesadigital.ui.MainActivity
 import com.menupro.mesadigital.ui.cart.CartViewModel
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.orders.FeedbackDialog
 import com.menupro.mesadigital.ui.orders.SplitBillDialog
 import com.menupro.mesadigital.ui.waiter.CallWaiterDialog
@@ -74,7 +75,7 @@ fun MenuScreen(
     LaunchedEffect(showAddedMessage) {
         if (showAddedMessage) {
             snackbarHostState.showSnackbar(
-                message = "Item adicionado ao carrinho!",
+                message = AppLocaleManager.t("Item adicionado ao carrinho!", "Item added to basket!"),
                 duration = SnackbarDuration.Short
             )
             showAddedMessage = false
@@ -124,21 +125,30 @@ fun MenuScreen(
         val totalOpen = cartState.tableOrders.sumOf { it.total }
         AlertDialog(
             onDismissRequest = { showPayBillDialog = false },
-            title = { Text("Pagar Conta • Mesa ${cartState.tableNumber}") },
+            title = { Text(t("Pagar Conta • Mesa ${cartState.tableNumber}", "Pay Bill • Table ${cartState.tableNumber}")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Você possui ${cartState.tableOrders.size} pedido(s) em aberto.",
+                        t(
+                            "Você possui ${cartState.tableOrders.size} pedido(s) em aberto.",
+                            "You have ${cartState.tableOrders.size} open order(s)."
+                        ),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        "Total em aberto: R$ %.2f".format(totalOpen),
+                        t(
+                            "Total em aberto: ${formatMoney(totalOpen)}",
+                            "Outstanding total: ${formatMoney(totalOpen)}"
+                        ),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        "Deseja pedir o fechamento da conta agora ou dividir entre as pessoas da mesa?",
+                        t(
+                            "Deseja pedir o fechamento da conta agora ou dividir entre as pessoas da mesa?",
+                            "Would you like to request the bill now or split it between the table?"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -151,7 +161,7 @@ fun MenuScreen(
                 }) {
                     Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Pedir Conta")
+                    Text(t("Pedir Conta", "Request Bill"))
                 }
             },
             dismissButton = {
@@ -160,10 +170,10 @@ fun MenuScreen(
                         showPayBillDialog = false
                         showSplitBillDialog = true
                     }) {
-                        Text("Dividir Conta")
+                        Text(t("Dividir Conta", "Split Bill"))
                     }
                     TextButton(onClick = { showPayBillDialog = false }) {
-                        Text("Cancelar")
+                        Text(t("Cancelar", "Cancel"))
                     }
                 }
             }
@@ -219,7 +229,10 @@ fun MenuScreen(
                     tabletId = "mesa-${cartState.tableNumber}",
                     tipo = "tentativa_sair_app",
                     nivel = "critico",
-                    descricao = "3 tentativas incorretas de PIN de saída do Kiosk na Mesa ${cartState.tableNumber}.",
+                    descricao = AppLocaleManager.t(
+                        "3 tentativas incorretas de PIN de saída do Kiosk na Mesa ${cartState.tableNumber}.",
+                        "3 incorrect Kiosk exit PIN attempts at Table ${cartState.tableNumber}."
+                    ),
                     tentativasAcumuladas = attempts
                 )
             },
@@ -251,11 +264,12 @@ fun MenuScreen(
                         }
                     ) {
                         Text(
-                            text = stringResource(R.string.menu_cardapio),
+                            text = t("Cardápio", "Menu"),
                             fontWeight = FontWeight.Bold
                         )
+                        val tableLabel = t("Mesa ${cartState.tableNumber}", "Table ${cartState.tableNumber}")
                         val infoText = buildString {
-                            append("Mesa ${cartState.tableNumber}")
+                            append(tableLabel)
                             if (cartState.customerName.isNotBlank()) {
                                 append(" • ${cartState.customerName}")
                             }
@@ -270,7 +284,7 @@ fun MenuScreen(
                 navigationIcon = {
                     if (showBackButton) {
                         IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                            Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                         }
                     }
                 },
@@ -287,7 +301,7 @@ fun MenuScreen(
                         ) {
                             Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Pagar Conta", fontWeight = FontWeight.Bold)
+                            Text(t("Pagar Conta", "Pay Bill"), fontWeight = FontWeight.Bold)
                         }
                     }
                 },
@@ -314,7 +328,7 @@ fun MenuScreen(
                     ) {
                         Icon(Icons.Default.Notifications, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.menu_chamar_garcom))
+                        Text(t("Chamar Garçom", "Call Waiter"))
                     }
 
                     if (onNavigateToOrders != null) {
@@ -324,7 +338,7 @@ fun MenuScreen(
                         ) {
                             Icon(Icons.Default.Receipt, null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.menu_meus_pedidos))
+                            Text(t("Meus Pedidos", "My Orders"))
                             if (cartState.openOrderCount > 0) {
                                 Spacer(Modifier.width(4.dp))
                                 Badge { Text("${cartState.openOrderCount}") }
@@ -339,8 +353,11 @@ fun MenuScreen(
                         Icon(Icons.Default.ShoppingCart, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (cartState.itemCount > 0) "Ver Carrinho (${cartState.itemCount})"
-                            else "Ver Carrinho"
+                            if (cartState.itemCount > 0) {
+                                t("Ver Carrinho (${cartState.itemCount})", "View Basket (${cartState.itemCount})")
+                            } else {
+                                t("Ver Carrinho", "View Basket")
+                            }
                         )
                     }
                 }
@@ -355,7 +372,7 @@ fun MenuScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator()
                     Spacer(Modifier.height(16.dp))
-                    Text("Carregando cardápio...")
+                    Text(t("Carregando cardápio...", "Loading menu..."))
                 }
             }
         } else if (products.isEmpty() && menuError != null) {
@@ -374,11 +391,11 @@ fun MenuScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = menuError ?: "Não foi possível carregar o cardápio",
+                        text = menuError ?: t("Não foi possível carregar o cardápio", "Could not load the menu"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Button(onClick = { menuViewModel.loadProducts() }) {
-                        Text("Tentar novamente")
+                        Text(t("Tentar novamente", "Try again"))
                     }
                 }
             }
@@ -397,7 +414,7 @@ fun MenuScreen(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
                         icon = { Icon(Icons.Default.Restaurant, null) },
-                        label = { Text("Todos") }
+                        label = { Text(t("Todos", "All")) }
                     )
                     
                     categories.forEach { category ->
@@ -533,7 +550,7 @@ private fun ProductCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "R$ %.2f".format(product.price),
+                        text = formatMoney(product.price),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -549,7 +566,7 @@ private fun ProductCard(
                     ) {
                         Icon(
                             Icons.Default.Add,
-                            contentDescription = "Adicionar",
+                            contentDescription = t("Adicionar", "Add"),
                             modifier = Modifier.size(24.dp)
                         )
                     }

@@ -1,5 +1,6 @@
 package com.menupro.mesadigital.printer
 
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.text.Normalizer
@@ -56,7 +57,14 @@ object EscPosBuilder {
         return SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
     }
 
-    private fun money(value: Double): String = String.format(Locale.US, "R$ %.2f", value)
+    private fun isEnglish(): Boolean = AppLocaleManager.current.isEnglish
+
+    private fun money(value: Double): String {
+        val prefix = if (AppLocaleManager.current.moeda.equals("GBP", ignoreCase = true)) "GBP" else "R$"
+        return String.format(Locale.US, "$prefix %.2f", value)
+    }
+
+    private fun tr(pt: String, en: String): String = if (isEnglish()) en else pt
 
     private fun pairLine(left: String, right: String, cols: Int): String {
         val l = asciiSafe(left)
@@ -169,13 +177,13 @@ object EscPosBuilder {
         val w = Writer(cols)
 
         w.centerBold(config.storeHeader)
-        w.centerBold("COMANDA COZINHA", doubleHeight = true)
+        w.centerBold(tr("COMANDA COZINHA", "KITCHEN TICKET"), doubleHeight = true)
         w.divider('=')
-        w.pair("PEDIDO #$orderNumber", destinationLabel, bold = true)
+        w.pair(tr("PEDIDO #$orderNumber", "ORDER #$orderNumber"), destinationLabel, bold = true)
         if (!customerName.isNullOrBlank()) {
-            w.line("Cliente: $customerName")
+            w.line(tr("Cliente: $customerName", "Customer: $customerName"))
         }
-        w.line("Impresso em: ${nowFormatted()}")
+        w.line(tr("Impresso em: ${nowFormatted()}", "Printed: ${nowFormatted()}"))
         w.divider('-')
 
         items.forEach { item ->
@@ -184,15 +192,15 @@ object EscPosBuilder {
                 w.wrapped(item.variations.joinToString(" | "), indent = "   + ")
             }
             if (!item.notes.isNullOrBlank()) {
-                w.wrapped("OBS: ${item.notes}", indent = "   * ")
+                w.wrapped(tr("OBS: ${item.notes}", "NOTE: ${item.notes}"), indent = "   * ")
             }
         }
 
         w.divider('=')
-        w.center("Total itens: ${items.sumOf { it.quantity }}")
+        w.center(tr("Total itens: ${items.sumOf { it.quantity }}", "Total items: ${items.sumOf { it.quantity }}"))
 
         return EscPosDocument(
-            title = "Comanda Cozinha - Pedido #$orderNumber",
+            title = tr("Comanda Cozinha - Pedido #$orderNumber", "Kitchen Ticket - Order #$orderNumber"),
             bytes = w.finish(config.autoCut),
             previewText = w.preview.toString(),
             paperWidthCols = cols
@@ -221,38 +229,47 @@ object EscPosBuilder {
         val w = Writer(cols)
 
         w.centerBold(config.storeHeader, doubleHeight = true)
-        w.center(if (isReprint) "RECIBO DE PAGAMENTO (2a VIA)" else "RECIBO DE PAGAMENTO")
+        w.center(
+            if (isReprint) tr("RECIBO DE PAGAMENTO (2a VIA)", "PAYMENT RECEIPT (REPRINT)")
+            else tr("RECIBO DE PAGAMENTO", "PAYMENT RECEIPT")
+        )
         w.divider('=')
-        w.pair("PEDIDO #$orderNumber", tableLabel, bold = true)
+        w.pair(tr("PEDIDO #$orderNumber", "ORDER #$orderNumber"), tableLabel, bold = true)
         if (!customerName.isNullOrBlank()) {
-            w.line("Cliente: $customerName")
+            w.line(tr("Cliente: $customerName", "Customer: $customerName"))
         }
         if (!operatorName.isNullOrBlank()) {
-            w.line("Caixa: $operatorName")
+            w.line(tr("Caixa: $operatorName", "Till: $operatorName"))
         }
-        w.line("Pedido: $orderTime")
-        w.line("Recibo: ${nowFormatted()}")
+        w.line(tr("Pedido: $orderTime", "Order: $orderTime"))
+        w.line(tr("Recibo: ${nowFormatted()}", "Receipt: ${nowFormatted()}"))
         if (isWalkoutPending) {
             w.divider('!')
-            w.centerBold("CONTA SEM PAGAMENTO")
+            w.centerBold(tr("CONTA SEM PAGAMENTO", "UNPAID BILL"))
             w.divider('!')
         } else {
             w.divider('-')
         }
 
         w.pair("Subtotal", money(subtotal))
-        if (serviceFee > 0.0) w.pair("Taxa servico", money(serviceFee))
-        if (discount > 0.0) w.pair("Desconto", "-${money(discount)}")
+        if (serviceFee > 0.0) w.pair(tr("Taxa servico", "Service charge"), money(serviceFee))
+        if (discount > 0.0) w.pair(tr("Desconto", "Discount"), "-${money(discount)}")
         w.divider('-')
         w.pair("TOTAL", money(total), bold = true)
-        if (tipTotal > 0.0) w.pair("Gorjetas incl.", money(tipTotal))
+        if (tipTotal > 0.0) w.pair(tr("Gorjetas incl.", "Tip incl."), money(tipTotal))
 
         if (payments.isNotEmpty()) {
             w.divider('-')
-            w.line("PAGAMENTOS:", bold = true)
+            w.line(tr("PAGAMENTOS:", "PAYMENTS:"), bold = true)
             payments.forEach { p ->
+                val normalizedMethod = when (p.method.trim().lowercase()) {
+                    "cartao_credito" -> "credito"
+                    "cartao_debito" -> "debito"
+                    "pix_online" -> "pix"
+                    else -> p.method.trim().lowercase()
+                }
                 val label = buildString {
-                    append(p.method.uppercase())
+                    append(AppLocaleManager.paymentMethodLabel(normalizedMethod, isEnglish()).uppercase())
                     if (!p.payer.isNullOrBlank()) append(" (${p.payer})")
                 }
                 w.pair(label, money(p.amount + p.tip))
@@ -261,18 +278,22 @@ object EscPosBuilder {
 
         if (remainingAmount > 0.01) {
             w.divider('-')
-            w.pair("Ja pago", money(paidAmount))
-            w.pair("RESTANTE", money(remainingAmount), bold = true)
+            w.pair(tr("Ja pago", "Paid"), money(paidAmount))
+            w.pair(tr("RESTANTE", "BALANCE DUE"), money(remainingAmount), bold = true)
         }
 
         w.divider('=')
         if (config.footerMessage.isNotBlank()) {
             w.center(config.footerMessage)
         }
-        w.center("Sem valor fiscal")
+        w.center(tr("Sem valor fiscal", "Non-fiscal receipt"))
 
         return EscPosDocument(
-            title = if (isReprint) "Recibo (2ª Via) - Pedido #$orderNumber" else "Recibo Caixa - Pedido #$orderNumber",
+            title = if (isReprint) {
+                tr("Recibo (2ª Via) - Pedido #$orderNumber", "Receipt (Reprint) - Order #$orderNumber")
+            } else {
+                tr("Recibo Caixa - Pedido #$orderNumber", "Till Receipt - Order #$orderNumber")
+            },
             bytes = w.finish(config.autoCut),
             previewText = w.preview.toString(),
             paperWidthCols = cols
@@ -284,25 +305,25 @@ object EscPosBuilder {
         val w = Writer(cols)
 
         w.centerBold(config.storeHeader, doubleHeight = true)
-        w.center("TESTE DE IMPRESSORA ESC/POS")
+        w.center(tr("TESTE DE IMPRESSORA ESC/POS", "ESC/POS PRINTER TEST"))
         w.divider('=')
-        w.pair("Modo", config.connectionType)
+        w.pair(tr("Modo", "Mode"), config.connectionType)
         if (config.connectionType == PrinterConfig.MODE_TCP) {
-            w.pair("Endereco", "${config.tcpHost}:${config.tcpPort}")
+            w.pair(tr("Endereco", "Address"), "${config.tcpHost}:${config.tcpPort}")
         } else if (config.connectionType == PrinterConfig.MODE_BLUETOOTH) {
             w.pair("Bluetooth", config.bluetoothName.ifBlank { config.bluetoothAddress })
         }
-        w.pair("Largura", "${config.paperLabel} ($cols cols)")
-        w.pair("Guilhotina", if (config.autoCut) "Ativa" else "Desativada")
-        w.line("Data: ${nowFormatted()}")
+        w.pair(tr("Largura", "Width"), "${config.paperLabel} ($cols cols)")
+        w.pair(tr("Guilhotina", "Auto-cut"), if (config.autoCut) tr("Ativa", "Enabled") else tr("Desativada", "Disabled"))
+        w.line(tr("Data: ${nowFormatted()}", "Date: ${nowFormatted()}"))
         w.divider('-')
-        w.line("Acentuacao: cafe acao coracao pao")
-        w.line("0123456789 R$ 123,45 OK!")
+        w.line(tr("Acentuacao: cafe acao coracao pao", "Sample: flat white croissant latte"))
+        w.line("0123456789 ${money(123.45)} OK!")
         w.divider('=')
-        w.center(config.footerMessage.ifBlank { "Impressora configurada!" })
+        w.center(config.footerMessage.ifBlank { tr("Impressora configurada!", "Printer ready!") })
 
         return EscPosDocument(
-            title = "Teste ESC/POS",
+            title = tr("Teste ESC/POS", "ESC/POS Test"),
             bytes = w.finish(config.autoCut),
             previewText = w.preview.toString(),
             paperWidthCols = cols
@@ -321,28 +342,28 @@ object EscPosBuilder {
         val w = Writer(cols)
 
         w.centerBold(config.storeHeader, doubleHeight = true)
-        w.center("RELATORIO DE GORJETAS")
+        w.center(tr("RELATORIO DE GORJETAS", "TIPS REPORT"))
         w.divider('=')
-        w.pair("Periodo", periodLabel, bold = true)
-        w.line("Emitido: ${nowFormatted()}")
+        w.pair(tr("Periodo", "Period"), periodLabel, bold = true)
+        w.line(tr("Emitido: ${nowFormatted()}", "Issued: ${nowFormatted()}"))
         w.divider('-')
-        w.pair("Total Arrecadado", money(totalArrecadado), bold = true)
-        w.pair("Distribuido", money(totalDistribuido))
-        w.pair("Pendente", money(totalPendente))
+        w.pair(tr("Total Arrecadado", "Total Collected"), money(totalArrecadado), bold = true)
+        w.pair(tr("Distribuido", "Distributed"), money(totalDistribuido))
+        w.pair(tr("Pendente", "Pending"), money(totalPendente))
         w.divider('-')
-        w.line("POR FUNCIONARIO:", bold = true)
+        w.line(tr("POR FUNCIONARIO:", "BY STAFF:"), bold = true)
         if (byEmployee.isEmpty()) {
-            w.line("Sem rateios distribuidos")
+            w.line(tr("Sem rateios distribuidos", "No distributed tips"))
         } else {
             byEmployee.forEach { (name, value) ->
                 w.pair(name, money(value))
             }
         }
         w.divider('=')
-        w.center("Conferencia interna")
+        w.center(tr("Conferencia interna", "Internal report"))
 
         return EscPosDocument(
-            title = "Relatório de Gorjetas ($periodLabel)",
+            title = tr("Relatório de Gorjetas ($periodLabel)", "Tips Report ($periodLabel)"),
             bytes = w.finish(config.autoCut),
             previewText = w.preview.toString(),
             paperWidthCols = cols
@@ -368,36 +389,36 @@ object EscPosBuilder {
         val w = Writer(cols)
 
         w.centerBold(config.storeHeader)
-        w.centerBold("ETIQUETA DE ENTREGA", doubleHeight = true)
+        w.centerBold(tr("ETIQUETA DE ENTREGA", "DELIVERY LABEL"), doubleHeight = true)
         w.divider('=')
-        w.pair("PEDIDO #$orderNumber", originLabel.uppercase(), bold = true)
-        w.line("Cliente: $customerName", bold = true)
-        if (!customerPhone.isNullOrBlank()) w.line("Tel: $customerPhone")
-        w.wrapped("End: $address", bold = true)
-        if (!courierName.isNullOrBlank()) w.line("Entregador: $courierName")
-        w.line("Impresso: ${nowFormatted()}")
+        w.pair(tr("PEDIDO #$orderNumber", "ORDER #$orderNumber"), originLabel.uppercase(), bold = true)
+        w.line(tr("Cliente: $customerName", "Customer: $customerName"), bold = true)
+        if (!customerPhone.isNullOrBlank()) w.line(tr("Tel: $customerPhone", "Phone: $customerPhone"))
+        w.wrapped(tr("End: $address", "Address: $address"), bold = true)
+        if (!courierName.isNullOrBlank()) w.line(tr("Entregador: $courierName", "Courier: $courierName"))
+        w.line(tr("Impresso: ${nowFormatted()}", "Printed: ${nowFormatted()}"))
         w.divider('-')
 
         items.forEach { item ->
             w.wrapped("${item.quantity}x ${item.name}", bold = true)
-            if (!item.notes.isNullOrBlank()) w.wrapped("OBS: ${item.notes}", indent = "   * ")
+            if (!item.notes.isNullOrBlank()) w.wrapped(tr("OBS: ${item.notes}", "NOTE: ${item.notes}"), indent = "   * ")
         }
 
         if (!notes.isNullOrBlank()) {
             w.divider('-')
-            w.wrapped("OBS GERAL: $notes")
+            w.wrapped(tr("OBS GERAL: $notes", "NOTES: $notes"))
         }
 
         w.divider('-')
         w.pair("Subtotal", money(subtotal))
-        w.pair("Taxa entrega", money(deliveryFee))
+        w.pair(tr("Taxa entrega", "Delivery fee"), money(deliveryFee))
         w.pair("TOTAL", money(total), bold = true)
         w.divider('!')
         w.centerBold(paymentInstruction)
         w.divider('!')
 
         return EscPosDocument(
-            title = "Etiqueta Entrega - Pedido #$orderNumber",
+            title = tr("Etiqueta Entrega - Pedido #$orderNumber", "Delivery Label - Order #$orderNumber"),
             bytes = w.finish(config.autoCut),
             previewText = w.preview.toString(),
             paperWidthCols = cols

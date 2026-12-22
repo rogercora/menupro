@@ -12,6 +12,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.t
 import kotlinx.coroutines.delay
 
 @Composable
@@ -25,10 +27,10 @@ fun CallWaiterDialog(
     var isSent by remember { mutableStateOf(false) }
     
     val reasons = listOf(
-        "Fazer pedido" to Icons.Default.Restaurant,
-        "Pedir mais água" to Icons.Default.LocalDrink,
-        "Solicitar conta" to Icons.Default.CreditCard,
-        "Outro" to Icons.Default.HelpOutline
+        Triple("Fazer pedido", "Place an order", Icons.Default.Restaurant),
+        Triple("Pedir mais água", "Request more water", Icons.Default.LocalDrink),
+        Triple("Solicitar conta", "Request the bill", Icons.Default.CreditCard),
+        Triple("Outro", "Other", Icons.Default.HelpOutline)
     )
     
     LaunchedEffect(isSent) {
@@ -62,13 +64,13 @@ fun CallWaiterDialog(
                     )
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = "Garçom chamado!",
+                        text = t("Garçom chamado!", "Waiter called!"),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Ele virá à sua mesa em instantes",
+                        text = t("Ele virá à sua mesa em instantes", "Someone will be at your table shortly"),
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -83,36 +85,36 @@ fun CallWaiterDialog(
                     )
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = "Chamar Garçom",
+                        text = t("Chamar Garçom", "Call Waiter"),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Mesa $tableNumber",
+                        text = t("Mesa $tableNumber", "Table $tableNumber"),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     
                     Spacer(Modifier.height(24.dp))
                     Text(
-                        text = "Motivo:",
+                        text = t("Motivo:", "Reason:"),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(12.dp))
                     
                     // Reason options
-                    reasons.forEach { (reason, icon) ->
+                    reasons.forEach { (ptReason, enReason, icon) ->
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                            color = if (selectedReason == reason) 
+                            color = if (selectedReason == ptReason) 
                                 MaterialTheme.colorScheme.primaryContainer 
                             else 
                                 MaterialTheme.colorScheme.surfaceVariant,
-                            onClick = { selectedReason = reason }
+                            onClick = { selectedReason = ptReason }
                         ) {
                             Row(
                                 modifier = Modifier
@@ -122,9 +124,9 @@ fun CallWaiterDialog(
                             ) {
                                 Icon(icon, null, Modifier.size(24.dp))
                                 Spacer(Modifier.width(12.dp))
-                                Text(reason, style = MaterialTheme.typography.bodyLarge)
+                                Text(t(ptReason, enReason), style = MaterialTheme.typography.bodyLarge)
                                 Spacer(Modifier.weight(1f))
-                                if (selectedReason == reason) {
+                                if (selectedReason == ptReason) {
                                     Icon(
                                         Icons.Default.Check,
                                         null,
@@ -147,14 +149,17 @@ fun CallWaiterDialog(
                             modifier = Modifier.weight(1f),
                             enabled = !isSending
                         ) {
-                            Text("Cancelar")
+                            Text(t("Cancelar", "Cancel"))
                         }
                         
                         Button(
                             onClick = { 
                                 if (selectedReason != null) {
                                     isSending = true
-                                    onConfirm(selectedReason!!)
+                                    val localizedReason = reasons.firstOrNull { it.first == selectedReason }
+                                        ?.let { AppLocaleManager.t(it.first, it.second) }
+                                        ?: selectedReason!!
+                                    onConfirm(localizedReason)
                                     isSent = true
                                     isSending = false
                                 }
@@ -169,7 +174,7 @@ fun CallWaiterDialog(
                                     strokeWidth = 2.dp
                                 )
                             } else {
-                                Text("Chamar")
+                                Text(t("Chamar", "Call"))
                             }
                         }
                     }

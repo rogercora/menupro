@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -44,15 +45,17 @@ class WaiterViewModel @Inject constructor(
                     "waiter_call" -> {
                         val mesaId = event.payload["mesaId"].orEmpty()
                         val mesaNum = event.payload["mesaNumero"].orEmpty()
-                        val motivo = event.payload["motivo"].orEmpty().ifBlank { "Atendimento solicitado" }
+                        val motivo = event.payload["motivo"].orEmpty().ifBlank {
+                            AppLocaleManager.t("Atendimento solicitado", "Assistance requested")
+                        }
                         if (mesaId.isNotBlank()) {
                             _uiState.value = _uiState.value.copy(
                                 callingTableIds = _uiState.value.callingTableIds + mesaId,
-                                alertBanner = "Mesa $mesaNum chamando: $motivo"
+                                alertBanner = AppLocaleManager.t("Mesa $mesaNum chamando: $motivo", "Table $mesaNum calling: $motivo")
                             )
                         } else {
                             _uiState.value = _uiState.value.copy(
-                                alertBanner = "Mesa $mesaNum chamando: $motivo"
+                                alertBanner = AppLocaleManager.t("Mesa $mesaNum chamando: $motivo", "Table $mesaNum calling: $motivo")
                             )
                         }
                         loadTables()
@@ -60,7 +63,7 @@ class WaiterViewModel @Inject constructor(
                     "bill_requested" -> {
                         val mesaNum = event.payload["mesaNumero"].orEmpty()
                         _uiState.value = _uiState.value.copy(
-                            alertBanner = "Mesa $mesaNum pediu a conta!"
+                            alertBanner = AppLocaleManager.t("Mesa $mesaNum pediu a conta!", "Table $mesaNum requested the bill!")
                         )
                         loadTables()
                     }
@@ -68,13 +71,13 @@ class WaiterViewModel @Inject constructor(
                         val tableNum = event.payload["tableNumber"].orEmpty()
                         val reason = event.payload["reason"].orEmpty()
                         _uiState.value = _uiState.value.copy(
-                            alertBanner = "Alerta Kiosk - Mesa $tableNum ($reason)"
+                            alertBanner = AppLocaleManager.t("Alerta Kiosk - Mesa $tableNum ($reason)", "Kiosk Alert - Table $tableNum ($reason)")
                         )
                     }
                     "order_status_updated" -> {
                         if (event.payload["status"] == "pronto") {
                             _uiState.value = _uiState.value.copy(
-                                alertBanner = "Pedido pronto para entrega na cozinha!"
+                                alertBanner = AppLocaleManager.t("Pedido pronto para entrega na cozinha!", "Order ready to serve from the kitchen!")
                             )
                         }
                         loadTables()
@@ -84,9 +87,14 @@ class WaiterViewModel @Inject constructor(
                     }
                     "unpaid_walkout_alert" -> {
                         val mesaNum = event.payload["mesaNumero"].orEmpty()
-                        val motivo = event.payload["motivo"].orEmpty().ifBlank { "Cliente saiu sem pagar" }
+                        val motivo = event.payload["motivo"].orEmpty().ifBlank {
+                            AppLocaleManager.t("Cliente saiu sem pagar", "Customer left without paying")
+                        }
                         _uiState.value = _uiState.value.copy(
-                            alertBanner = "Mesa $mesaNum liberada com pendência: $motivo (enviada ao Caixa/Gerente)"
+                            alertBanner = AppLocaleManager.t(
+                                "Mesa $mesaNum liberada com pendência: $motivo (enviada ao Caixa/Gerente)",
+                                "Table $mesaNum cleared with pending balance: $motivo (sent to Till/Manager)"
+                            )
                         )
                         loadTables()
                     }
@@ -137,14 +145,14 @@ class WaiterViewModel @Inject constructor(
                 } else {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        error = tablesResp.error ?: "Erro ao carregar mesas"
+                        error = tablesResp.error ?: AppLocaleManager.t("Erro ao carregar mesas", "Failed to load tables")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error loading tables")
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = "Erro de conexão: ${e.message}"
+                    error = AppLocaleManager.t("Erro de conexão: ${e.message}", "Connection error: ${e.message}")
                 )
             }
         }
@@ -181,13 +189,13 @@ class WaiterViewModel @Inject constructor(
                     loadTables()
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        error = response.error ?: "Erro ao pedir conta"
+                        error = response.error ?: AppLocaleManager.t("Erro ao pedir conta", "Failed to request bill")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error requesting bill")
                 _uiState.value = _uiState.value.copy(
-                    error = "Erro ao pedir conta: ${e.message}"
+                    error = AppLocaleManager.t("Erro ao pedir conta: ${e.message}", "Failed to request bill: ${e.message}")
                 )
             }
         }
@@ -201,13 +209,13 @@ class WaiterViewModel @Inject constructor(
                     loadTables()
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        error = response.error ?: "Erro ao liberar mesa"
+                        error = response.error ?: AppLocaleManager.t("Erro ao liberar mesa", "Failed to clear table")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error freeing table")
                 _uiState.value = _uiState.value.copy(
-                    error = "Erro ao liberar mesa: ${e.message}"
+                    error = AppLocaleManager.t("Erro ao liberar mesa: ${e.message}", "Failed to clear table: ${e.message}")
                 )
             }
         }
@@ -219,18 +227,21 @@ class WaiterViewModel @Inject constructor(
                 val response = apiClient.freeTableWithPending(tableId, motivo)
                 if (response.success) {
                     _uiState.value = _uiState.value.copy(
-                        alertBanner = response.message ?: "Mesa liberada com pendência enviada ao Caixa e Gerente."
+                        alertBanner = response.message ?: AppLocaleManager.t(
+                            "Mesa liberada com pendência enviada ao Caixa e Gerente.",
+                            "Table cleared with pending balance sent to Till and Manager."
+                        )
                     )
                     loadTables()
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        error = response.error ?: "Erro ao liberar mesa com pendência"
+                        error = response.error ?: AppLocaleManager.t("Erro ao liberar mesa com pendência", "Failed to clear table with pending balance")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error freeing table with pending orders")
                 _uiState.value = _uiState.value.copy(
-                    error = "Erro ao liberar mesa com pendência: ${e.message}"
+                    error = AppLocaleManager.t("Erro ao liberar mesa com pendência: ${e.message}", "Failed to clear table with pending balance: ${e.message}")
                 )
             }
         }

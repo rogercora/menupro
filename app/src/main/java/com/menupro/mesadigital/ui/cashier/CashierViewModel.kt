@@ -13,6 +13,7 @@ import com.menupro.mesadigital.printer.PrintResult
 import com.menupro.mesadigital.printer.PrinterConfig
 import com.menupro.mesadigital.printer.ReceiptPaymentLine
 import com.menupro.mesadigital.printer.ThermalPrinterManager
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -142,14 +143,14 @@ class CashierViewModel @Inject constructor(
                 } else {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        error = response.error ?: "Erro ao carregar pedidos"
+                        error = response.error ?: AppLocaleManager.t("Erro ao carregar pedidos", "Failed to load orders")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error loading orders")
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = "Erro de conexão: ${e.message}"
+                    error = AppLocaleManager.t("Erro de conexão: ${e.message}", "Connection error: ${e.message}")
                 )
             }
         }
@@ -186,9 +187,9 @@ class CashierViewModel @Inject constructor(
                 if (response.success) {
                     val settled = response.data?.get("pedidoQuitado") != "false"
                     val msg = response.message ?: if (settled) {
-                        "Pagamento registrado com sucesso!"
+                        AppLocaleManager.t("Pagamento registrado com sucesso!", "Payment recorded successfully!")
                     } else {
-                        "Pagamento parcial registrado!"
+                        AppLocaleManager.t("Pagamento parcial registrado!", "Partial payment recorded!")
                     }
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
@@ -199,14 +200,14 @@ class CashierViewModel @Inject constructor(
                 } else {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        error = response.error ?: "Erro ao processar pagamento"
+                        error = response.error ?: AppLocaleManager.t("Erro ao processar pagamento", "Failed to process payment")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error processing payment")
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = "Erro ao processar pagamento: ${e.message}"
+                    error = AppLocaleManager.t("Erro ao processar pagamento: ${e.message}", "Failed to process payment: ${e.message}")
                 )
             }
         }
@@ -224,19 +225,19 @@ class CashierViewModel @Inject constructor(
                 if (response.success) {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        successMessage = response.message ?: "Desconto aplicado!"
+                        successMessage = response.message ?: AppLocaleManager.t("Desconto aplicado!", "Discount applied!")
                     )
                     loadOrders(keepSelectedId = orderId)
                 } else {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        error = response.error ?: "Erro ao aplicar desconto"
+                        error = response.error ?: AppLocaleManager.t("Erro ao aplicar desconto", "Failed to apply discount")
                     )
                 }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = "Erro ao aplicar desconto: ${e.message}"
+                    error = AppLocaleManager.t("Erro ao aplicar desconto: ${e.message}", "Failed to apply discount: ${e.message}")
                 )
             }
         }
@@ -263,7 +264,7 @@ class CashierViewModel @Inject constructor(
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoadingTips = false,
-                    error = resp.error ?: "Erro ao carregar gorjetas"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao carregar gorjetas", "Failed to load tips")
                 )
             }
         }
@@ -275,13 +276,13 @@ class CashierViewModel @Inject constructor(
             val resp = apiClient.distributeTips()
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
-                    successMessage = resp.message ?: "Gorjetas distribuídas!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Gorjetas distribuídas!", "Tips distributed!")
                 )
                 loadTips()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoadingTips = false,
-                    error = resp.error ?: "Erro ao distribuir gorjetas"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao distribuir gorjetas", "Failed to distribute tips")
                 )
             }
         }
@@ -296,20 +297,23 @@ class CashierViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         selectedOrder = null,
-                        successMessage = "Baixa registrada e auditada com sucesso."
+                        successMessage = AppLocaleManager.t(
+                            "Baixa registrada e auditada com sucesso.",
+                            "Write-off recorded and audited successfully."
+                        )
                     )
                     loadOrders()
                 } else {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        error = resp.error ?: "Erro ao dar baixa na conta"
+                        error = resp.error ?: AppLocaleManager.t("Erro ao dar baixa na conta", "Failed to write off bill")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error cancelling unpaid order")
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = "Erro ao dar baixa: ${e.message}"
+                    error = AppLocaleManager.t("Erro ao dar baixa: ${e.message}", "Write-off error: ${e.message}")
                 )
             }
         }
@@ -319,10 +323,11 @@ class CashierViewModel @Inject constructor(
         val displayMesa = order.mesaNumero ?: order.mesaOrigemPendencia
         val tableLabel = when {
             order.tipo == "mesa" && displayMesa != null && order.mesaNumero == null ->
-                "MESA $displayMesa (LIB)"
-            order.tipo == "mesa" && displayMesa != null -> "MESA $displayMesa"
+                AppLocaleManager.t("MESA $displayMesa (LIB)", "TABLE $displayMesa (CLR)")
+            order.tipo == "mesa" && displayMesa != null ->
+                AppLocaleManager.t("MESA $displayMesa", "TABLE $displayMesa")
             order.tipo == "delivery" -> "DELIVERY"
-            order.tipo == "para_levar" -> "PARA LEVAR"
+            order.tipo == "para_levar" -> AppLocaleManager.t("PARA LEVAR", "TAKEAWAY")
             else -> order.tipo.uppercase()
         }
         val doc = EscPosBuilder.buildCashierReceipt(

@@ -31,17 +31,18 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.*
 
-private val APP_ZONE: ZoneId = runCatching {
+private val DEFAULT_APP_ZONE: ZoneId = runCatching {
     ZoneId.of(System.getenv("APP_TIMEZONE")?.takeIf { it.isNotBlank() } ?: "America/Sao_Paulo")
 }.getOrDefault(ZoneId.of("America/Sao_Paulo"))
 
-private val dateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
-    .withZone(APP_ZONE)
+private fun dateTimeFmt(zone: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zone)
 
 private val EX_MESA_REGEX = Regex("\\[PENDENCIA_EVASAO\\|Ex-Mesa (\\d+)]")
 
-fun resolveExpedienteStart(lojaUuid: UUID): Instant {
-    val startOfToday = LocalDate.now(APP_ZONE).atStartOfDay(APP_ZONE).toInstant()
+fun resolveExpedienteStart(lojaUuid: UUID, zone: ZoneId? = null): Instant {
+    val activeZone = zone ?: loadStoreZone(lojaUuid)
+    val startOfToday = LocalDate.now(activeZone).atStartOfDay(activeZone).toInstant()
     val latest = Expedientes.selectAll()
         .where { Expedientes.lojaId eq lojaUuid }
         .orderBy(Expedientes.abertoEm, SortOrder.DESC)
@@ -117,8 +118,8 @@ private data class ShiftSnapshot(
     val evasoesPendentesValor: BigDecimal
 )
 
-private fun computeShiftSnapshot(lojaUuid: UUID): ShiftSnapshot {
-    val inicio = resolveExpedienteStart(lojaUuid)
+private fun computeShiftSnapshot(lojaUuid: UUID, zone: ZoneId = loadStoreZone(lojaUuid)): ShiftSnapshot {
+    val inicio = resolveExpedienteStart(lojaUuid, zone)
 
     val pedidosHojeCount = Pedidos.selectAll()
         .where {
@@ -175,7 +176,7 @@ private fun computeShiftSnapshot(lojaUuid: UUID): ShiftSnapshot {
         paymentRows.fold(BigDecimal.ZERO) { acc, r -> acc + r[Pagamentos.gorjetaIncluida] }
             .setScale(2, RoundingMode.HALF_UP)
     } else {
-        val hoje = LocalDate.now(APP_ZONE)
+        val hoje = LocalDate.now(zone)
         Gorjetas.selectAll()
             .where { (Gorjetas.lojaId eq lojaUuid) and (Gorjetas.dataReferencia eq hoje) }
             .fold(BigDecimal.ZERO) { acc, r -> acc + r[Gorjetas.valorTotalRecebido] }
@@ -245,11 +246,11 @@ private fun computeShiftSnapshot(lojaUuid: UUID): ShiftSnapshot {
     )
 }
 
-private fun rowToHistoricoDTO(row: ResultRow): ExpedienteHistoricoDTO = ExpedienteHistoricoDTO(
+private fun rowToHistoricoDTO(row: ResultRow, fmt: DateTimeFormatter): ExpedienteHistoricoDTO = ExpedienteHistoricoDTO(
     id = row[Expedientes.id].value.toString(),
     dataReferencia = row[Expedientes.dataReferencia].toString(),
-    abertoEm = dateTimeFormatter.format(row[Expedientes.abertoEm]),
-    encerradoEm = row[Expedientes.encerradoEm]?.let { dateTimeFormatter.format(it) },
+    abertoEm = fmt.format(row[Expedientes.abertoEm]),
+    encerradoEm = row[Expedientes.encerradoEm]?.let { fmt.format(it) },
     totalPedidos = row[Expedientes.totalPedidos],
     faturamentoTotal = row[Expedientes.faturamentoTotal].toDouble(),
     gorjetasTotal = row[Expedientes.gorjetasTotal].toDouble(),
@@ -268,15 +269,17 @@ fun Route.expedientesRoutes() {
 
                 try {
                     val dto = dbQuery {
-                        val snap = computeShiftSnapshot(lojaUuid)
+                        val zone = loadStoreZone(lojaUuid)
+                        val fmt = dateTimeFmt(zone)
+                        val snap = computeShiftSnapshot(lojaUuid, zone)
                         val history = Expedientes.selectAll()
                             .where { Expedientes.lojaId eq lojaUuid }
                             .orderBy(Expedientes.abertoEm, SortOrder.DESC)
                             .limit(15)
-                            .map { rowToHistoricoDTO(it) }
+                            .map { rowToHistoricoDTO(it, fmt) }
 
                         ExpedienteAtualDTO(
-                            inicioExpediente = dateTimeFormatter.format(snap.inicio),
+                            inicioExpediente = fmt.format(snap.inicio),
                             totalPedidosHoje = snap.totalPedidosHoje,
                             faturamentoHoje = snap.faturamentoHoje.toDouble(),
                             faturamentoPorForma = snap.faturamentoPorForma,
@@ -330,8 +333,10 @@ fun Route.expedientesRoutes() {
                             )
                         }
 
+                        val zone = loadStoreZone(lojaUuid)
+                        val fmt = dateTimeFmt(zone)
                         val now = Instant.now()
-                        val hoje = LocalDate.now(APP_ZONE)
+                        val hoje = LocalDate.now(zone)
                         val obsClean = req.observacao?.trim()?.takeIf { it.isNotBlank() }
 
                         val inserted = Expedientes.insert {
@@ -370,8 +375,8 @@ fun Route.expedientesRoutes() {
                             ExpedienteHistoricoDTO(
                                 id = expId.toString(),
                                 dataReferencia = hoje.toString(),
-                                abertoEm = dateTimeFormatter.format(snap.inicio),
-                                encerradoEm = dateTimeFormatter.format(now),
+                                abertoEm = fmt.format(snap.inicio),
+                                encerradoEm = fmt.format(now),
                                 totalPedidos = snap.totalPedidosHoje,
                                 faturamentoTotal = snap.faturamentoHoje.toDouble(),
                                 gorjetasTotal = snap.gorjetasHoje.toDouble(),

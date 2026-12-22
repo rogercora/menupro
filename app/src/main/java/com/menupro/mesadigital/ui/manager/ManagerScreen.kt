@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.menupro.mesadigital.network.FeedbackSummaryApi
 import com.menupro.mesadigital.ui.cashier.TipsPoolDialog
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -53,12 +56,14 @@ fun ManagerScreen(
     onNavigateToKiosk: () -> Unit = {},
     onNavigateToPrinter: () -> Unit = {},
     onNavigateToReports: () -> Unit,
+    onNavigateToSettings: () -> Unit = {},
     onNavigateBack: (() -> Unit)? = null,
     onLogout: () -> Unit,
     viewModel: ManagerViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val appLocale = LocalAppLocale.current
+    val currencyFormat = remember(appLocale.idioma) { NumberFormat.getCurrencyInstance(appLocale.javaLocale) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.error) {
@@ -77,104 +82,21 @@ fun ManagerScreen(
 
     // Menu items focused on operations (different from Admin)
     val menuItems = listOf(
-        ManagerMenuItem(
-            "Cozinha", 
-            "Acompanhar fila de pedidos", 
-            Icons.Default.Restaurant, 
-            "kitchen", 
-            Color(0xFFFF9800)
-        ),
-        ManagerMenuItem(
-            "Garçom", 
-            "Visão das mesas", 
-            Icons.Default.Person, 
-            "waiter", 
-            Color(0xFF4CAF50)
-        ),
-        ManagerMenuItem(
-            "Caixa", 
-            "Pagamentos e fechamentos", 
-            Icons.Default.PointOfSale, 
-            "cashier", 
-            Color(0xFFE91E63)
-        ),
-        ManagerMenuItem(
-            "Transações",
-            "Histórico e 2ª via",
-            Icons.Default.ReceiptLong,
-            "transactions",
-            Color(0xFF00BCD4)
-        ),
-        ManagerMenuItem(
-            "Reservas",
-            "Agenda de mesas",
-            Icons.Default.EventSeat,
-            "reservations",
-            Color(0xFF3F51B5)
-        ),
-        ManagerMenuItem(
-            "Delivery",
-            "Entregas e entregadores",
-            Icons.Default.DeliveryDining,
-            "delivery",
-            Color(0xFFFF5722)
-        ),
-        ManagerMenuItem(
-            "Mesas", 
-            "Gerenciar mesas", 
-            Icons.Default.TableBar, 
-            "tables", 
-            Color(0xFF2196F3)
-        ),
-        ManagerMenuItem(
-            "Produtos", 
-            "Cardápio e disponibilidade", 
-            Icons.Default.MenuBook, 
-            "products", 
-            Color(0xFF9C27B0)
-        ),
-        ManagerMenuItem(
-            "Pedidos", 
-            "Histórico do dia", 
-            Icons.Default.Receipt, 
-            "orders", 
-            Color(0xFF00BCD4)
-        ),
-        ManagerMenuItem(
-            "Avaliações",
-            "Notas e comentários",
-            Icons.Default.Star,
-            "feedback",
-            Color(0xFFFFB300)
-        ),
-        ManagerMenuItem(
-            "Gorjetas",
-            "Rateio e funcionários",
-            Icons.Default.VolunteerActivism,
-            "tips",
-            Color(0xFF4CAF50)
-        ),
-        ManagerMenuItem(
-            "Segurança Kiosk",
-            "PIN e alertas",
-            Icons.Default.Security,
-            "kiosk",
-            Color(0xFFF44336)
-        ),
-        ManagerMenuItem(
-            "Impressora",
-            "Térmica ESC/POS",
-            Icons.Default.Print,
-            "printer",
-            Color(0xFF009688)
-        ),
-        ManagerMenuItem(
-            "Relatórios", 
-            "Vendas e estatísticas", 
-            Icons.Default.BarChart, 
-            "reports", 
-            Color(0xFF607D8B)
-        ),
+        ManagerMenuItem(t("Cozinha", "Kitchen"), t("Acompanhar fila de pedidos", "Order queue (KDS)"), Icons.Default.Restaurant, "kitchen", Color(0xFFFF9800)),
+        ManagerMenuItem(t("Garçom", "Waiter"), t("Visão das mesas", "Floor & tables"), Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
+        ManagerMenuItem(t("Caixa", "Till"), t("Pagamentos e fechamentos", "Payments & billing"), Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),
+        ManagerMenuItem(t("Transações", "Transactions"), t("Histórico e 2ª via", "History & reprints"), Icons.Default.ReceiptLong, "transactions", Color(0xFF00BCD4)),
+        ManagerMenuItem(t("Reservas", "Reservations"), t("Agenda de mesas", "Table bookings"), Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
+        ManagerMenuItem(t("Delivery", "Delivery"), t("Entregas e entregadores", "Dispatch & couriers"), Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
+        ManagerMenuItem(t("Mesas", "Tables"), t("Gerenciar mesas", "Manage tables"), Icons.Default.TableBar, "tables", Color(0xFF2196F3)),
+        ManagerMenuItem(t("Produtos", "Products"), t("Cardápio e disponibilidade", "Menu & availability"), Icons.Default.MenuBook, "products", Color(0xFF9C27B0)),
+        ManagerMenuItem(t("Pedidos", "Orders"), t("Histórico do dia", "Order history"), Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
+        ManagerMenuItem(t("Avaliações", "Reviews"), t("Notas e comentários", "Ratings & feedback"), Icons.Default.Star, "feedback", Color(0xFFFFB300)),
+        ManagerMenuItem(t("Gorjetas", "Tips"), t("Rateio e funcionários", "Tip pool & staff"), Icons.Default.VolunteerActivism, "tips", Color(0xFF4CAF50)),
+        ManagerMenuItem(t("Segurança Kiosk", "Kiosk Security"), t("PIN e alertas", "PIN & alerts"), Icons.Default.Security, "kiosk", Color(0xFFF44336)),
+        ManagerMenuItem(t("Impressora", "Printer"), t("Térmica ESC/POS", "Thermal ESC/POS"), Icons.Default.Print, "printer", Color(0xFF009688)),
+        ManagerMenuItem(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
+        ManagerMenuItem(t("Configurações", "Settings"), t("Idioma, moeda e loja", "Language, currency & store"), Icons.Default.Settings, "settings", Color(0xFF795548)),
     )
 
     Scaffold(
@@ -183,14 +105,14 @@ fun ManagerScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("MesaDigital Pro", fontWeight = FontWeight.Bold)
-                        Text("Painel do Gerente", fontSize = 12.sp, color = Color.Gray)
+                        Text(appLocale.nomeEstabelecimento, fontWeight = FontWeight.Bold)
+                        Text(t("Painel do Gerente", "Manager Dashboard"), fontSize = 12.sp, color = Color.Gray)
                     }
                 },
                 navigationIcon = {
                     if (onNavigateBack != null) {
                         IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Voltar", tint = Color.White)
+                            Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"), tint = Color.White)
                         }
                     }
                 },
@@ -198,18 +120,18 @@ fun ManagerScreen(
                     TextButton(onClick = { viewModel.openCloseDayDialog() }) {
                         Icon(Icons.Default.EventAvailable, contentDescription = null, tint = Color(0xFFFF6B35), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Encerrar Dia", color = Color(0xFFFF6B35), fontWeight = FontWeight.SemiBold)
+                        Text(t("Encerrar Dia", "Close Day"), color = Color(0xFFFF6B35), fontWeight = FontWeight.SemiBold)
                     }
                     TextButton(onClick = onNavigateToTips) {
                         Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color(0xFF4CAF50), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Gorjetas", color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
+                        Text(t("Gorjetas", "Tips"), color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
                     }
                     IconButton(onClick = { viewModel.loadStats() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar", tint = Color.White)
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"), tint = Color.White)
                     }
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = "Sair", tint = Color.Red)
+                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -252,14 +174,17 @@ fun ManagerScreen(
                                 Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF5252))
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = "${uiState.evasoesPendentesCount} conta(s) sem pagamento (${currencyFormat.format(uiState.evasoesPendentesValor)})",
+                                    text = t(
+                                        "${uiState.evasoesPendentesCount} conta(s) sem pagamento (${formatMoney(uiState.evasoesPendentesValor)})",
+                                        "${uiState.evasoesPendentesCount} unpaid bill(s) (${formatMoney(uiState.evasoesPendentesValor)})"
+                                    ),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
                                 )
                             }
                             Text(
-                                text = "Ver no Caixa →",
+                                text = t("Ver no Caixa →", "View in Till →"),
                                 color = Color(0xFFFF8A80),
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp
@@ -276,22 +201,22 @@ fun ManagerScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     QuickStatCard(
-                        label = "Pedidos Hoje",
+                        label = t("Pedidos Hoje", "Orders Today"),
                         value = uiState.pedidosHoje.toString(),
                         icon = Icons.Default.ShoppingCart,
                         color = Color(0xFFFF6B35),
                         modifier = Modifier.weight(1f)
                     )
                     QuickStatCard(
-                        label = "Mesas Ocupadas",
+                        label = t("Mesas Ocupadas", "Occupied Tables"),
                         value = uiState.mesasOcupadas,
                         icon = Icons.Default.TableBar,
                         color = Color(0xFF4CAF50),
                         modifier = Modifier.weight(1f)
                     )
                     QuickStatCard(
-                        label = "Faturamento",
-                        value = currencyFormat.format(uiState.faturamentoHoje),
+                        label = t("Faturamento", "Revenue"),
+                        value = formatMoney(uiState.faturamentoHoje),
                         icon = Icons.Default.AttachMoney,
                         color = Color(0xFF2196F3),
                         modifier = Modifier.weight(1f)
@@ -303,7 +228,7 @@ fun ManagerScreen(
                         "--"
                     }
                     QuickStatCard(
-                        label = "Avaliações",
+                        label = t("Avaliações", "Reviews"),
                         value = ratingLabel,
                         icon = Icons.Default.Star,
                         color = Color(0xFFFFD700),
@@ -339,6 +264,7 @@ fun ManagerScreen(
                                     "kiosk" -> onNavigateToKiosk()
                                     "printer" -> onNavigateToPrinter()
                                     "reports" -> onNavigateToReports()
+                                    "settings" -> onNavigateToSettings()
                                 }
                             }
                         )
@@ -390,7 +316,7 @@ private fun FeedbackSummaryDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFD700))
                 Spacer(Modifier.width(8.dp))
-                Text("Avaliações dos Clientes", fontWeight = FontWeight.Bold, color = Color.White)
+                Text(t("Avaliações dos Clientes", "Customer Reviews"), fontWeight = FontWeight.Bold, color = Color.White)
             }
         },
         text = {
@@ -402,7 +328,7 @@ private fun FeedbackSummaryDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (summary == null || summary.totalAvaliacoes == 0) {
-                    Text("Nenhuma avaliação recebida ainda.", color = Color.Gray)
+                    Text(t("Nenhuma avaliação recebida ainda.", "No reviews yet."), color = Color.Gray)
                 } else {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color(0xFFFFD700).copy(alpha = 0.14f)),
@@ -414,7 +340,7 @@ private fun FeedbackSummaryDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
-                                Text("Média Geral", color = Color.Gray, fontSize = 12.sp)
+                                Text(t("Média Geral", "Overall Rating"), color = Color.Gray, fontSize = 12.sp)
                                 Text(
                                     "%.1f / 5.0".format(summary.mediaNotas),
                                     color = Color(0xFFFFD700),
@@ -423,7 +349,7 @@ private fun FeedbackSummaryDialog(
                                 )
                             }
                             Text(
-                                "${summary.totalAvaliacoes} avaliação(ões)",
+                                t("${summary.totalAvaliacoes} avaliação(ões)", "${summary.totalAvaliacoes} review(s)"),
                                 color = Color.White,
                                 fontSize = 13.sp
                             )
@@ -455,8 +381,8 @@ private fun FeedbackSummaryDialog(
                                 }
                                 Text(
                                     buildString {
-                                        fb.numeroPedido?.let { append("Pedido #$it") }
-                                        fb.mesaNumero?.let { append(" • Mesa $it") }
+                                        fb.numeroPedido?.let { append(t("Pedido #$it", "Order #$it")) }
+                                        fb.mesaNumero?.let { append(t(" • Mesa $it", " • Table $it")) }
                                         fb.clienteNome?.let { append(" • $it") }
                                     },
                                     color = Color.White.copy(alpha = 0.8f),
@@ -473,7 +399,7 @@ private fun FeedbackSummaryDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fechar", color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold)
+                Text(t("Fechar", "Close"), color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold)
             }
         }
     )

@@ -25,6 +25,9 @@ import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.FeedbackSummaryApi
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,7 +70,7 @@ class FeedbackManagementViewModel @Inject constructor(
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao carregar avaliações"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao carregar avaliações", "Failed to load reviews")
                 )
             }
         }
@@ -81,19 +84,20 @@ fun FeedbackManagementScreen(
     viewModel: FeedbackManagementViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val appLocale = LocalAppLocale.current
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Avaliações dos Clientes", fontWeight = FontWeight.Bold) },
+                title = { Text(t("Avaliações dos Clientes", "Customer Reviews"), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadFeedback() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -131,7 +135,7 @@ fun FeedbackManagementScreen(
                     ) {
                         Text(uiState.error.orEmpty(), color = Color.LightGray)
                         Button(onClick = { viewModel.loadFeedback() }) {
-                            Text("Tentar novamente")
+                            Text(t("Tentar novamente", "Try again"))
                         }
                     }
                 }
@@ -147,7 +151,7 @@ fun FeedbackManagementScreen(
                             tint = Color(0xFFFFB300).copy(alpha = 0.4f),
                             modifier = Modifier.size(64.dp)
                         )
-                        Text("Nenhuma avaliação recebida ainda", color = Color.Gray, fontSize = 16.sp)
+                        Text(t("Nenhuma avaliação recebida ainda", "No reviews received yet"), color = Color.Gray, fontSize = 16.sp)
                     }
                 }
                 else -> {
@@ -168,15 +172,15 @@ fun FeedbackManagementScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Média Geral", color = Color.Gray, fontSize = 12.sp)
+                                        Text(t("Média Geral", "Overall Average"), color = Color.Gray, fontSize = 12.sp)
                                         Text(
-                                            text = "★ %.1f".format(summary.mediaNotas),
+                                            text = "★ %.1f".format(appLocale.javaLocale, summary.mediaNotas),
                                             color = Color(0xFFFFD700),
                                             fontSize = 36.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "${summary.totalAvaliacoes} avaliação(ões)",
+                                            text = t("${summary.totalAvaliacoes} avaliação(ões)", "${summary.totalAvaliacoes} review(s)"),
                                             color = Color.White.copy(alpha = 0.75f),
                                             fontSize = 12.sp
                                         )
@@ -252,12 +256,14 @@ fun FeedbackManagementScreen(
                                         )
                                         Text(fb.createdAt, color = Color.Gray, fontSize = 12.sp)
                                     }
+                                    val orderWord = t("Pedido", "Order")
+                                    val tableWord = t("Mesa", "Table")
                                     Text(
                                         text = buildString {
-                                            fb.numeroPedido?.let { append("Pedido #$it") }
+                                            fb.numeroPedido?.let { append("$orderWord #$it") }
                                             fb.mesaNumero?.let {
                                                 if (isNotEmpty()) append(" • ")
-                                                append("Mesa $it")
+                                                append("$tableWord $it")
                                             }
                                             fb.clienteNome?.let {
                                                 if (isNotEmpty()) append(" • ")

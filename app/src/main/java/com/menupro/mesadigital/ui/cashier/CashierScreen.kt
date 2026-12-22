@@ -23,6 +23,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.menupro.mesadigital.network.CashierPaymentItemApi
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.currencySymbol
+import com.menupro.mesadigital.ui.i18n.t
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
@@ -62,7 +66,8 @@ fun CashierScreen(
     viewModel: CashierViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val appLocale = LocalAppLocale.current
+    val currencyFormat = remember(appLocale.idioma) { NumberFormat.getCurrencyInstance(appLocale.javaLocale) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -93,9 +98,9 @@ fun CashierScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Caixa", fontWeight = FontWeight.Bold)
+                        Text(t("Caixa", "Till"), fontWeight = FontWeight.Bold)
                         Text(
-                            "Fechamento de Contas",
+                            t("Fechamento de Contas", "Bills & Payments"),
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -103,7 +108,7 @@ fun CashierScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
@@ -115,7 +120,7 @@ fun CashierScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Delivery", color = Color(0xFFFF8A65), fontWeight = FontWeight.SemiBold)
+                        Text(t("Delivery", "Delivery"), color = Color(0xFFFF8A65), fontWeight = FontWeight.SemiBold)
                     }
 
                     TextButton(onClick = onNavigateToReservations) {
@@ -126,7 +131,7 @@ fun CashierScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Reservas", color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
+                        Text(t("Reservas", "Bookings"), color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
                     }
 
                     TextButton(onClick = onNavigateToTransactions) {
@@ -137,7 +142,7 @@ fun CashierScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Transações", color = Color(0xFF00BCD4), fontWeight = FontWeight.SemiBold)
+                        Text(t("Transações", "Transactions"), color = Color(0xFF00BCD4), fontWeight = FontWeight.SemiBold)
                     }
 
                     TextButton(onClick = { viewModel.openTipsDialog() }) {
@@ -148,7 +153,7 @@ fun CashierScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Gorjetas", color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
+                        Text(t("Gorjetas", "Tips"), color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
                     }
 
                     Spacer(modifier = Modifier.width(6.dp))
@@ -180,11 +185,11 @@ fun CashierScreen(
                     Spacer(modifier = Modifier.width(8.dp))
 
                     IconButton(onClick = { viewModel.loadOrders() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
 
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = "Sair", tint = Color.Red)
+                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -223,13 +228,13 @@ fun CashierScreen(
                             .fillMaxHeight()
                     ) {
                         Text(
-                            "Aguardando Pagamento",
+                            t("Aguardando Pagamento", "Awaiting Payment"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             color = Color.White
                         )
                         Text(
-                            "${uiState.pendingOrders.size} pedidos",
+                            t("${uiState.pendingOrders.size} pedidos", "${uiState.pendingOrders.size} orders"),
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -250,7 +255,7 @@ fun CashierScreen(
                                         tint = Color(0xFF4CAF50)
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    Text("Nenhum pagamento pendente", color = Color.Gray)
+                                    Text(t("Nenhum pagamento pendente", "No pending payments"), color = Color.Gray)
                                 }
                             }
                         } else {
@@ -274,13 +279,13 @@ fun CashierScreen(
                             .fillMaxHeight()
                     ) {
                         Text(
-                            "Pagos Hoje",
+                            t("Pagos Hoje", "Paid Today"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             color = Color.White
                         )
                         Text(
-                            "${uiState.paidOrders.size} pedidos",
+                            t("${uiState.paidOrders.size} pedidos", "${uiState.paidOrders.size} orders"),
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -398,7 +403,7 @@ private fun OrderCard(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "SEM PAGAMENTO",
+                            text = t("SEM PAGAMENTO", "UNPAID"),
                             color = Color.White,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
@@ -414,7 +419,7 @@ private fun OrderCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Pedido #${order.numeroPedido}",
+                        t("Pedido #${order.numeroPedido}", "Order #${order.numeroPedido}"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                         color = Color.White
@@ -427,11 +432,11 @@ private fun OrderCard(
                         Text(
                             text = when {
                                 order.tipo == "mesa" && displayMesa != null && order.mesaNumero == null ->
-                                    "Mesa $displayMesa (liberada)"
+                                    t("Mesa $displayMesa (liberada)", "Table $displayMesa (cleared)")
                                 order.tipo == "mesa" && displayMesa != null ->
-                                    "Mesa $displayMesa"
-                                order.tipo == "delivery" -> "Delivery"
-                                order.tipo == "para_levar" -> "Para Levar"
+                                    t("Mesa $displayMesa", "Table $displayMesa")
+                                order.tipo == "delivery" -> t("Delivery", "Delivery")
+                                order.tipo == "para_levar" -> t("Para Levar", "Takeaway")
                                 else -> order.tipo.replaceFirstChar { it.uppercase() }
                             },
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -457,7 +462,7 @@ private fun OrderCard(
 
             if (order.clienteNome != null) {
                 Text(
-                    "Cliente: ${order.clienteNome}",
+                    t("Cliente: ${order.clienteNome}", "Customer: ${order.clienteNome}"),
                     fontSize = 12.sp,
                     color = Color.White.copy(alpha = 0.7f)
                 )
@@ -470,7 +475,7 @@ private fun OrderCard(
                     ?.trim()
                 if (!reasonLine.isNullOrBlank()) {
                     Text(
-                        "Motivo: $reasonLine",
+                        t("Motivo: $reasonLine", "Reason: $reasonLine"),
                         fontSize = 11.sp,
                         color = Color(0xFFFF8A80)
                     )
@@ -484,7 +489,10 @@ private fun OrderCard(
                     color = Color(0xFF2196F3).copy(alpha = 0.2f)
                 ) {
                     Text(
-                        text = "Pago ${currencyFormat.format(order.valorPago)} • Falta ${currencyFormat.format(order.valorRestante)}",
+                        text = t(
+                            "Pago ${currencyFormat.format(order.valorPago)} • Falta ${currencyFormat.format(order.valorRestante)}",
+                            "Paid ${currencyFormat.format(order.valorPago)} • Due ${currencyFormat.format(order.valorRestante)}"
+                        ),
                         color = Color(0xFF90CAF9),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -526,7 +534,7 @@ private fun OrderCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Imprimir Recibo", fontWeight = FontWeight.SemiBold)
+                    Text(t("Imprimir Recibo", "Print Receipt"), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -550,6 +558,10 @@ private fun PaymentDialog(
     onConfirmPayment: (method: String, amount: Double, tip: Double, payer: String?, notes: String?) -> Unit,
     onWriteOffLoss: (motivo: String) -> Unit = {}
 ) {
+    val appLocale = LocalAppLocale.current
+    val enabledMethods = remember(appLocale.metodosPagamento) {
+        appLocale.metodosPagamento.map { it.trim().lowercase() }.toSet()
+    }
     var showWriteOffDialog by remember { mutableStateOf(false) }
     var selectedMethod by remember { mutableStateOf<String?>(null) }
     var payerName by remember { mutableStateOf("") }
@@ -588,18 +600,21 @@ private fun PaymentDialog(
         var writeOffReason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showWriteOffDialog = false },
-            title = { Text("Dar Baixa como Perda") },
+            title = { Text(t("Dar Baixa como Perda", "Write Off as Loss")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Esta ação cancelará a pendência do Pedido #${order.numeroPedido} (${currencyFormat.format(order.valorRestante)}) e ficará registrada na auditoria.",
+                        t(
+                            "Esta ação cancelará a pendência do Pedido #${order.numeroPedido} (${currencyFormat.format(order.valorRestante)}) e ficará registrada na auditoria.",
+                            "This will cancel the unpaid bill for Order #${order.numeroPedido} (${currencyFormat.format(order.valorRestante)}) and record it in the audit log."
+                        ),
                         fontSize = 13.sp,
                         color = Color(0xFFFFCC80)
                     )
                     OutlinedTextField(
                         value = writeOffReason,
                         onValueChange = { writeOffReason = it },
-                        label = { Text("Motivo obrigatório") },
+                        label = { Text(t("Motivo obrigatório", "Reason required")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -614,12 +629,12 @@ private fun PaymentDialog(
                     enabled = writeOffReason.trim().isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF44336))
                 ) {
-                    Text("Confirmar Baixa", color = Color.White)
+                    Text(t("Confirmar Baixa", "Confirm Write-Off"), color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showWriteOffDialog = false }) {
-                    Text("Cancelar")
+                    Text(t("Cancelar", "Cancel"))
                 }
             }
         )
@@ -659,39 +674,46 @@ private fun PaymentDialog(
                             ?.trim()
                             ?.takeIf { it.isNotBlank() }
                     } else null
+                    val headerTitle = buildString {
+                        append(if (appLocale.isEnglish) "Payment - Order #${order.numeroPedido}" else "Pagamento - Pedido #${order.numeroPedido}")
+                        if (displayMesa != null) {
+                            append(if (appLocale.isEnglish) " • Table $displayMesa" else " • Mesa $displayMesa")
+                        }
+                    }
+                    val headerSubtitle = buildString {
+                        if (displayMesa != null) {
+                            append(
+                                if (order.mesaNumero == null) {
+                                    if (appLocale.isEnglish) "Table $displayMesa (cleared with balance)" else "Mesa $displayMesa (liberada com pendência)"
+                                } else {
+                                    if (appLocale.isEnglish) "Table $displayMesa" else "Mesa $displayMesa"
+                                }
+                            )
+                        }
+                        if (order.clienteNome != null) {
+                            if (isNotEmpty()) append(" • ")
+                            append(if (appLocale.isEnglish) "Customer: ${order.clienteNome}" else "Cliente: ${order.clienteNome}")
+                        }
+                        if (order.horaPedido.isNotBlank()) {
+                            if (isNotEmpty()) append(" • ")
+                            append(if (appLocale.isEnglish) "Time: ${order.horaPedido}" else "Horário: ${order.horaPedido}")
+                        }
+                    }
                     Column {
                         Text(
-                            text = buildString {
-                                append("Pagamento - Pedido #${order.numeroPedido}")
-                                if (displayMesa != null) append(" • Mesa $displayMesa")
-                            },
+                            text = headerTitle,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                         Text(
-                            text = buildString {
-                                if (displayMesa != null) {
-                                    append(
-                                        if (order.mesaNumero == null) "Mesa $displayMesa (liberada com pendência)"
-                                        else "Mesa $displayMesa"
-                                    )
-                                }
-                                if (order.clienteNome != null) {
-                                    if (isNotEmpty()) append(" • ")
-                                    append("Cliente: ${order.clienteNome}")
-                                }
-                                if (order.horaPedido.isNotBlank()) {
-                                    if (isNotEmpty()) append(" • ")
-                                    append("Horário: ${order.horaPedido}")
-                                }
-                            },
+                            text = headerSubtitle,
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
                         if (walkoutReason != null) {
                             Text(
-                                text = "Motivo: $walkoutReason",
+                                text = t("Motivo: $walkoutReason", "Reason: $walkoutReason"),
                                 fontSize = 12.sp,
                                 color = Color(0xFFFF8A80)
                             )
@@ -701,10 +723,10 @@ private fun PaymentDialog(
                         TextButton(onClick = { showDiscountSection = !showDiscountSection }) {
                             Icon(Icons.Default.Percent, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Desconto")
+                            Text(t("Desconto", "Discount"))
                         }
                         IconButton(onClick = onDismiss, enabled = !isLoading) {
-                            Icon(Icons.Default.Close, contentDescription = "Fechar", tint = Color.Gray)
+                            Icon(Icons.Default.Close, contentDescription = t("Fechar", "Close"), tint = Color.Gray)
                         }
                     }
                 }
@@ -723,9 +745,12 @@ private fun PaymentDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val limitLabel = if (userProfile == "caixa") {
-                                "Limite: ${String.format(Locale.US, "%.0f", maxDiscountPercent)}%"
+                                t(
+                                    "Limite: ${String.format(Locale.US, "%.0f", maxDiscountPercent)}%",
+                                    "Limit: ${String.format(Locale.US, "%.0f", maxDiscountPercent)}%"
+                                )
                             } else {
-                                "Sem limite"
+                                t("Sem limite", "No limit")
                             }
                             OutlinedTextField(
                                 value = discountPercentText,
@@ -737,7 +762,7 @@ private fun PaymentDialog(
                             OutlinedTextField(
                                 value = discountReason,
                                 onValueChange = { discountReason = it },
-                                label = { Text("Motivo") },
+                                label = { Text(t("Motivo", "Reason")) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1.4f)
                             )
@@ -750,7 +775,7 @@ private fun PaymentDialog(
                                 enabled = !isLoading,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
                             ) {
-                                Text("Aplicar")
+                                Text(t("Aplicar", "Apply"))
                             }
                         }
                     }
@@ -779,32 +804,42 @@ private fun PaymentDialog(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                SummaryRow("Subtotal:", currencyFormat.format(order.subtotal))
+                                SummaryRow(t("Subtotal:", "Subtotal:"), currencyFormat.format(order.subtotal))
                                 if (order.taxaServico > 0) {
-                                    SummaryRow("Taxa de serviço:", currencyFormat.format(order.taxaServico))
+                                    SummaryRow(t("Taxa de serviço:", "Service charge:"), currencyFormat.format(order.taxaServico))
                                 }
                                 if (order.desconto > 0) {
                                     SummaryRow(
-                                        "Desconto (${String.format(Locale.US, "%.0f", order.descontoPercentual)}%):",
+                                        t(
+                                            "Desconto (${String.format(Locale.US, "%.0f", order.descontoPercentual)}%):",
+                                            "Discount (${String.format(Locale.US, "%.0f", order.descontoPercentual)}%):"
+                                        ),
                                         "-${currencyFormat.format(order.desconto)}",
                                         Color(0xFF4CAF50)
                                     )
                                 }
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp))
-                                SummaryRow("TOTAL:", currencyFormat.format(order.total), bold = true)
+                                SummaryRow(t("TOTAL:", "TOTAL:"), currencyFormat.format(order.total), bold = true)
                                 if (order.valorPago > 0) {
-                                    SummaryRow("Já pago:", currencyFormat.format(order.valorPago), Color(0xFF90CAF9))
-                                    SummaryRow("Falta pagar:", currencyFormat.format(order.valorRestante), Color(0xFFFF6B35), bold = true)
+                                    SummaryRow(t("Já pago:", "Already paid:"), currencyFormat.format(order.valorPago), Color(0xFF90CAF9))
+                                    SummaryRow(t("Falta pagar:", "Balance due:"), currencyFormat.format(order.valorRestante), Color(0xFFFF6B35), bold = true)
                                 }
                             }
                         }
 
                         if (order.pagamentos.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Parciais já registrados:", fontWeight = FontWeight.Medium, fontSize = 11.sp, color = Color.Gray)
+                                Text(t("Parciais já registrados:", "Partial payments recorded:"), fontWeight = FontWeight.Medium, fontSize = 11.sp, color = Color.Gray)
                                 order.pagamentos.forEach { p ->
+                                    val normalizedForma = when (p.forma.trim().lowercase()) {
+                                        "cartao_credito" -> "credito"
+                                        "cartao_debito" -> "debito"
+                                        "pix_online" -> "pix"
+                                        else -> p.forma.trim().lowercase()
+                                    }
+                                    val methodDisplay = AppLocaleManager.paymentMethodLabel(normalizedForma, appLocale.isEnglish)
                                     Text(
-                                        text = "• ${p.nomePagador ?: "Cliente"} — ${p.forma.uppercase()} ${currencyFormat.format(p.valor)}" +
+                                        text = "• ${p.nomePagador ?: t("Cliente", "Customer")} — $methodDisplay ${currencyFormat.format(p.valor)}" +
                                             if (p.gorjetaIncluida > 0) " (+${currencyFormat.format(p.gorjetaIncluida)})" else "",
                                         fontSize = 11.sp,
                                         color = Color(0xFF90CAF9)
@@ -823,7 +858,7 @@ private fun PaymentDialog(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    "Dividir por quantas pessoas / partes?",
+                                    t("Dividir por quantas pessoas / partes?", "Split between how many people / parts?"),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White
@@ -838,7 +873,7 @@ private fun PaymentDialog(
                                         enabled = splitParts > 1,
                                         modifier = Modifier.size(36.dp)
                                     ) {
-                                        Icon(Icons.Default.Remove, contentDescription = "Diminuir partes", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Remove, contentDescription = t("Diminuir partes", "Decrease split"), modifier = Modifier.size(18.dp))
                                     }
                                     OutlinedTextField(
                                         value = splitPartsText,
@@ -857,7 +892,7 @@ private fun PaymentDialog(
                                         },
                                         singleLine = true,
                                         modifier = Modifier.width(72.dp),
-                                        label = { Text("Partes") }
+                                        label = { Text(t("Partes", "Ways")) }
                                     )
                                     FilledIconButton(
                                         onClick = { applySplit(splitParts + 1) },
@@ -868,20 +903,23 @@ private fun PaymentDialog(
                                             contentColor = Color.White
                                         )
                                     ) {
-                                        Icon(Icons.Default.Add, contentDescription = "Aumentar partes", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Add, contentDescription = t("Aumentar partes", "Increase split"), modifier = Modifier.size(18.dp))
                                     }
                                     Spacer(Modifier.weight(1f))
                                     listOf(1, 2, 3, 4).forEach { n ->
                                         FilterChip(
                                             selected = splitParts == n,
                                             onClick = { applySplit(n) },
-                                            label = { Text(if (n == 1) "Total" else "${n}x", fontSize = 11.sp) }
+                                            label = { Text(if (n == 1) t("Total", "Full") else "${n}x", fontSize = 11.sp) }
                                         )
                                     }
                                 }
                                 if (splitParts > 1) {
                                     Text(
-                                        text = "Parte: 1 de $splitParts = ${currencyFormat.format(order.valorRestante / splitParts)}",
+                                        text = t(
+                                            "Parte: 1 de $splitParts = ${currencyFormat.format(order.valorRestante / splitParts)}",
+                                            "Share: 1 of $splitParts = ${currencyFormat.format(order.valorRestante / splitParts)}"
+                                        ),
                                         fontSize = 11.sp,
                                         color = Color(0xFF90CAF9),
                                         fontWeight = FontWeight.Medium
@@ -900,7 +938,7 @@ private fun PaymentDialog(
                                     tipText = formatTwoDecimals(newAmt * defaultTipPercent / 100.0)
                                 }
                             },
-                            label = { Text("Valor da conta agora (R$)") },
+                            label = { Text(t("Valor da conta agora (${currencySymbol()})", "Bill amount now (${currencySymbol()})")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -923,7 +961,7 @@ private fun PaymentDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Gorjeta sugerida ($defaultTipPercent%)",
+                                        text = t("Gorjeta sugerida ($defaultTipPercent%)", "Suggested tip ($defaultTipPercent%)"),
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
                                         color = Color.White
@@ -941,7 +979,7 @@ private fun PaymentDialog(
                                         }
                                     ) {
                                         Text(
-                                            text = if (tipWaived) "Aplicar $defaultTipPercent%" else "Hoje não",
+                                            text = if (tipWaived) t("Aplicar $defaultTipPercent%", "Add $defaultTipPercent%") else t("Hoje não", "Skip tip"),
                                             color = if (tipWaived) Color(0xFF4CAF50) else Color(0xFFFF80AB),
                                             fontWeight = FontWeight.Bold
                                         )
@@ -951,12 +989,12 @@ private fun PaymentDialog(
                                     OutlinedTextField(
                                         value = tipText,
                                         onValueChange = { tipText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
-                                        label = { Text("Valor da gorjeta (R$)") },
+                                        label = { Text(t("Valor da gorjeta (${currencySymbol()})", "Tip amount (${currencySymbol()})")) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 } else {
-                                    Text("Sem gorjeta neste pagamento.", fontSize = 12.sp, color = Color.Gray)
+                                    Text(t("Sem gorjeta neste pagamento.", "No tip on this payment."), fontSize = 12.sp, color = Color.Gray)
                                 }
                             }
                         }
@@ -972,54 +1010,67 @@ private fun PaymentDialog(
                         OutlinedTextField(
                             value = payerName,
                             onValueChange = { payerName = it },
-                            label = { Text("Nome do pagador (opcional)") },
+                            label = { Text(t("Nome do pagador (opcional)", "Payer name (optional)")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         Text(
-                            text = "Forma de Pagamento:",
+                            text = t("Forma de Pagamento:", "Payment Method:"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = Color.White
                         )
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PaymentMethodOption(
-                                icon = Icons.Default.QrCode,
-                                label = "PIX",
-                                selected = selectedMethod == "pix",
-                                onClick = { selectedMethod = "pix" }
-                            )
-                            PaymentMethodOption(
-                                icon = Icons.Default.Money,
-                                label = "Dinheiro",
-                                selected = selectedMethod == "dinheiro",
-                                onClick = { selectedMethod = "dinheiro" }
-                            )
-                            PaymentMethodOption(
-                                icon = Icons.Default.CreditCard,
-                                label = "Cartão de Crédito",
-                                selected = selectedMethod == "cartao_credito",
-                                onClick = { selectedMethod = "cartao_credito" }
-                            )
-                            PaymentMethodOption(
-                                icon = Icons.Default.CreditCard,
-                                label = "Cartão de Débito",
-                                selected = selectedMethod == "cartao_debito",
-                                onClick = { selectedMethod = "cartao_debito" }
-                            )
-                            PaymentMethodOption(
-                                icon = Icons.Default.CardGiftcard,
-                                label = "Voucher",
-                                selected = selectedMethod == "voucher",
-                                onClick = { selectedMethod = "voucher" }
-                            )
+                            if ("pix" in enabledMethods) {
+                                PaymentMethodOption(
+                                    icon = Icons.Default.QrCode,
+                                    label = AppLocaleManager.paymentMethodLabel("pix", appLocale.isEnglish),
+                                    selected = selectedMethod == "pix",
+                                    onClick = { selectedMethod = "pix" }
+                                )
+                            }
+                            if ("dinheiro" in enabledMethods) {
+                                PaymentMethodOption(
+                                    icon = Icons.Default.Money,
+                                    label = AppLocaleManager.paymentMethodLabel("dinheiro", appLocale.isEnglish),
+                                    selected = selectedMethod == "dinheiro",
+                                    onClick = { selectedMethod = "dinheiro" }
+                                )
+                            }
+                            if ("credito" in enabledMethods || "cartao_credito" in enabledMethods) {
+                                PaymentMethodOption(
+                                    icon = Icons.Default.CreditCard,
+                                    label = AppLocaleManager.paymentMethodLabel("credito", appLocale.isEnglish),
+                                    selected = selectedMethod == "cartao_credito",
+                                    onClick = { selectedMethod = "cartao_credito" }
+                                )
+                            }
+                            if ("debito" in enabledMethods || "cartao_debito" in enabledMethods) {
+                                PaymentMethodOption(
+                                    icon = Icons.Default.CreditCard,
+                                    label = AppLocaleManager.paymentMethodLabel("debito", appLocale.isEnglish),
+                                    selected = selectedMethod == "cartao_debito",
+                                    onClick = { selectedMethod = "cartao_debito" }
+                                )
+                            }
+                            if ("voucher" in enabledMethods) {
+                                PaymentMethodOption(
+                                    icon = Icons.Default.CardGiftcard,
+                                    label = AppLocaleManager.paymentMethodLabel("voucher", appLocale.isEnglish),
+                                    selected = selectedMethod == "voucher",
+                                    onClick = { selectedMethod = "voucher" }
+                                )
+                            }
                         }
 
                         if (selectedMethod == null) {
                             Text(
-                                text = "Selecione uma forma de pagamento para liberar a confirmação.",
+                                text = t(
+                                    "Selecione uma forma de pagamento para liberar a confirmação.",
+                                    "Select a payment method to enable confirmation."
+                                ),
                                 fontSize = 11.sp,
                                 color = Color(0xFFFFB74D)
                             )
@@ -1038,7 +1089,7 @@ private fun PaymentDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("COBRAR AGORA:", fontWeight = FontWeight.Bold, color = Color.White)
+                                Text(t("COBRAR AGORA:", "CHARGE NOW:"), fontWeight = FontWeight.Bold, color = Color.White)
                                 Text(
                                     currencyFormat.format(chargeNow),
                                     fontWeight = FontWeight.Bold,
@@ -1060,12 +1111,12 @@ private fun PaymentDialog(
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252)),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF5252))
                                 ) {
-                                    Text("Dar Baixa (Perda)", fontSize = 12.sp)
+                                    Text(t("Dar Baixa (Perda)", "Write Off (Loss)"), fontSize = 12.sp)
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                             TextButton(onClick = onDismiss, enabled = !isLoading) {
-                                Text("Cancelar")
+                                Text(t("Cancelar", "Cancel"))
                             }
                             Button(
                                 onClick = {
@@ -1086,7 +1137,7 @@ private fun PaymentDialog(
                                     Icon(Icons.Default.Check, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        if (isPartial) "Registrar Parcial" else "Confirmar Pagamento",
+                                        if (isPartial) t("Registrar Parcial", "Record Partial") else t("Confirmar Pagamento", "Confirm Payment"),
                                         fontWeight = FontWeight.Bold
                                     )
                                 }

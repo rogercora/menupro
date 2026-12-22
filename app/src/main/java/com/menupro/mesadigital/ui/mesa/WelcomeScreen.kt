@@ -19,12 +19,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.menupro.mesadigital.R
+import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.theme.AccentOrange
 import com.menupro.mesadigital.ui.theme.Primary
 import com.menupro.mesadigital.ui.theme.PrimaryVariant
@@ -79,13 +78,13 @@ fun WelcomeScreen(
                     )
 
                     Text(
-                        text = stringResource(R.string.welcome_title),
+                        text = t("Bem-vindo!", "Welcome!"),
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
                     Text(
-                        text = stringResource(R.string.welcome_subtitle),
+                        text = t("Digite seu nome para começar", "Enter your name to begin"),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -105,7 +104,7 @@ fun WelcomeScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Mesa",
+                                text = t("Mesa", "Table"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -115,7 +114,7 @@ fun WelcomeScreen(
                                 onClick = { if (tableNumber > 1) tableNumber-- },
                                 enabled = tableNumber > 1
                             ) {
-                                Icon(Icons.Default.Remove, contentDescription = "Diminuir mesa")
+                                Icon(Icons.Default.Remove, contentDescription = t("Diminuir mesa", "Decrease table"))
                             }
                             Text(
                                 text = tableNumber.toString(),
@@ -127,7 +126,7 @@ fun WelcomeScreen(
                                 onClick = { if (tableNumber < 30) tableNumber++ },
                                 enabled = tableNumber < 30
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Aumentar mesa")
+                                Icon(Icons.Default.Add, contentDescription = t("Aumentar mesa", "Increase table"))
                             }
                         }
                     }
@@ -136,7 +135,7 @@ fun WelcomeScreen(
                     OutlinedTextField(
                         value = customerName,
                         onValueChange = { customerName = it },
-                        label = { Text(stringResource(R.string.your_name_hint)) },
+                        label = { Text(t("Seu nome", "Your name")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Person,
@@ -172,13 +171,13 @@ fun WelcomeScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
                     ) {
                         Text(
-                            text = stringResource(R.string.start_order),
+                            text = t("Iniciar Pedido", "Start Order"),
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
 
                     Text(
-                        text = "ℹ️ Este tablet é exclusivo para pedidos",
+                        text = t("ℹ️ Este tablet é exclusivo para pedidos", "ℹ️ This tablet is for ordering only"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center

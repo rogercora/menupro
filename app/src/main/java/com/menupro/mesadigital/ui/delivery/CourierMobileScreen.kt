@@ -37,6 +37,10 @@ import com.menupro.mesadigital.network.CourierDashboardApi
 import com.menupro.mesadigital.network.DeliveryRotaApi
 import com.menupro.mesadigital.network.EntregadorApi
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +48,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 import java.text.NumberFormat
-import java.util.Locale
 import javax.inject.Inject
 
 data class CourierMobileUiState(
@@ -78,9 +81,9 @@ class CourierMobileViewModel @Inject constructor(
                             val num = event.payload["numeroPedido"]
                             val cliente = event.payload["clienteNome"]
                             val msg = buildString {
-                                append("Pedido ")
+                                append(AppLocaleManager.t("Pedido ", "Order "))
                                 if (!num.isNullOrBlank()) append("#$num ")
-                                append("pronto na Cozinha!")
+                                append(AppLocaleManager.t("pronto na Cozinha!", "is ready in the Kitchen!"))
                                 if (!cliente.isNullOrBlank()) append(" ($cliente)")
                             }
                             _uiState.value = _uiState.value.copy(readyAlertMessage = msg)
@@ -93,7 +96,10 @@ class CourierMobileViewModel @Inject constructor(
                         if (targetId != null && targetId == currentId) {
                             val pedidos = event.payload["pedidos"] ?: event.payload["numeroPedido"]?.let { "#$it" }.orEmpty()
                             _uiState.value = _uiState.value.copy(
-                                readyAlertMessage = "Nova entrega atribuída a você! $pedidos"
+                                readyAlertMessage = AppLocaleManager.t(
+                                    "Nova entrega atribuída a você! $pedidos",
+                                    "New delivery assigned to you! $pedidos"
+                                )
                             )
                         }
                         load(_uiState.value.selectedCourierId)
@@ -120,7 +126,10 @@ class CourierMobileViewModel @Inject constructor(
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao carregar painel do entregador."
+                    error = resp.error ?: AppLocaleManager.t(
+                        "Erro ao carregar painel do entregador.",
+                        "Failed to load courier dashboard."
+                    )
                 )
             }
         }
@@ -138,11 +147,18 @@ class CourierMobileViewModel @Inject constructor(
             val resp = apiClient.toggleMyCourierAvailability(online, targetId)
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
-                    successMessage = if (online) "Você está ONLINE na fila da vez!" else "Status alterado para EM PAUSA."
+                    successMessage = if (online) {
+                        AppLocaleManager.t("Você está ONLINE na fila da vez!", "You are ONLINE in the queue!")
+                    } else {
+                        AppLocaleManager.t("Status alterado para EM PAUSA.", "Status changed to PAUSED.")
+                    }
                 )
                 load(targetId)
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Não foi possível alterar status.")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Não foi possível alterar status.", "Could not update status.")
+                )
             }
         }
     }
@@ -155,11 +171,14 @@ class CourierMobileViewModel @Inject constructor(
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
                     readyAlertMessage = null,
-                    successMessage = resp.message ?: "Pedido retirado! Boa entrega."
+                    successMessage = resp.message ?: AppLocaleManager.t("Pedido retirado! Boa entrega.", "Order collected! Safe delivery.")
                 )
                 load(targetId)
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Não foi possível retirar o pedido.")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Não foi possível retirar o pedido.", "Could not collect the order.")
+                )
             }
         }
     }
@@ -170,10 +189,15 @@ class CourierMobileViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             val resp = apiClient.markCourierArrived(rotaId, targetId)
             if (resp.success) {
-                _uiState.value = _uiState.value.copy(successMessage = resp.message ?: "Chegada registrada!")
+                _uiState.value = _uiState.value.copy(
+                    successMessage = resp.message ?: AppLocaleManager.t("Chegada registrada!", "Arrival recorded!")
+                )
                 load(targetId)
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao registrar chegada.")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao registrar chegada.", "Failed to record arrival.")
+                )
             }
         }
     }
@@ -192,10 +216,15 @@ class CourierMobileViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true, confirmingDeliveryRota = null, error = null)
             val resp = apiClient.markCourierDelivered(rotaId, targetId)
             if (resp.success) {
-                _uiState.value = _uiState.value.copy(successMessage = resp.message ?: "Entrega confirmada!")
+                _uiState.value = _uiState.value.copy(
+                    successMessage = resp.message ?: AppLocaleManager.t("Entrega confirmada!", "Delivery confirmed!")
+                )
                 load(targetId)
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao confirmar entrega.")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao confirmar entrega.", "Failed to confirm delivery.")
+                )
             }
         }
     }
@@ -221,8 +250,10 @@ fun CourierMobileScreen(
     viewModel: CourierMobileViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
     val snackbarHostState = remember { SnackbarHostState() }
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val currencyFormat = remember(appLocale.idioma) { NumberFormat.getCurrencyInstance(appLocale.javaLocale) }
 
     LaunchedEffect(uiState.error, uiState.successMessage) {
         uiState.successMessage?.let {
@@ -264,7 +295,7 @@ fun CourierMobileScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Modo Pré-visualização (Entregador)",
+                            text = t("Modo Pré-visualização (Entregador)", "Preview Mode (Courier)"),
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
@@ -282,9 +313,9 @@ fun CourierMobileScreen(
                                     val selected = c.id == uiState.selectedCourierId
                                     val badge = when {
                                         c.posicaoFila != null -> "#${c.posicaoFila}"
-                                        c.entregasAtivas > 0 -> "EM ROTA"
-                                        c.acertosPendentes > 0 -> "ACERTO"
-                                        else -> "PAUSA"
+                                        c.entregasAtivas > 0 -> t("EM ROTA", "ON ROUTE")
+                                        c.acertosPendentes > 0 -> t("ACERTO", "TILL")
+                                        else -> t("PAUSA", "PAUSED")
                                     }
                                     Surface(
                                         color = if (selected) Color.White else Color.White.copy(alpha = 0.2f),
@@ -309,7 +340,7 @@ fun CourierMobileScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Voltar ao Admin", fontWeight = FontWeight.Bold)
+                        Text(t("Voltar ao Admin", "Back to Admin"), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -391,15 +422,16 @@ fun CourierMobileScreen(
 
     uiState.confirmingDeliveryRota?.let { rota ->
         val needsSettlement = rota.pagamentoNaEntrega && rota.statusPagamento == "pendente"
+        val paymentInstruction = courierPaymentInstruction(rota, isEnglish) { AppLocaleManager.formatCurrency(it, appLocale) }
         AlertDialog(
             onDismissRequest = { viewModel.dismissConfirmDelivery() },
             title = {
-                Text("Confirmar Entrega #${rota.numeroPedido}", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(t("Confirmar Entrega #${rota.numeroPedido}", "Confirm Delivery #${rota.numeroPedido}"), color = Color.White, fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Cliente: ${rota.clienteNome}", color = Color.White, fontSize = 14.sp)
-                    Text("Total: ${currencyFormat.format(rota.total)}", color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(t("Cliente: ${rota.clienteNome}", "Customer: ${rota.clienteNome}"), color = Color.White, fontSize = 14.sp)
+                    Text(t("Total: ${formatMoney(rota.total)}", "Total: ${formatMoney(rota.total)}"), color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Surface(
                         color = if (needsSettlement) Color(0xFFFF9800).copy(alpha = 0.2f) else Color(0xFF4CAF50).copy(alpha = 0.2f),
                         shape = RoundedCornerShape(8.dp),
@@ -407,9 +439,15 @@ fun CourierMobileScreen(
                     ) {
                         Text(
                             text = if (needsSettlement) {
-                                "${rota.instrucaoPagamento}\n\nApós confirmar, este pedido ficará como 'Aguardando Acerto no Caixa'. Volte ao balcão para entregar o valor/comprovante e retornar à fila."
+                                t(
+                                    "$paymentInstruction\n\nApós confirmar, este pedido ficará como 'Aguardando Acerto no Caixa'. Volte ao balcão para entregar o valor/comprovante e retornar à fila.",
+                                    "$paymentInstruction\n\nOnce confirmed, this order will be marked 'Pending Till Settlement'. Return to the counter to hand over the payment/receipt and rejoin the queue."
+                                )
                             } else {
-                                "Pedido já pago online. Confirmar conclusão da entrega e retornar à fila?"
+                                t(
+                                    "Pedido já pago online. Confirmar conclusão da entrega e retornar à fila?",
+                                    "Order already paid online. Confirm delivery completion and return to the queue?"
+                                )
                             },
                             color = if (needsSettlement) Color(0xFFFFCC80) else Color(0xFFA5D6A7),
                             fontSize = 12.sp,
@@ -423,12 +461,12 @@ fun CourierMobileScreen(
                     onClick = { viewModel.confirmDelivered(rota.id) },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
                 ) {
-                    Text("Confirmar Entrega", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(t("Confirmar Entrega", "Confirm Delivery"), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissConfirmDelivery() }) {
-                    Text("Cancelar", color = Color.Gray)
+                    Text(t("Cancelar", "Cancel"), color = Color.Gray)
                 }
             }
         )
@@ -451,6 +489,8 @@ private fun CourierPhoneContent(
     onLogout: (() -> Unit)?
 ) {
     val context = LocalContext.current
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
     val dash = uiState.dashboard
     val me = dash?.entregador
 
@@ -479,7 +519,7 @@ private fun CourierPhoneContent(
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = me?.nome ?: if (isPreviewMode) "Sem entregador" else "Entregador",
+                                text = me?.nome ?: if (isPreviewMode) t("Sem entregador", "No courier") else t("Entregador", "Courier"),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
@@ -488,9 +528,9 @@ private fun CourierPhoneContent(
                             )
                             Text(
                                 text = buildString {
-                                    append(me?.tipoVeiculo ?: "Moto")
+                                    append(courierVehicleLabel(me?.tipoVeiculo ?: "Moto", isEnglish))
                                     if (!me?.placaVeiculo.isNullOrBlank()) append(" • ${me?.placaVeiculo}")
-                                    append(" • Hoje: ${dash?.concluidasHoje ?: 0}")
+                                    append(if (isEnglish) " • Today: ${dash?.concluidasHoje ?: 0}" else " • Hoje: ${dash?.concluidasHoje ?: 0}")
                                 },
                                 color = Color.LightGray,
                                 fontSize = 11.sp
@@ -499,11 +539,11 @@ private fun CourierPhoneContent(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onRefresh) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Atualizar", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"), tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                         if (onLogout != null) {
                             IconButton(onClick = onLogout) {
-                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sair", tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = t("Sair", "Sign out"), tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -527,8 +567,17 @@ private fun CourierPhoneContent(
                 ) {
                     Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(56.dp))
                     Text(
-                        text = if (isPreviewMode) "Cadastre um entregador na aba Delivery > Entregadores para visualizar o celular."
-                        else "Seu usuário ainda não está vinculado a um entregador ativo.",
+                        text = if (isPreviewMode) {
+                            t(
+                                "Cadastre um entregador na aba Delivery > Entregadores para visualizar o celular.",
+                                "Register a courier in Delivery > Couriers to preview the mobile view."
+                            )
+                        } else {
+                            t(
+                                "Seu usuário ainda não está vinculado a um entregador ativo.",
+                                "Your account is not yet linked to an active courier."
+                            )
+                        },
                         color = Color.LightGray,
                         fontSize = 14.sp
                     )
@@ -558,7 +607,7 @@ private fun CourierPhoneContent(
                                         Text(alert, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     }
                                     IconButton(onClick = onDismissReadyAlert, modifier = Modifier.size(28.dp)) {
-                                        Icon(Icons.Default.Close, contentDescription = "Fechar", tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Close, contentDescription = t("Fechar", "Close"), tint = Color.White, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -580,7 +629,10 @@ private fun CourierPhoneContent(
                     if (dash.minhasEntregas.isNotEmpty()) {
                         item {
                             Text(
-                                text = "Minhas Entregas (${dash.minhasEntregas.size}/${me.maxPedidosSimultaneos} parada${if (dash.minhasEntregas.size == 1) "" else "s"})",
+                                text = t(
+                                    "Minhas Entregas (${dash.minhasEntregas.size}/${me.maxPedidosSimultaneos} parada${if (dash.minhasEntregas.size == 1) "" else "s"})",
+                                    "My Deliveries (${dash.minhasEntregas.size}/${me.maxPedidosSimultaneos} stop${if (dash.minhasEntregas.size == 1) "" else "s"})"
+                                ),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
@@ -615,7 +667,7 @@ private fun CourierPhoneContent(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Pedido Disponível na Sua Vez",
+                                    text = t("Pedido Disponível na Sua Vez", "Order Ready for Your Turn"),
                                     color = Color(0xFF81C784),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
@@ -625,7 +677,7 @@ private fun CourierPhoneContent(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        "SUA VEZ",
+                                        t("SUA VEZ", "YOUR TURN"),
                                         color = Color(0xFF81C784),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -665,9 +717,15 @@ private fun CourierPhoneContent(
                                     )
                                     Text(
                                         if (!me.disponivel) {
-                                            "Você está em pausa. Ative Online acima para receber entregas."
+                                            t(
+                                                "Você está em pausa. Ative Online acima para receber entregas.",
+                                                "You are paused. Switch Online above to receive deliveries."
+                                            )
                                         } else {
-                                            "Nenhuma entrega atribuída a você no momento. Aguarde a próxima entrega."
+                                            t(
+                                                "Nenhuma entrega atribuída a você no momento. Aguarde a próxima entrega.",
+                                                "No deliveries assigned to you right now. Please wait for the next order."
+                                            )
                                         },
                                         color = Color.LightGray,
                                         fontSize = 12.sp
@@ -677,11 +735,14 @@ private fun CourierPhoneContent(
                         }
                     }
 
-                    // Pending Cashier Settlement (Option A)
+                    // Pending Till Settlement (Option A)
                     if (dash.aguardandoAcerto.isNotEmpty()) {
                         item {
                             Text(
-                                text = "Aguardando Acerto no Caixa (${dash.aguardandoAcerto.size})",
+                                text = t(
+                                    "Aguardando Acerto no Caixa (${dash.aguardandoAcerto.size})",
+                                    "Pending Till Settlement (${dash.aguardandoAcerto.size})"
+                                ),
                                 color = Color(0xFFFFCC80),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
@@ -700,11 +761,24 @@ private fun CourierPhoneContent(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("Pedido #${rota.numeroPedido} • ${rota.clienteNome}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        Text(rota.instrucaoPagamento, color = Color(0xFFFFCC80), fontSize = 11.sp)
-                                        Text("Entregue • aguarde o OK do Caixa", color = Color.LightGray, fontSize = 11.sp)
+                                        Text(
+                                            t("Pedido #${rota.numeroPedido} • ${rota.clienteNome}", "Order #${rota.numeroPedido} • ${rota.clienteNome}"),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            courierPaymentInstruction(rota, isEnglish) { AppLocaleManager.formatCurrency(it, appLocale) },
+                                            color = Color(0xFFFFCC80),
+                                            fontSize = 11.sp
+                                        )
+                                        Text(
+                                            t("Entregue • aguarde o OK do Caixa", "Delivered • awaiting Till confirmation"),
+                                            color = Color.LightGray,
+                                            fontSize = 11.sp
+                                        )
                                     }
-                                    Text(currencyFormat.format(rota.total), color = Color(0xFFFFB74D), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text(formatMoney(rota.total), color = Color(0xFFFFB74D), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 }
                             }
                         }
@@ -728,23 +802,26 @@ private fun CourierQueueStatusCard(
     val (accent, title, subtitle) = when {
         me.acertosPendentes > 0 -> Triple(
             Color(0xFFFF9800),
-            "Acerto Pendente no Caixa",
-            "${me.acertosPendentes} pedido(s) • ${currencyFormat.format(pendingSettlementTotal)} — retorne ao balcão"
+            t("Acerto Pendente no Caixa", "Pending Till Settlement"),
+            t(
+                "${me.acertosPendentes} pedido(s) • ${formatMoney(pendingSettlementTotal)} — retorne ao balcão",
+                "${me.acertosPendentes} order(s) • ${formatMoney(pendingSettlementTotal)} — return to counter"
+            )
         )
         me.entregasAtivas > 0 -> Triple(
             Color(0xFF29B6F6),
-            "Em Rota (${me.entregasAtivas}/${me.maxPedidosSimultaneos})",
-            "Conclua suas paradas para voltar ao final da fila"
+            t("Em Rota (${me.entregasAtivas}/${me.maxPedidosSimultaneos})", "On Route (${me.entregasAtivas}/${me.maxPedidosSimultaneos})"),
+            t("Conclua suas paradas para voltar ao final da fila", "Complete your stops to rejoin the queue")
         )
         me.posicaoFila != null -> Triple(
             Color(0xFF4CAF50),
-            if (me.posicaoFila == 1) "#1 da Fila • Próximo da Vez!" else "Posição #${me.posicaoFila} na Fila",
-            "Aguardando há ${me.minutosNaFila ?: 0} min"
+            if (me.posicaoFila == 1) t("#1 da Fila • Próximo da Vez!", "#1 in Queue • Next Up!") else t("Posição #${me.posicaoFila} na Fila", "Position #${me.posicaoFila} in Queue"),
+            t("Aguardando há ${me.minutosNaFila ?: 0} min", "Waiting for ${me.minutosNaFila ?: 0} min")
         )
         else -> Triple(
             Color(0xFF9E9E9E),
-            "Em Pausa",
-            "Ative Online para entrar na fila da vez"
+            t("Em Pausa", "Paused"),
+            t("Ative Online para entrar na fila da vez", "Switch Online to join the queue")
         )
     }
 
@@ -778,7 +855,7 @@ private fun CourierQueueStatusCard(
                         )
                     )
                     Text(
-                        if (switchChecked) "ONLINE" else if (switchEnabled) "PAUSA" else "EM USO",
+                        if (switchChecked) "ONLINE" else if (switchEnabled) t("PAUSA", "PAUSED") else t("EM USO", "BUSY"),
                         color = Color.LightGray,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold
@@ -793,7 +870,7 @@ private fun CourierQueueStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Fila:", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(t("Fila:", "Queue:"), color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     fila.forEach { c ->
                         val isMe = c.id == me.id
                         Surface(
@@ -827,6 +904,8 @@ private fun CourierActiveDeliveryCard(
     onMarkArrived: () -> Unit,
     onConfirmDelivery: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
     val arrived = rota.statusRota == "chegou_no_destino"
     val needsPay = rota.pagamentoNaEntrega && rota.statusPagamento == "pendente"
     val payColor = if (needsPay) Color(0xFFFF9800) else Color(0xFF4CAF50)
@@ -846,7 +925,7 @@ private fun CourierActiveDeliveryCard(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(color = Color(0xFF2196F3), shape = RoundedCornerShape(6.dp)) {
                         Text(
-                            "PARADA $stopNumber",
+                            t("PARADA $stopNumber", "STOP $stopNumber"),
                             color = Color.White,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -857,7 +936,7 @@ private fun CourierActiveDeliveryCard(
                     if (arrived) {
                         Surface(color = Color(0xFF00BCD4).copy(alpha = 0.25f), shape = RoundedCornerShape(6.dp)) {
                             Text(
-                                "NA PORTA",
+                                t("NA PORTA", "AT THE DOOR"),
                                 color = Color(0xFF4DD0E1),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -866,7 +945,7 @@ private fun CourierActiveDeliveryCard(
                         }
                     }
                 }
-                Text(currencyFormat.format(rota.total), color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(formatMoney(rota.total), color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
 
             // Payment instruction banner (high visibility)
@@ -888,7 +967,7 @@ private fun CourierActiveDeliveryCard(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        rota.instrucaoPagamento,
+                        courierPaymentInstruction(rota, isEnglish) { AppLocaleManager.formatCurrency(it, appLocale) },
                         color = if (needsPay) Color(0xFFFFE0B2) else Color(0xFFC8E6C9),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
@@ -900,7 +979,7 @@ private fun CourierActiveDeliveryCard(
                 Text(rota.clienteNome, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(rota.enderecoEntrega, color = Color.LightGray, fontSize = 12.sp)
                 if (!rota.observacoes.isNullOrBlank()) {
-                    Text("Obs: ${rota.observacoes}", color = Color(0xFFFFCC80), fontSize = 11.sp)
+                    Text(t("Obs: ${rota.observacoes}", "Note: ${rota.observacoes}"), color = Color(0xFFFFCC80), fontSize = 11.sp)
                 }
                 if (rota.itens.isNotEmpty()) {
                     Text(
@@ -938,7 +1017,7 @@ private fun CourierActiveDeliveryCard(
                 ) {
                     Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Ligar", fontSize = 11.sp)
+                    Text(t("Ligar", "Call"), fontSize = 11.sp)
                 }
             }
 
@@ -952,7 +1031,7 @@ private fun CourierActiveDeliveryCard(
                     ) {
                         Icon(Icons.Default.LocationOn, contentDescription = null, tint = Color(0xFF4DD0E1), modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Cheguei", color = Color(0xFF4DD0E1), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(t("Cheguei", "Arrived"), color = Color(0xFF4DD0E1), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
                 Button(
@@ -962,7 +1041,7 @@ private fun CourierActiveDeliveryCard(
                 ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
                     Spacer(Modifier.width(4.dp))
-                    Text("Entregue", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(t("Entregue", "Delivered"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         }
@@ -977,6 +1056,8 @@ private fun CourierReadyPickupCard(
     blockReason: String?,
     onPickup: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
     val accent = if (canPickup) Color(0xFF4CAF50) else Color(0xFF90A4AE)
     Surface(
         color = if (canPickup) Color(0xFF4CAF50).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
@@ -991,16 +1072,21 @@ private fun CourierReadyPickupCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Pedido #${rota.numeroPedido} • PRONTO",
+                    t("Pedido #${rota.numeroPedido} • PRONTO", "Order #${rota.numeroPedido} • READY"),
                     color = if (canPickup) Color(0xFF81C784) else Color.LightGray,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                 )
-                Text(currencyFormat.format(rota.total), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(formatMoney(rota.total), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
             Text(rota.clienteNome, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Text(rota.enderecoEntrega, color = Color.LightGray, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(rota.instrucaoPagamento, color = Color(0xFFFFCC80), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                courierPaymentInstruction(rota, isEnglish) { AppLocaleManager.formatCurrency(it, appLocale) },
+                color = Color(0xFFFFCC80),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
 
             if (canPickup) {
                 Button(
@@ -1010,7 +1096,7 @@ private fun CourierReadyPickupCard(
                 ) {
                     Icon(Icons.Default.TwoWheeler, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
                     Spacer(Modifier.width(6.dp))
-                    Text("Retirar e Sair", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(t("Retirar e Sair", "Collect & Go"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             } else if (!blockReason.isNullOrBlank()) {
                 Surface(
@@ -1031,9 +1117,59 @@ private fun CourierReadyPickupCard(
     }
 }
 
+private fun courierVehicleLabel(vehicle: String, isEnglish: Boolean): String = when (vehicle.trim().lowercase()) {
+    "moto" -> if (isEnglish) "Motorbike" else "Moto"
+    "bicicleta" -> if (isEnglish) "Bicycle" else "Bicicleta"
+    "carro" -> if (isEnglish) "Car" else "Carro"
+    else -> vehicle
+}
+
+private fun courierPaymentInstruction(
+    rota: DeliveryRotaApi,
+    isEnglish: Boolean,
+    formatCurrency: (Double) -> String
+): String {
+    if (!isEnglish && rota.instrucaoPagamento.isNotBlank()) return rota.instrucaoPagamento
+    val normalizedCode = when (rota.formaPagamento.trim().lowercase()) {
+        "cartao_debito", "debito" -> "debito"
+        "cartao_credito", "credito" -> "credito"
+        "pix" -> "pix"
+        "dinheiro" -> "dinheiro"
+        "voucher" -> "voucher"
+        else -> rota.formaPagamento
+    }
+    val methodLabel = AppLocaleManager.paymentMethodLabel(normalizedCode, isEnglish)
+    return if (!rota.pagamentoNaEntrega || rota.statusPagamento == "pago") {
+        if (isEnglish) "PAID ONLINE ($methodLabel)" else "PAGO ONLINE ($methodLabel)"
+    } else when (normalizedCode) {
+        "debito", "credito" -> if (isEnglish) {
+            "COLLECT ON DELIVERY: $methodLabel (bring card machine)"
+        } else {
+            "COBRAR NA ENTREGA: $methodLabel (levar maquininha)"
+        }
+        "dinheiro" -> {
+            val troco = rota.trocoLevar
+            val trocoPara = rota.trocoPara
+            if (troco != null && troco > 0.0) {
+                if (trocoPara != null && trocoPara > 0.0) {
+                    if (isEnglish) "COLLECT CASH — Change for ${formatCurrency(trocoPara)} (bring ${formatCurrency(troco)})"
+                    else "COBRAR EM DINHEIRO — Troco para ${formatCurrency(trocoPara)} (levar ${formatCurrency(troco)})"
+                } else {
+                    if (isEnglish) "COLLECT CASH — Bring change: ${formatCurrency(troco)}"
+                    else "COBRAR EM DINHEIRO — Levar troco: ${formatCurrency(troco)}"
+                }
+            } else {
+                if (isEnglish) "COLLECT ON DELIVERY: Cash" else "COBRAR NA ENTREGA: Dinheiro"
+            }
+        }
+        "pix" -> if (isEnglish) "COLLECT ON DELIVERY: PIX" else "COBRAR NA ENTREGA: PIX"
+        else -> if (isEnglish) "COLLECT ON DELIVERY: $methodLabel" else "COBRAR NA ENTREGA: $methodLabel"
+    }
+}
+
 private fun openMaps(context: Context, address: String, onError: (String) -> Unit) {
     if (address.isBlank()) {
-        onError("Endereço não informado.")
+        onError(AppLocaleManager.t("Endereço não informado.", "No address provided."))
         return
     }
     val encoded = runCatching { URLEncoder.encode(address, "UTF-8") }.getOrDefault(address)
@@ -1042,7 +1178,12 @@ private fun openMaps(context: Context, address: String, onError: (String) -> Uni
     if (!startedGeo) {
         val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=$encoded"))
         if (runCatching { context.startActivity(webIntent) }.isFailure) {
-            onError("Nenhum aplicativo de mapas encontrado neste dispositivo.")
+            onError(
+                AppLocaleManager.t(
+                    "Nenhum aplicativo de mapas encontrado neste dispositivo.",
+                    "No maps app found on this device."
+                )
+            )
         }
     }
 }
@@ -1056,27 +1197,56 @@ private fun openWhatsApp(
 ) {
     val digits = phone?.filter { it.isDigit() }.orEmpty()
     if (digits.length < 8) {
-        onError("Telefone do cliente inválido para WhatsApp.")
+        onError(
+            AppLocaleManager.t(
+                "Telefone do cliente inválido para WhatsApp.",
+                "Invalid customer phone number for WhatsApp."
+            )
+        )
         return
     }
-    val fullPhone = if (digits.length <= 11 && !digits.startsWith("55")) "55$digits" else digits
-    val text = "Olá $customerName, sou o entregador! Cheguei na porta com seu pedido #$orderNumber."
+    val isEnglish = AppLocaleManager.current.isEnglish
+    val fullPhone = if (digits.length <= 11 && !digits.startsWith("55") && !digits.startsWith("44")) {
+        if (isEnglish) "44${digits.trimStart('0')}" else "55$digits"
+    } else {
+        digits
+    }
+    val text = if (isEnglish) {
+        "Hello $customerName, I'm your courier! I've arrived outside with your order #$orderNumber."
+    } else {
+        "Olá $customerName, sou o entregador! Cheguei na porta com seu pedido #$orderNumber."
+    }
     val encoded = runCatching { URLEncoder.encode(text, "UTF-8") }.getOrDefault(text)
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$fullPhone?text=$encoded"))
     if (runCatching { context.startActivity(intent) }.isFailure) {
-        onError("WhatsApp não disponível neste dispositivo.")
+        onError(
+            AppLocaleManager.t(
+                "WhatsApp não disponível neste dispositivo.",
+                "WhatsApp is not available on this device."
+            )
+        )
     }
 }
 
 private fun openDialer(context: Context, phone: String?, onError: (String) -> Unit) {
     val digits = phone?.filter { it.isDigit() || it == '+' }.orEmpty()
     if (digits.length < 8) {
-        onError("Telefone do cliente não informado.")
+        onError(
+            AppLocaleManager.t(
+                "Telefone do cliente não informado.",
+                "Customer phone number not provided."
+            )
+        )
         return
     }
     val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits"))
     if (runCatching { context.startActivity(intent) }.isFailure) {
-        onError("Discador não disponível neste dispositivo.")
+        onError(
+            AppLocaleManager.t(
+                "Discador não disponível neste dispositivo.",
+                "Dialler is not available on this device."
+            )
+        )
     }
 }
 

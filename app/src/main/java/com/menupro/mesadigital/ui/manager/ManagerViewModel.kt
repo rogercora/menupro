@@ -7,6 +7,7 @@ import com.menupro.mesadigital.network.ExpedienteAtualApi
 import com.menupro.mesadigital.network.FeedbackSummaryApi
 import com.menupro.mesadigital.network.GorjetasOverviewApi
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -97,7 +98,7 @@ class ManagerViewModel @Inject constructor(
                 Timber.e(e, "Error loading manager stats")
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = e.message ?: "Erro ao carregar indicadores"
+                    error = e.message ?: AppLocaleManager.t("Erro ao carregar indicadores", "Failed to load metrics")
                 )
             }
         }
@@ -140,7 +141,7 @@ class ManagerViewModel @Inject constructor(
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoadingTips = false,
-                    error = resp.error ?: "Erro ao distribuir gorjetas"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao distribuir gorjetas", "Failed to distribute tips")
                 )
             }
         }
@@ -163,13 +164,13 @@ class ManagerViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isClosingDay = false,
                     showCloseDayDialog = false,
-                    successMessage = resp.message ?: "Dia encerrado com sucesso!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Dia encerrado com sucesso!", "Day closed successfully!")
                 )
                 loadStats()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isClosingDay = false,
-                    error = resp.error ?: "Erro ao encerrar o dia"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao encerrar o dia", "Failed to close the day")
                 )
             }
         }

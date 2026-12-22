@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.menupro.mesadigital.network.PedidoApi
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 
 @Composable
 fun SplitBillDialog(
@@ -45,9 +47,12 @@ fun SplitBillDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Dividir Conta", fontWeight = FontWeight.Bold, color = Color.White)
+                Text(t("Dividir Conta", "Split Bill"), fontWeight = FontWeight.Bold, color = Color.White)
                 Text(
-                    "Mesa $tableNumber • Total em aberto: R$ %.2f".format(totalOpen),
+                    t(
+                        "Mesa $tableNumber • Total em aberto: ${formatMoney(totalOpen)}",
+                        "Table $tableNumber • Outstanding total: ${formatMoney(totalOpen)}"
+                    ),
                     fontSize = 13.sp,
                     color = Color(0xFFFF6B35)
                 )
@@ -64,13 +69,13 @@ fun SplitBillDialog(
                     FilterChip(
                         selected = tabIndex == 0,
                         onClick = { tabIndex = 0 },
-                        label = { Text("Igualmente") },
+                        label = { Text(t("Igualmente", "Equally")) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = tabIndex == 1,
                         onClick = { tabIndex = 1 },
-                        label = { Text("Por Itens") },
+                        label = { Text(t("Por Itens", "By Item")) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -87,13 +92,13 @@ fun SplitBillDialog(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("Quantas pessoas vão dividir?", color = Color.White)
+                            Text(t("Quantas pessoas vão dividir?", "How many people are splitting?"), color = Color.White)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 FilledTonalIconButton(
                                     onClick = { if (peopleCount > 2) peopleCount-- },
                                     enabled = peopleCount > 2
                                 ) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Menos")
+                                    Icon(Icons.Default.Remove, contentDescription = t("Menos", "Less"))
                                 }
                                 Text(
                                     text = "$peopleCount",
@@ -110,13 +115,13 @@ fun SplitBillDialog(
                                         contentColor = Color.White
                                     )
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Mais")
+                                    Icon(Icons.Default.Add, contentDescription = t("Mais", "More"))
                                 }
                             }
                             HorizontalDivider(color = Color.Gray.copy(alpha = 0.3f))
-                            Text("Cada pessoa paga:", color = Color.Gray, fontSize = 12.sp)
+                            Text(t("Cada pessoa paga:", "Each person pays:"), color = Color.Gray, fontSize = 12.sp)
                             Text(
-                                text = "R$ %.2f".format(totalOpen / peopleCount),
+                                text = formatMoney(totalOpen / peopleCount),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF4CAF50)
@@ -131,7 +136,7 @@ fun SplitBillDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            "Marque os itens da sua parte:",
+                            t("Marque os itens da sua parte:", "Select the items for your share:"),
                             color = Color.Gray,
                             fontSize = 12.sp
                         )
@@ -155,13 +160,13 @@ fun SplitBillDialog(
                                         fontSize = 13.sp
                                     )
                                     Text(
-                                        "Pedido #$numPedido",
+                                        t("Pedido #$numPedido", "Order #$numPedido"),
                                         color = Color.Gray,
                                         fontSize = 11.sp
                                     )
                                 }
                                 Text(
-                                    "R$ %.2f".format(item.precoTotal),
+                                    formatMoney(item.precoTotal),
                                     color = Color(0xFF4CAF50),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
@@ -180,9 +185,9 @@ fun SplitBillDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Subtotal selecionado:", color = Color.White, fontWeight = FontWeight.Medium)
+                            Text(t("Subtotal selecionado:", "Selected subtotal:"), color = Color.White, fontWeight = FontWeight.Medium)
                             Text(
-                                "R$ %.2f".format(selectedSubtotal),
+                                formatMoney(selectedSubtotal),
                                 color = Color(0xFF4CAF50),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp
@@ -200,12 +205,12 @@ fun SplitBillDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Pedir Conta", fontWeight = FontWeight.Bold)
+                Text(t("Pedir Conta", "Request Bill"), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fechar")
+                Text(t("Fechar", "Close"))
             }
         }
     )

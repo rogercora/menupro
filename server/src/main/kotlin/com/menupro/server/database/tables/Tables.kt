@@ -181,10 +181,22 @@ object FeedbackPedido : UUIDTable("feedback_pedido") {
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
 }
 
+// Lojas table (multi-tenant stores)
+object Lojas : UUIDTable("lojas") {
+    val nome = varchar("nome", 255)
+    val endereco = text("endereco").nullable()
+    val telefone = varchar("telefone", 20).nullable()
+    val email = varchar("email", 255).nullable()
+    val ativa = bool("ativa").default(true)
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
+}
+
 // Configuracoes Sistema table
 object ConfiguracoesSistema : UUIDTable("configuracoes_sistema") {
     val lojaId = uuid("loja_id")
     val nomeEstabelecimento = varchar("nome_estabelecimento", 255).nullable()
+    val mensagemRodapeTicket = varchar("mensagem_rodape_ticket", 255).nullable()
     val tentativasAntesAlertaGarcom = integer("tentativas_antes_alerta_garcom").default(2)
     val tentativasAntesAlertaGerente = integer("tentativas_antes_alerta_gerente").default(4)
     val mensagemBloqueioCliente = varchar("mensagem_bloqueio_cliente", 500).nullable()

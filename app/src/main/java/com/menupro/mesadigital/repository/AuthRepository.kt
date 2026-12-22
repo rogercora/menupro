@@ -6,6 +6,9 @@ import com.menupro.mesadigital.data.model.LoginResponse
 import com.menupro.mesadigital.data.model.UserProfile
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.network.StoreSettingsApi
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.StoreLocaleState
 import kotlinx.coroutines.flow.SharedFlow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -33,6 +36,7 @@ class AuthRepository @Inject constructor(
                     lojaId = response.usuario.lojaId
                 )
                 realtimeClient.connect()
+                syncStoreSettings()
                 Result.success(response)
             } else {
                 Result.failure(Exception(response.message ?: "Login failed"))
@@ -55,6 +59,39 @@ class AuthRepository @Inject constructor(
     fun ensureRealtimeConnected() {
         realtimeClient.connect()
     }
+
+    suspend fun syncStoreSettings() {
+        val resp = apiClient.getStoreSettings()
+        if (resp.success && resp.data != null) {
+            val state = resp.data.toLocaleState()
+            AppLocaleManager.update(state)
+            authDataStore.saveStoreLocale(state)
+        }
+    }
+
+    suspend fun getCustomServerUrl(): String? = authDataStore.getCustomServerUrl()
+
+    fun getEffectiveServerUrl(): String = apiClient.getEffectiveBaseUrl()
+
+    suspend fun saveCustomServerUrl(url: String?) {
+        val cleaned = url?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        authDataStore.saveCustomServerUrl(cleaned)
+        apiClient.setCustomServerUrl(cleaned)
+        realtimeClient.setCustomServerUrl(cleaned)
+    }
+
+    private fun StoreSettingsApi.toLocaleState(): StoreLocaleState = StoreLocaleState(
+        pais = pais,
+        idioma = idioma,
+        moeda = moeda,
+        simboloMoeda = simboloMoeda,
+        fusoHorario = fusoHorario,
+        nomeEstabelecimento = nomeEstabelecimento,
+        mensagemRodapeTicket = mensagemRodapeTicket,
+        metodosPagamento = metodosPagamento,
+        gorjetaPadraoSugerida = gorjetaPadraoSugerida,
+        permiteDescontoMaximoPercentual = permiteDescontoMaximoPercentual
+    )
 
     suspend fun isLoggedIn(): Boolean {
         return authDataStore.getToken() != null

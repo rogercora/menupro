@@ -21,6 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 import kotlinx.coroutines.delay
 
 data class TableStatus(
@@ -68,9 +71,9 @@ fun WaiterScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Garçom", fontWeight = FontWeight.Bold)
+                        Text(t("Garçom", "Waiter"), fontWeight = FontWeight.Bold)
                         Text(
-                            "Visão das Mesas",
+                            t("Visão das Mesas", "Table Overview"),
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -78,7 +81,7 @@ fun WaiterScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
@@ -90,7 +93,7 @@ fun WaiterScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Reservas", color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
+                        Text(t("Reservas", "Bookings"), color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
                     }
 
                     // Filter for tables calling waiter
@@ -106,18 +109,18 @@ fun WaiterScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             Icons.Default.NotificationsActive,
-                            contentDescription = "Chamados",
+                            contentDescription = t("Chamados", "Calls"),
                             tint = Color.Red
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     
                     IconButton(onClick = { viewModel.loadTables() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                     
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = "Sair", tint = Color.Red)
+                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign out"), tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -162,7 +165,7 @@ fun WaiterScreen(
                             Text(banner, color = Color.White, fontWeight = FontWeight.SemiBold)
                         }
                         IconButton(onClick = { viewModel.dismissAlertBanner() }) {
-                            Icon(Icons.Default.Close, contentDescription = "Fechar", tint = Color.White)
+                            Icon(Icons.Default.Close, contentDescription = t("Fechar", "Close"), tint = Color.White)
                         }
                     }
                 }
@@ -186,7 +189,7 @@ fun WaiterScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        "Nenhuma mesa cadastrada",
+                        t("Nenhuma mesa cadastrada", "No tables configured"),
                         color = Color.Gray,
                         fontSize = 16.sp
                     )
@@ -201,22 +204,22 @@ fun WaiterScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         StatusSummaryChip(
-                            label = "Livres",
+                            label = t("Livres", "Available"),
                             count = uiState.tables.count { it.status == "livre" },
                             color = Color(0xFF4CAF50)
                         )
                         StatusSummaryChip(
-                            label = "Ocupadas",
+                            label = t("Ocupadas", "Occupied"),
                             count = uiState.tables.count { it.status == "ocupada" },
                             color = Color(0xFF2196F3)
                         )
                         StatusSummaryChip(
-                            label = "Aguardando",
+                            label = t("Aguardando", "Waiting"),
                             count = uiState.tables.count { it.status == "aguardando" },
                             color = Color(0xFFFF9800)
                         )
                         StatusSummaryChip(
-                            label = "Conta",
+                            label = t("Conta", "Bill"),
                             count = uiState.tables.count { it.status == "conta_pedida" },
                             color = Color(0xFFE91E63)
                         )
@@ -330,7 +333,7 @@ private fun TableCard(
             if (table.chamandoGarcom) {
                 Icon(
                     Icons.Default.NotificationsActive,
-                    contentDescription = "Chamando",
+                    contentDescription = t("Chamando", "Calling"),
                     tint = Color.Red,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -351,7 +354,7 @@ private fun TableCard(
                     verticalAlignment = Alignment.Top
                 ) {
                     Text(
-                        text = "Mesa ${table.numero}",
+                        text = t("Mesa ${table.numero}", "Table ${table.numero}"),
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -365,10 +368,10 @@ private fun TableCard(
                     ) {
                         Text(
                             text = when (table.status) {
-                                "livre" -> "Livre"
-                                "ocupada" -> "Ocupada"
-                                "aguardando" -> "Aguardando"
-                                "conta_pedida" -> "Conta"
+                                "livre" -> t("Livre", "Available")
+                                "ocupada" -> t("Ocupada", "Occupied")
+                                "aguardando" -> t("Aguardando", "Waiting")
+                                "conta_pedida" -> t("Conta", "Bill")
                                 else -> table.status
                             },
                             fontSize = 10.sp,
@@ -380,8 +383,12 @@ private fun TableCard(
                 
                 Column {
                     if (table.pedidosAtivos > 0) {
+                        val openValue = formatMoney(table.valorEmAberto)
                         Text(
-                            text = "${table.pedidosAtivos} pedido(s) • R$ %.2f".format(table.valorEmAberto),
+                            text = t(
+                                "${table.pedidosAtivos} pedido(s) • $openValue",
+                                "${table.pedidosAtivos} order(s) • $openValue"
+                            ),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (table.status == "livre") Color(0xFFFF5252) else Color.White.copy(alpha = 0.85f)
@@ -422,44 +429,53 @@ private fun TableDetailDialog(
     var showPendingReleaseDialog by remember { mutableStateOf(false) }
 
     if (showPendingReleaseDialog) {
-        var motivo by remember { mutableStateOf("Cliente saiu sem pagar") }
+        val walkoutReason = t("Cliente saiu sem pagar", "Customer left without paying")
+        val counterReason = t("Foi pagar no balcão", "Paying at the counter")
+        var motivo by remember { mutableStateOf(walkoutReason) }
+        val openAmountText = formatMoney(table.valorEmAberto)
         AlertDialog(
             onDismissRequest = { showPendingReleaseDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF44336))
                     Spacer(Modifier.width(8.dp))
-                    Text("Liberar Mesa ${table.numero} c/ Pendência")
+                    Text(t("Liberar Mesa ${table.numero} c/ Pendência", "Clear Table ${table.numero} w/ Pending"))
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Há ${table.pedidosAtivos} pedido(s) sem pagamento (R$ %.2f).".format(table.valorEmAberto),
+                        t(
+                            "Há ${table.pedidosAtivos} pedido(s) sem pagamento ($openAmountText).",
+                            "There are ${table.pedidosAtivos} unpaid order(s) ($openAmountText)."
+                        ),
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFFFCC80)
                     )
                     Text(
-                        "A mesa ficará livre para o próximo cliente, mas a conta NÃO será apagada: ela irá em destaque vermelho para o Caixa e gerará alerta para o Gerente.",
+                        t(
+                            "A mesa ficará livre para o próximo cliente, mas a conta NÃO será apagada: ela irá em destaque vermelho para o Caixa e gerará alerta para o Gerente.",
+                            "The table will become available for the next guest, but the bill will NOT be deleted: it will be highlighted in red at the Till and alert the Manager."
+                        ),
                         fontSize = 13.sp,
                         color = Color.White.copy(alpha = 0.85f)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
-                            selected = motivo == "Cliente saiu sem pagar",
-                            onClick = { motivo = "Cliente saiu sem pagar" },
-                            label = { Text("Saiu sem pagar", fontSize = 12.sp) }
+                            selected = motivo == walkoutReason,
+                            onClick = { motivo = walkoutReason },
+                            label = { Text(t("Saiu sem pagar", "Left without paying"), fontSize = 12.sp) }
                         )
                         FilterChip(
-                            selected = motivo == "Foi pagar no balcão",
-                            onClick = { motivo = "Foi pagar no balcão" },
-                            label = { Text("Pagar no balcão", fontSize = 12.sp) }
+                            selected = motivo == counterReason,
+                            onClick = { motivo = counterReason },
+                            label = { Text(t("Pagar no balcão", "Pay at counter"), fontSize = 12.sp) }
                         )
                     }
                     OutlinedTextField(
                         value = motivo,
                         onValueChange = { motivo = it },
-                        label = { Text("Motivo / Observação") },
+                        label = { Text(t("Motivo / Observação", "Reason / Note")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -469,17 +485,21 @@ private fun TableDetailDialog(
                 Button(
                     onClick = {
                         showPendingReleaseDialog = false
-                        onFreeTableWithPending(motivo.ifBlank { "Cliente saiu sem pagar" })
+                        onFreeTableWithPending(
+                            motivo.ifBlank {
+                                AppLocaleManager.t("Cliente saiu sem pagar", "Customer left without paying")
+                            }
+                        )
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF44336))
                 ) {
-                    Text("Confirmar Liberação", color = Color.White)
+                    Text(t("Confirmar Liberação", "Confirm Clear"), color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showPendingReleaseDialog = false }) {
-                    Text("Cancelar")
+                    Text(t("Cancelar", "Cancel"))
                 }
             }
         )
@@ -491,24 +511,35 @@ private fun TableDetailDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.TableBar, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Mesa ${table.numero}")
+                Text(t("Mesa ${table.numero}", "Table ${table.numero}"))
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (table.clienteNome != null) {
-                    Text("Cliente: ${table.clienteNome}")
+                    Text(t("Cliente: ${table.clienteNome}", "Customer: ${table.clienteNome}"))
                 }
-                Text("Status: ${table.status}")
+                val statusLabel = when (table.status) {
+                    "livre" -> t("Livre", "Available")
+                    "ocupada" -> t("Ocupada", "Occupied")
+                    "aguardando" -> t("Aguardando", "Waiting")
+                    "conta_pedida" -> t("Conta Pedida", "Bill Requested")
+                    else -> table.status
+                }
+                Text(t("Status: $statusLabel", "Status: $statusLabel"))
                 if (table.pedidosAtivos > 0) {
+                    val openAmountText = formatMoney(table.valorEmAberto)
                     Text(
-                        "Conta em aberto: ${table.pedidosAtivos} pedido(s) • R$ %.2f".format(table.valorEmAberto),
+                        t(
+                            "Conta em aberto: ${table.pedidosAtivos} pedido(s) • $openAmountText",
+                            "Open bill: ${table.pedidosAtivos} order(s) • $openAmountText"
+                        ),
                         color = Color(0xFFFFB74D),
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 if (table.tempoOcupacao > 0) {
-                    Text("Tempo: ${table.tempoOcupacao} minutos")
+                    Text(t("Tempo: ${table.tempoOcupacao} minutos", "Time: ${table.tempoOcupacao} minutes"))
                 }
                 if (table.chamandoGarcom) {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -526,7 +557,7 @@ private fun TableDetailDialog(
                                 tint = Color.Red
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Cliente chamando!", color = Color.Red)
+                            Text(t("Cliente chamando!", "Customer calling!"), color = Color.Red)
                         }
                     }
                 }
@@ -543,7 +574,7 @@ private fun TableDetailDialog(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
                         ) {
-                            Text("Atendi")
+                            Text(t("Atendi", "Attended"))
                         }
                     }
                     if (table.status == "ocupada" || table.status == "livre") {
@@ -554,7 +585,7 @@ private fun TableDetailDialog(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
                         ) {
-                            Text("Fazer pedido")
+                            Text(t("Fazer pedido", "Take order"))
                         }
                     }
                 }
@@ -567,14 +598,14 @@ private fun TableDetailDialog(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE91E63))
                         ) {
-                            Text("Pedir Conta")
+                            Text(t("Pedir Conta", "Request Bill"))
                         }
                         OutlinedButton(
                             onClick = { showPendingReleaseDialog = true },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252)),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF5252))
                         ) {
-                            Text("Liberar c/ Pendência")
+                            Text(t("Liberar c/ Pendência", "Clear w/ Pending"))
                         }
                     } else if (table.status != "livre") {
                         Button(
@@ -584,7 +615,7 @@ private fun TableDetailDialog(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
                         ) {
-                            Text("Liberar Mesa")
+                            Text(t("Liberar Mesa", "Clear Table"))
                         }
                     }
                 }
@@ -592,7 +623,7 @@ private fun TableDetailDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fechar")
+                Text(t("Fechar", "Close"))
             }
         }
     )

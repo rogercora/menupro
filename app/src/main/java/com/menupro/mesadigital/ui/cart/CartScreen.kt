@@ -10,13 +10,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.menupro.mesadigital.R
 import com.menupro.mesadigital.data.model.CartItem
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,17 +48,17 @@ fun CartScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.cart_title), fontWeight = FontWeight.Bold) },
+                title = { Text(t("Meu Carrinho", "My Basket"), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     if (!state.isEmpty) {
                         TextButton(onClick = { viewModel.clearCart() }) {
                             Text(
-                                "Limpar",
+                                t("Limpar", "Clear"),
                                 color = androidx.compose.ui.graphics.Color.White,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -127,13 +129,13 @@ private fun EmptyCartContent(
         )
         Spacer(Modifier.height(24.dp))
         Text(
-            text = stringResource(R.string.cart_empty),
+            text = t("Seu carrinho está vazio", "Your basket is empty"),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.cart_empty_hint),
+            text = t("Adicione itens do cardápio", "Add items from the menu"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.outline
         )
@@ -141,7 +143,7 @@ private fun EmptyCartContent(
         FilledTonalButton(onClick = onBackToMenu) {
             Icon(Icons.Default.Restaurant, null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.cart_back_to_menu))
+            Text(t("Ver Cardápio", "View Menu"))
         }
     }
 }
@@ -152,6 +154,7 @@ private fun CartItemCard(
     onQuantityChange: (Int) -> Unit,
     onRemove: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -173,7 +176,7 @@ private fun CartItemCard(
                 Spacer(Modifier.height(4.dp))
                 val unitFinal = item.product.price + item.variations.sumOf { it.additionalPrice }
                 Text(
-                    text = "R$ %.2f cada".format(unitFinal),
+                    text = t("${formatMoney(unitFinal)} cada", "${formatMoney(unitFinal)} each"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -181,8 +184,11 @@ private fun CartItemCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = item.variations.joinToString(" • ") { v ->
-                            if (v.additionalPrice > 0) "${v.optionName} (+R$ %.2f)".format(v.additionalPrice)
-                            else v.optionName
+                            if (v.additionalPrice > 0) {
+                                "${v.optionName} (+${AppLocaleManager.formatCurrency(v.additionalPrice, appLocale)})"
+                            } else {
+                                v.optionName
+                            }
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
@@ -191,7 +197,7 @@ private fun CartItemCard(
                 if (item.notes != null) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Obs: ${item.notes}",
+                        text = t("Obs: ${item.notes}", "Notes: ${item.notes}"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -209,7 +215,7 @@ private fun CartItemCard(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 ) {
-                    Icon(Icons.Default.Remove, contentDescription = "Diminuir")
+                    Icon(Icons.Default.Remove, contentDescription = t("Diminuir", "Decrease"))
                 }
                 
                 Text(
@@ -225,7 +231,7 @@ private fun CartItemCard(
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Aumentar")
+                    Icon(Icons.Default.Add, contentDescription = t("Aumentar", "Increase"))
                 }
             }
             
@@ -234,7 +240,7 @@ private fun CartItemCard(
             // Total price
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "R$ %.2f".format(item.totalPrice),
+                    text = formatMoney(item.totalPrice),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -245,7 +251,7 @@ private fun CartItemCard(
                 ) {
                     Icon(
                         Icons.Default.Delete,
-                        contentDescription = "Remover",
+                        contentDescription = t("Remover", "Remove"),
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(20.dp)
                     )
@@ -276,8 +282,8 @@ private fun OrderSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Subtotal", style = MaterialTheme.typography.bodyLarge)
-                Text("R$ %.2f".format(subtotal), style = MaterialTheme.typography.bodyLarge)
+                Text(t("Subtotal", "Subtotal"), style = MaterialTheme.typography.bodyLarge)
+                Text(formatMoney(subtotal), style = MaterialTheme.typography.bodyLarge)
             }
             
             Spacer(Modifier.height(8.dp))
@@ -287,12 +293,12 @@ private fun OrderSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    "Taxa de serviço (10%)",
+                    t("Taxa de serviço (10%)", "Service charge (10%)"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "R$ %.2f".format(serviceFee),
+                    formatMoney(serviceFee),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -307,12 +313,12 @@ private fun OrderSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    "Total",
+                    t("Total", "Total"),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "R$ %.2f".format(total),
+                    formatMoney(total),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -336,7 +342,7 @@ private fun OrderSummaryCard(
                     Icon(Icons.Default.Send, null, Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "ENVIAR PEDIDO",
+                        t("ENVIAR PEDIDO", "SEND ORDER"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )

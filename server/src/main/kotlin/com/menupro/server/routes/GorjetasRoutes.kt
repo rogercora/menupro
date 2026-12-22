@@ -166,9 +166,8 @@ data class AtualizarGorjetaConfigRequest(
 )
 
 private const val TIP_PARTICIPANTS_KEY = "gorjeta_participantes_ids"
-private val TIPS_ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
-private val tipsDateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
-    .withZone(TIPS_ZONE)
+private fun tipsDateTimeFmt(zone: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zone)
 private val tipsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 private fun parseTipsJsonObject(raw: String?): JsonObject {
@@ -240,7 +239,7 @@ fun saveConfiguredTipParticipantIds(
     }
 
     // Keep today's un-distributed pool preview count synced with configured team
-    val hoje = LocalDate.now(TIPS_ZONE)
+    val hoje = LocalDate.now(loadStoreZone(lojaUuid))
     val todayPool = Gorjetas.selectAll()
         .where {
             (Gorjetas.lojaId eq lojaUuid) and
@@ -331,7 +330,9 @@ fun Route.gorjetasRoutes() {
 
                 try {
                     val overview = dbQuery {
-                        val hoje = LocalDate.now(TIPS_ZONE)
+                        val storeZone = loadStoreZone(lojaUuid)
+                        val dtFmt = tipsDateTimeFmt(storeZone)
+                        val hoje = LocalDate.now(storeZone)
                         val garcons = resolveActiveTipParticipants(lojaUuid)
                             .map { GarcomTipDTO(id = it[Usuarios.id].value.toString(), nome = it[Usuarios.nome]) }
 
@@ -348,7 +349,7 @@ fun Route.gorjetasRoutes() {
                                     quantidadeGarcons = row[Gorjetas.quantidadeGarcons],
                                     valorPorGarcom = row[Gorjetas.valorPorGarcom].toDouble(),
                                     distribuido = row[Gorjetas.distribuido],
-                                    horaDistribuicao = row[Gorjetas.horaDistribuicao]?.let { tipsDateTimeFormatter.format(it) }
+                                    horaDistribuicao = row[Gorjetas.horaDistribuicao]?.let { dtFmt.format(it) }
                                 )
                             }
 
@@ -387,13 +388,15 @@ fun Route.gorjetasRoutes() {
 
                 try {
                     val relatorio = dbQuery {
-                        val today = LocalDate.now(TIPS_ZONE)
+                        val storeZone = loadStoreZone(lojaUuid)
+                        val dtFmt = tipsDateTimeFmt(storeZone)
+                        val today = LocalDate.now(storeZone)
                         val (startDate, endDateExclusive) = when (periodo) {
                             "hoje" -> today to null
                             "7d" -> today.minusDays(6) to null
                             "30d" -> today.minusDays(29) to null
                             "mes_anterior" -> {
-                                val prev = YearMonth.now(TIPS_ZONE).minusMonths(1)
+                                val prev = YearMonth.now(storeZone).minusMonths(1)
                                 prev.atDay(1) to prev.plusMonths(1).atDay(1)
                             }
                             else -> null to null
@@ -433,7 +436,7 @@ fun Route.gorjetasRoutes() {
                                 quantidadeParticipantes = if (participants.isNotEmpty()) participants.size else row[Gorjetas.quantidadeGarcons],
                                 valorMedioPorPessoa = avg,
                                 distribuido = row[Gorjetas.distribuido],
-                                horaDistribuicao = row[Gorjetas.horaDistribuicao]?.let { tipsDateTimeFormatter.format(it) },
+                                horaDistribuicao = row[Gorjetas.horaDistribuicao]?.let { dtFmt.format(it) },
                                 distribuidoPorNome = distPorNome,
                                 participantes = participants
                             )
@@ -467,8 +470,8 @@ fun Route.gorjetasRoutes() {
                         }.sortedByDescending { it.totalRecebido }
 
                         // Tip entries from confirmed payments
-                        val startInstant = startDate?.atStartOfDay(TIPS_ZONE)?.toInstant()
-                        val endInstant = endDateExclusive?.atStartOfDay(TIPS_ZONE)?.toInstant()
+                        val startInstant = startDate?.atStartOfDay(storeZone)?.toInstant()
+                        val endInstant = endDateExclusive?.atStartOfDay(storeZone)?.toInstant()
                         val paymentRows = Pagamentos.selectAll()
                             .where {
                                 (Pagamentos.lojaId eq lojaUuid) and
@@ -510,7 +513,7 @@ fun Route.gorjetasRoutes() {
                                 forma = pRow[Pagamentos.forma],
                                 valorGorjeta = pRow[Pagamentos.gorjetaIncluida].toDouble(),
                                 valorTotalCobrado = pRow[Pagamentos.valorTotalCobrado].toDouble(),
-                                dataHora = tipsDateTimeFormatter.format(ts)
+                                dataHora = dtFmt.format(ts)
                             )
                         }
 
@@ -717,18 +720,19 @@ fun Route.gorjetasRoutes() {
 
                 try {
                     val body = runCatching { call.receive<DistribuirGorjetasRequest>() }.getOrNull()
-                    val targetDate = body?.dataReferencia?.takeIf { it.isNotBlank() }?.let {
+                    val parsedTargetDate = body?.dataReferencia?.takeIf { it.isNotBlank() }?.let {
                         runCatching { LocalDate.parse(it) }.getOrNull()
                             ?: return@post call.respond(
                                 HttpStatusCode.BadRequest,
                                 ApiResponse<GorjetaPoolDTO>(success = false, error = "Data inválida. Use AAAA-MM-DD.")
                             )
-                    } ?: LocalDate.now(TIPS_ZONE)
+                    }
 
                     val requestedParticipants = body?.participantes.orEmpty()
                     val hasManualValues = requestedParticipants.any { it.valor != null }
 
                     val outcome = dbQuery {
+                        val targetDate = parsedTargetDate ?: LocalDate.now(loadStoreZone(lojaUuid))
                         val poolRow = Gorjetas.selectAll()
                             .where {
                                 (Gorjetas.lojaId eq lojaUuid) and
@@ -857,7 +861,7 @@ fun Route.gorjetasRoutes() {
                                 quantidadeGarcons = count,
                                 valorPorGarcom = avgShare.toDouble(),
                                 distribuido = true,
-                                horaDistribuicao = tipsDateTimeFormatter.format(now)
+                                horaDistribuicao = tipsDateTimeFmt(loadStoreZone(lojaUuid)).format(now)
                             )
                         )
                     }

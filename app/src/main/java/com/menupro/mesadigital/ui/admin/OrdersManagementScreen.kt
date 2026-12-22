@@ -47,6 +47,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.PedidoApi
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -233,15 +235,15 @@ fun OrdersManagementScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Pedidos (Admin)") },
+                title = { Text(t("Pedidos (Admin)", "Orders (Admin)")) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadOrders() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -287,7 +289,7 @@ fun OrdersManagementScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Nenhum pedido encontrado",
+                            text = t("Nenhum pedido encontrado", "No orders found"),
                             color = Color.White.copy(alpha = 0.7f)
                         )
                     }
@@ -353,7 +355,7 @@ private fun FiltersRow(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Filtros",
+                text = t("Filtros", "Filters"),
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold
             )
@@ -367,12 +369,12 @@ private fun FiltersRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val statuses = listOf(
-                null to "Todos",
-                "pendente" to "Pendentes",
-                "em_preparo" to "Preparando",
-                "pronto" to "Prontos",
-                "entregue" to "Entregues",
-                "cancelado" to "Cancelados"
+                null to t("Todos", "All"),
+                "pendente" to t("Pendentes", "Pending"),
+                "em_preparo" to t("Preparando", "Preparing"),
+                "pronto" to t("Prontos", "Ready"),
+                "entregue" to t("Entregues", "Delivered"),
+                "cancelado" to t("Cancelados", "Cancelled")
             )
 
             statuses.forEach { (value, label) ->
@@ -398,7 +400,7 @@ private fun FiltersRow(
             OutlinedTextField(
                 value = mesaFilter,
                 onValueChange = onMesaFilterChange,
-                label = { Text("Filtrar por mesa ou nº pedido") },
+                label = { Text(t("Filtrar por mesa ou nº pedido", "Filter by table or order no.")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
@@ -446,12 +448,12 @@ private fun OrderRowCard(
             ) {
                 Column {
                     Text(
-                        text = "Pedido #${order.numeroPedido}",
+                        text = t("Pedido #${order.numeroPedido}", "Order #${order.numeroPedido}"),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 16.sp,
                         color = Color.White
                     )
-                    val mesaText = order.mesaNumero?.let { "Mesa $it" } ?: "Sem mesa"
+                    val mesaText = order.mesaNumero?.let { t("Mesa $it", "Table $it") } ?: t("Sem mesa", "No table")
                     Text(
                         text = mesaText,
                         fontSize = 12.sp,
@@ -469,7 +471,7 @@ private fun OrderRowCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "R$ %.2f".format(order.total),
+                        text = formatMoney(order.total),
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         color = Color(0xFFFF6B35)
@@ -481,7 +483,7 @@ private fun OrderRowCard(
 
             order.clienteNome?.let {
                 Text(
-                    text = "Cliente: $it",
+                    text = t("Cliente: $it", "Customer: $it"),
                     fontSize = 12.sp,
                     color = Color.White.copy(alpha = 0.8f),
                     maxLines = 1,
@@ -492,7 +494,7 @@ private fun OrderRowCard(
             if (order.observacoes?.isNotBlank() == true) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Obs: ${order.observacoes}",
+                    text = t("Obs: ${order.observacoes}", "Note: ${order.observacoes}"),
                     fontSize = 11.sp,
                     color = Color.White.copy(alpha = 0.7f),
                     maxLines = 2,
@@ -512,14 +514,7 @@ private fun OrderRowCard(
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = when (order.status.lowercase()) {
-                        "pendente" -> "Pendente"
-                        "preparando", "em_preparo" -> "Preparando"
-                        "pronto" -> "Pronto"
-                        "entregue" -> "Entregue"
-                        "cancelado" -> "Cancelado"
-                        else -> order.status
-                    },
+                    text = orderStatusLabel(order.status),
                     fontSize = 11.sp,
                     color = statusColor,
                     fontWeight = FontWeight.Medium
@@ -542,42 +537,42 @@ private fun OrderDetailsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Pedido #${order.numeroPedido}")
+            Text(t("Pedido #${order.numeroPedido}", "Order #${order.numeroPedido}"))
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Mesa: ${order.mesaNumero ?: "-"}",
+                    text = t("Mesa: ${order.mesaNumero ?: "-"}", "Table: ${order.mesaNumero ?: "-"}"),
                     fontWeight = FontWeight.Medium
                 )
                 order.clienteNome?.let {
-                    Text("Cliente: $it")
+                    Text(t("Cliente: $it", "Customer: $it"))
                 }
-                Text("Status: ${order.status}")
-                Text("Horário: ${order.horaPedido}")
+                Text(t("Status: ${orderStatusLabel(order.status)}", "Status: ${orderStatusLabel(order.status)}"))
+                Text(t("Horário: ${order.horaPedido}", "Time: ${order.horaPedido}"))
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Valores",
+                    text = t("Valores", "Totals"),
                     fontWeight = FontWeight.SemiBold
                 )
-                Text("Subtotal: R$ %.2f".format(order.subtotal))
+                Text("Subtotal: ${formatMoney(order.subtotal)}")
                 if (order.taxaServico > 0) {
-                    Text("Taxa de serviço: R$ %.2f".format(order.taxaServico))
+                    Text(t("Taxa de serviço: ${formatMoney(order.taxaServico)}", "Service charge: ${formatMoney(order.taxaServico)}"))
                 }
                 if (order.desconto > 0) {
-                    Text("Desconto: R$ %.2f".format(order.desconto))
+                    Text(t("Desconto: ${formatMoney(order.desconto)}", "Discount: ${formatMoney(order.desconto)}"))
                 }
                 Text(
-                    text = "Total: R$ %.2f".format(order.total),
+                    text = "Total: ${formatMoney(order.total)}",
                     fontWeight = FontWeight.Bold
                 )
 
                 if (order.observacoes?.isNotBlank() == true) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Observações:",
+                        text = t("Observações:", "Notes:"),
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(order.observacoes)
@@ -586,16 +581,16 @@ private fun OrderDetailsDialog(
                 if (order.itens.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Itens do pedido:",
+                        text = t("Itens do pedido:", "Order items:"),
                         fontWeight = FontWeight.SemiBold
                     )
                     order.itens.forEach { item ->
                         Text(
-                            text = "${item.quantidade}x ${item.nomeProduto} - R$ %.2f".format(item.precoTotal)
+                            text = "${item.quantidade}x ${item.nomeProduto} - ${formatMoney(item.precoTotal)}"
                         )
                         if (item.observacao?.isNotBlank() == true) {
                             Text(
-                                text = "Obs: ${item.observacao}",
+                                text = t("Obs: ${item.observacao}", "Note: ${item.observacao}"),
                                 fontSize = 12.sp
                             )
                         }
@@ -605,7 +600,7 @@ private fun OrderDetailsDialog(
                 if (!order.status.equals("cancelado", ignoreCase = true)) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Motivo do cancelamento",
+                        text = t("Motivo do cancelamento", "Cancellation reason"),
                         fontWeight = FontWeight.SemiBold
                     )
                     OutlinedTextField(
@@ -616,13 +611,13 @@ private fun OrderDetailsDialog(
                                 showCancelError = false
                             }
                         },
-                        label = { Text("Descreva o motivo") },
+                        label = { Text(t("Descreva o motivo", "Describe the reason")) },
                         singleLine = false,
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (showCancelError) {
                         Text(
-                            text = "Informe um motivo para cancelar.",
+                            text = t("Informe um motivo para cancelar.", "Please provide a reason to cancel."),
                             color = Color.Red,
                             fontSize = 12.sp
                         )
@@ -646,16 +641,26 @@ private fun OrderDetailsDialog(
                         enabled = !isCancelling
                     ) {
                         Text(
-                            text = if (isCancelling) "Cancelando..." else "Cancelar pedido",
+                            text = if (isCancelling) t("Cancelando...", "Cancelling...") else t("Cancelar pedido", "Cancel order"),
                             color = Color.Red
                         )
                     }
                 }
                 TextButton(onClick = onDismiss, enabled = !isCancelling) {
-                    Text("Fechar")
+                    Text(t("Fechar", "Close"))
                 }
             }
         }
     )
+}
+
+@Composable
+private fun orderStatusLabel(status: String): String = when (status.lowercase()) {
+    "pendente" -> t("Pendente", "Pending")
+    "preparando", "em_preparo" -> t("Preparando", "Preparing")
+    "pronto" -> t("Pronto", "Ready")
+    "entregue" -> t("Entregue", "Delivered")
+    "cancelado" -> t("Cancelado", "Cancelled")
+    else -> status
 }
 

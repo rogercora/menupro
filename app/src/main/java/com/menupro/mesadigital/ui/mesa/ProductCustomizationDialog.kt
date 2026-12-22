@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.menupro.mesadigital.data.model.Product
 import com.menupro.mesadigital.data.model.SelectedVariation
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 
 @Composable
 fun ProductCustomizationDialog(
@@ -58,7 +60,7 @@ fun ProductCustomizationDialog(
             Column {
                 Text(product.name, fontWeight = FontWeight.Bold, color = Color.White)
                 Text(
-                    "Base: R$ %.2f".format(product.price),
+                    "Base: ${formatMoney(product.price)}",
                     fontSize = 13.sp,
                     color = Color(0xFFFF6B35)
                 )
@@ -112,7 +114,7 @@ fun ProductCustomizationDialog(
                                     }
                                 ) {
                                     Text(
-                                        text = if (variation.required) "Obrigatório" else "Opcional",
+                                        text = if (variation.required) t("Obrigatório", "Required") else t("Opcional", "Optional"),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (variation.required) Color(0xFFFF80AB) else Color.LightGray,
@@ -151,7 +153,7 @@ fun ProductCustomizationDialog(
                                     )
                                     if (opt.additionalPrice > 0) {
                                         Text(
-                                            text = "+ R$ %.2f".format(opt.additionalPrice),
+                                            text = "+ ${formatMoney(opt.additionalPrice)}",
                                             color = Color(0xFF4CAF50),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium
@@ -166,8 +168,8 @@ fun ProductCustomizationDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Observação do item (opcional)") },
-                    placeholder = { Text("Ex: Sem cebola, molho à parte...") },
+                    label = { Text(t("Observação do item (opcional)", "Item notes (optional)")) },
+                    placeholder = { Text(t("Ex: Sem cebola, molho à parte...", "e.g. No onion, sauce on the side...")) },
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -182,7 +184,7 @@ fun ProductCustomizationDialog(
                         onClick = { if (quantity > 1) quantity-- },
                         enabled = quantity > 1
                     ) {
-                        Icon(Icons.Default.Remove, contentDescription = "Diminuir")
+                        Icon(Icons.Default.Remove, contentDescription = t("Diminuir", "Decrease"))
                     }
                     Text(
                         text = "$quantity",
@@ -198,13 +200,16 @@ fun ProductCustomizationDialog(
                             contentColor = Color.White
                         )
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Aumentar")
+                        Icon(Icons.Default.Add, contentDescription = t("Aumentar", "Increase"))
                     }
                 }
 
                 if (missingRequired != null) {
                     Text(
-                        text = "Selecione uma opção em '${missingRequired.name}'",
+                        text = t(
+                            "Selecione uma opção em '${missingRequired.name}'",
+                            "Please select an option for '${missingRequired.name}'"
+                        ),
                         color = Color(0xFFFF80AB),
                         fontSize = 12.sp
                     )
@@ -219,12 +224,18 @@ fun ProductCustomizationDialog(
                 enabled = missingRequired == null,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Adicionar • R$ %.2f".format(grandTotal), fontWeight = FontWeight.Bold)
+                Text(
+                    t(
+                        "Adicionar • ${formatMoney(grandTotal)}",
+                        "Add • ${formatMoney(grandTotal)}"
+                    ),
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(t("Cancelar", "Cancel"))
             }
         }
     )

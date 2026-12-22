@@ -67,8 +67,16 @@ class RealtimeClient @Inject constructor(
     @Volatile
     private var activeSession: DefaultClientWebSocketSession? = null
 
-    private fun buildWsUrl(token: String): String {
-        val base = BuildConfig.API_BASE_URL.trim().trimEnd('/')
+    @Volatile
+    private var customBaseUrl: String? = null
+
+    fun setCustomServerUrl(url: String?) {
+        customBaseUrl = url?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+    }
+
+    private suspend fun buildWsUrl(token: String): String {
+        val stored = customBaseUrl ?: authDataStore.getCustomServerUrl()
+        val base = (stored?.takeIf { it.isNotBlank() } ?: BuildConfig.API_BASE_URL).trim().trimEnd('/')
         val wsBase = when {
             base.startsWith("https://", ignoreCase = true) -> "wss://" + base.removePrefix("https://")
             base.startsWith("http://", ignoreCase = true) -> "ws://" + base.removePrefix("http://")

@@ -36,6 +36,10 @@ import com.menupro.mesadigital.printer.EscPosDocument
 import com.menupro.mesadigital.printer.PrintResult
 import com.menupro.mesadigital.printer.PrinterConfig
 import com.menupro.mesadigital.printer.ThermalPrinterManager
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.currencySymbol
+import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.printer.PrintPreviewDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,7 +106,7 @@ class TipsManagementViewModel @Inject constructor(
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao carregar relatório de gorjetas"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao carregar relatório de gorjetas", "Failed to load tips report")
                 )
             }
         }
@@ -114,13 +118,13 @@ class TipsManagementViewModel @Inject constructor(
             val resp = apiClient.updateDefaultTipPercent(percent)
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
-                    successMessage = resp.message ?: "Gorjeta padrão atualizada!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Gorjeta padrão atualizada!", "Default tip updated!")
                 )
                 loadReport()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao atualizar configuração"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao atualizar configuração", "Failed to update setting")
                 )
             }
         }
@@ -141,13 +145,13 @@ class TipsManagementViewModel @Inject constructor(
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
                     distributingDay = null,
-                    successMessage = resp.message ?: "Rateio salvo com sucesso!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Rateio salvo com sucesso!", "Tip split saved successfully!")
                 )
                 loadReport()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao salvar rateio"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao salvar rateio", "Failed to save tip split")
                 )
             }
         }
@@ -159,13 +163,13 @@ class TipsManagementViewModel @Inject constructor(
             val resp = apiClient.distributeTips(dataReferencia)
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
-                    successMessage = resp.message ?: "Gorjetas distribuídas para a equipe configurada!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Gorjetas distribuídas para a equipe configurada!", "Tips distributed to the configured team!")
                 )
                 loadReport()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao distribuir gorjetas"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao distribuir gorjetas", "Failed to distribute tips")
                 )
             }
         }
@@ -184,13 +188,13 @@ class TipsManagementViewModel @Inject constructor(
             val resp = apiClient.updateTipParticipants(currentIds.toList())
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
-                    successMessage = resp.message ?: "Equipe de gorjetas atualizada!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Equipe de gorjetas atualizada!", "Tips team updated!")
                 )
                 loadReport()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao atualizar participante"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao atualizar participante", "Failed to update participant")
                 )
             }
         }
@@ -241,7 +245,8 @@ fun TipsManagementScreen(
     viewModel: TipsManagementViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val appLocale = LocalAppLocale.current
+    val currencyFormat = remember(appLocale.idioma) { NumberFormat.getCurrencyInstance(appLocale.javaLocale) }
     var selectedTab by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -257,13 +262,13 @@ fun TipsManagementScreen(
     }
 
     val periodos = listOf(
-        "hoje" to "Hoje",
-        "7d" to "7 dias",
-        "30d" to "30 dias",
-        "mes_anterior" to "Mês Anterior",
-        "todos" to "Todos"
+        "hoje" to t("Hoje", "Today"),
+        "7d" to t("7 dias", "7 days"),
+        "30d" to t("30 dias", "30 days"),
+        "mes_anterior" to t("Mês Anterior", "Last Month"),
+        "todos" to t("Todos", "All")
     )
-    val currentPeriodLabel = periodos.firstOrNull { it.first == uiState.selectedPeriodo }?.second ?: "Período"
+    val currentPeriodLabel = periodos.firstOrNull { it.first == uiState.selectedPeriodo }?.second ?: t("Período", "Period")
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -271,23 +276,23 @@ fun TipsManagementScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Gestão de Gorjetas", fontWeight = FontWeight.Bold)
-                        Text("Rateio por funcionário, histórico e extrato", fontSize = 12.sp, color = Color.Gray)
+                        Text(t("Gestão de Gorjetas", "Tips Management"), fontWeight = FontWeight.Bold)
+                        Text(t("Rateio por funcionário, histórico e extrato", "Staff split, history and statement"), fontSize = 12.sp, color = Color.Gray)
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     if (uiState.relatorio != null) {
                         IconButton(onClick = { viewModel.openReportPreview(currentPeriodLabel) }) {
-                            Icon(Icons.Default.Print, contentDescription = "Imprimir Relatório", tint = Color(0xFFFF6B35))
+                            Icon(Icons.Default.Print, contentDescription = t("Imprimir Relatório", "Print Report"), tint = Color(0xFFFF6B35))
                         }
                     }
                     IconButton(onClick = { viewModel.loadReport() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -334,7 +339,7 @@ fun TipsManagementScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("Sugerida:", color = Color.Gray, fontSize = 11.sp)
+                    Text(t("Sugerida:", "Suggested:"), color = Color.Gray, fontSize = 11.sp)
                     listOf(0, 10, 12, 15).forEach { pct ->
                         FilterChip(
                             selected = r?.gorjetaPadraoSugerida == pct,
@@ -350,11 +355,11 @@ fun TipsManagementScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TipKpiCard("Total Arrecadado", currencyFormat.format(r?.totalArrecadado ?: 0.0), Color(0xFF4CAF50), Modifier.weight(1f))
-                TipKpiCard("Já Distribuído", currencyFormat.format(r?.totalDistribuido ?: 0.0), Color(0xFF2196F3), Modifier.weight(1f))
-                TipKpiCard("Pendente", currencyFormat.format(r?.totalPendente ?: 0.0), Color(0xFFFFA000), Modifier.weight(1f))
+                TipKpiCard(t("Total Arrecadado", "Total Collected"), currencyFormat.format(r?.totalArrecadado ?: 0.0), Color(0xFF4CAF50), Modifier.weight(1f))
+                TipKpiCard(t("Já Distribuído", "Distributed"), currencyFormat.format(r?.totalDistribuido ?: 0.0), Color(0xFF2196F3), Modifier.weight(1f))
+                TipKpiCard(t("Pendente", "Pending"), currencyFormat.format(r?.totalPendente ?: 0.0), Color(0xFFFFA000), Modifier.weight(1f))
                 TipKpiCard(
-                    "Recebem Gorjeta",
+                    t("Recebem Gorjeta", "Eligible Staff"),
                     (r?.funcionariosElegiveis?.count { it.recebeGorjeta } ?: 0).toString(),
                     Color(0xFF9C27B0),
                     Modifier.weight(1f)
@@ -366,9 +371,9 @@ fun TipsManagementScreen(
                 containerColor = Color.White.copy(alpha = 0.06f),
                 contentColor = Color(0xFFFF6B35)
             ) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Equipe & Ganhos") })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Por Dia") })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Entradas") })
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(t("Equipe & Ganhos", "Team & Earnings")) })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(t("Por Dia", "By Day")) })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(t("Entradas", "Entries")) })
             }
 
             if (uiState.isLoading && r == null) {
@@ -379,7 +384,7 @@ fun TipsManagementScreen(
                 when (selectedTab) {
                     0 -> {
                         if (r.funcionariosElegiveis.isEmpty()) {
-                            EmptyTipsPlaceholder("Nenhum funcionário ativo cadastrado.")
+                            EmptyTipsPlaceholder(t("Nenhum funcionário ativo cadastrado.", "No active staff registered."))
                         } else {
                             val earningsById = r.resumoPorFuncionario.associateBy { it.id }
                             LazyColumn(
@@ -389,7 +394,10 @@ fun TipsManagementScreen(
                             ) {
                                 item {
                                     Text(
-                                        "Ative ou desative quem recebe gorjeta (configuração fixa sincronizada com Usuários).",
+                                        t(
+                                            "Ative ou desative quem recebe gorjeta (configuração fixa sincronizada com Usuários).",
+                                            "Toggle who receives tips (fixed setting synced with Users)."
+                                        ),
                                         color = Color.LightGray,
                                         fontSize = 12.sp,
                                         modifier = Modifier.padding(bottom = 2.dp)
@@ -434,17 +442,21 @@ fun TipsManagementScreen(
                                                             )
                                                         }
                                                     }
-                                                    val infoText = buildString {
-                                                        if (earned != null) {
-                                                            append("Já recebido: ${currencyFormat.format(earned.totalRecebido)} (${earned.diasParticipados} dia(s))")
-                                                        } else {
-                                                            append("Nenhum rateio distribuído no período")
-                                                        }
-                                                        if (staff.valorPrevistoPendente > 0.0) {
-                                                            append("  •  Previsto pendente: ${currencyFormat.format(staff.valorPrevistoPendente)}")
-                                                        }
+                                                    val earnedText = if (earned != null) {
+                                                        t(
+                                                            "Já recebido: ${currencyFormat.format(earned.totalRecebido)} (${earned.diasParticipados} dia(s))",
+                                                            "Received: ${currencyFormat.format(earned.totalRecebido)} (${earned.diasParticipados} day(s))"
+                                                        )
+                                                    } else {
+                                                        t("Nenhum rateio distribuído no período", "No splits distributed in this period")
                                                     }
-                                                    Text(infoText, color = Color.LightGray, fontSize = 12.sp)
+                                                    val pendingText = if (staff.valorPrevistoPendente > 0.0) {
+                                                        t(
+                                                            "  •  Previsto pendente: ${currencyFormat.format(staff.valorPrevistoPendente)}",
+                                                            "  •  Est. pending: ${currencyFormat.format(staff.valorPrevistoPendente)}"
+                                                        )
+                                                    } else ""
+                                                    Text(earnedText + pendingText, color = Color.LightGray, fontSize = 12.sp)
                                                 }
 
                                                 Row(
@@ -452,7 +464,7 @@ fun TipsManagementScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     Text(
-                                                        if (staff.recebeGorjeta) "Recebe" else "Não recebe",
+                                                        if (staff.recebeGorjeta) t("Recebe", "Eligible") else t("Não recebe", "Excluded"),
                                                         color = if (staff.recebeGorjeta) Color(0xFF81C784) else Color.Gray,
                                                         fontSize = 12.sp,
                                                         fontWeight = FontWeight.SemiBold
@@ -498,7 +510,7 @@ fun TipsManagementScreen(
                     }
                     1 -> {
                         if (r.dias.isEmpty()) {
-                            EmptyTipsPlaceholder("Nenhuma gorjeta registrada neste período.")
+                            EmptyTipsPlaceholder(t("Nenhuma gorjeta registrada neste período.", "No tips recorded in this period."))
                         } else {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
@@ -530,7 +542,7 @@ fun TipsManagementScreen(
                                                         else Color(0xFFFFA000).copy(alpha = 0.25f)
                                                     ) {
                                                         Text(
-                                                            if (dia.distribuido) "DISTRIBUÍDO" else "PENDENTE",
+                                                            if (dia.distribuido) t("DISTRIBUÍDO", "DISTRIBUTED") else t("PENDENTE", "PENDING"),
                                                             color = if (dia.distribuido) Color(0xFF81C784) else Color(0xFFFFCC80),
                                                             fontSize = 10.sp,
                                                             fontWeight = FontWeight.Bold,
@@ -559,10 +571,12 @@ fun TipsManagementScreen(
                                             ) {
                                                 Text(
                                                     if (dia.distribuido) {
-                                                        "Distribuído em ${dia.horaDistribuicao.orEmpty()}" +
-                                                            (dia.distribuidoPorNome?.let { " por $it" } ?: "")
+                                                        t(
+                                                            "Distribuído em ${dia.horaDistribuicao.orEmpty()}",
+                                                            "Distributed at ${dia.horaDistribuicao.orEmpty()}"
+                                                        ) + (dia.distribuidoPorNome?.let { t(" por $it", " by $it") } ?: "")
                                                     } else {
-                                                        "Aguardando definição do rateio"
+                                                        t("Aguardando definição do rateio", "Awaiting split allocation")
                                                     },
                                                     color = Color.Gray,
                                                     fontSize = 11.sp
@@ -570,7 +584,7 @@ fun TipsManagementScreen(
                                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     if (!dia.distribuido) {
                                                         TextButton(onClick = { viewModel.openDistributeDialog(dia) }) {
-                                                            Text("Personalizar", color = Color.LightGray, fontSize = 12.sp)
+                                                            Text(t("Personalizar", "Customise"), color = Color.LightGray, fontSize = 12.sp)
                                                         }
                                                         Button(
                                                             onClick = { viewModel.quickDistributeWithConfiguredTeam(dia.dataReferencia) },
@@ -578,7 +592,7 @@ fun TipsManagementScreen(
                                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
                                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                                         ) {
-                                                            Text("Distribuir Agora", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                            Text(t("Distribuir Agora", "Distribute Now"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                         }
                                                     } else {
                                                         Button(
@@ -586,7 +600,7 @@ fun TipsManagementScreen(
                                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3)),
                                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                                         ) {
-                                                            Text("Editar Rateio", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                            Text(t("Editar Rateio", "Edit Split"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                         }
                                                     }
                                                 }
@@ -599,7 +613,7 @@ fun TipsManagementScreen(
                     }
                     2 -> {
                         if (r.entradas.isEmpty()) {
-                            EmptyTipsPlaceholder("Nenhum pagamento com gorjeta neste período.")
+                            EmptyTipsPlaceholder(t("Nenhum pagamento com gorjeta neste período.", "No tipped payments in this period."))
                         } else {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
@@ -607,6 +621,9 @@ fun TipsManagementScreen(
                                 contentPadding = PaddingValues(bottom = 16.dp)
                             ) {
                                 items(r.entradas, key = { it.pagamentoId }) { e ->
+                                    val orderWord = t("Pedido", "Order")
+                                    val tableWord = t("Mesa", "Table")
+                                    val methodLabel = AppLocaleManager.paymentMethodLabel(e.forma, appLocale.isEnglish)
                                     Card(
                                         colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.08f)),
                                         shape = RoundedCornerShape(10.dp)
@@ -619,9 +636,9 @@ fun TipsManagementScreen(
                                             Column {
                                                 Text(
                                                     buildString {
-                                                        append("Pedido #${e.numeroPedido}")
-                                                        e.mesaNumero?.let { append(" • Mesa $it") }
-                                                        append(" • ${e.forma.uppercase()}")
+                                                        append("$orderWord #${e.numeroPedido}")
+                                                        e.mesaNumero?.let { append(" • $tableWord $it") }
+                                                        append(" • ${methodLabel.uppercase()}")
                                                     },
                                                     color = Color.White,
                                                     fontWeight = FontWeight.SemiBold,
@@ -641,7 +658,7 @@ fun TipsManagementScreen(
                                                     fontSize = 16.sp
                                                 )
                                                 Text(
-                                                    "Total ${currencyFormat.format(e.valorTotalCobrado)}",
+                                                    t("Total ${currencyFormat.format(e.valorTotalCobrado)}", "Total ${currencyFormat.format(e.valorTotalCobrado)}"),
                                                     color = Color.Gray,
                                                     fontSize = 10.sp
                                                 )
@@ -720,9 +737,9 @@ private fun DistributeTipsDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Rateio de Gorjetas • ${day.dataReferencia}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(t("Rateio de Gorjetas • ${day.dataReferencia}", "Tip Split • ${day.dataReferencia}"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Text(
-                    "Total do dia: ${currencyFormat.format(day.valorTotalRecebido)}",
+                    t("Total do dia: ${currencyFormat.format(day.valorTotalRecebido)}", "Day total: ${currencyFormat.format(day.valorTotalRecebido)}"),
                     color = Color(0xFF4CAF50),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
@@ -741,7 +758,7 @@ private fun DistributeTipsDialog(
                     FilterChip(
                         selected = !manualMode,
                         onClick = { manualMode = false },
-                        label = { Text("Divisão Igual") }
+                        label = { Text(t("Divisão Igual", "Equal Split")) }
                     )
                     FilterChip(
                         selected = manualMode,
@@ -753,11 +770,11 @@ private fun DistributeTipsDialog(
                                 }
                             }
                         },
-                        label = { Text("Valores Manuais") }
+                        label = { Text(t("Valores Manuais", "Manual Amounts")) }
                     )
                 }
 
-                Text("Selecione quem trabalhou / recebe neste dia:", color = Color.LightGray, fontSize = 12.sp)
+                Text(t("Selecione quem trabalhou / recebe neste dia:", "Select who worked / receives tips on this day:"), color = Color.LightGray, fontSize = 12.sp)
 
                 eligibleStaff.forEach { emp ->
                     val checked = emp.id in selectedIds
@@ -790,7 +807,7 @@ private fun DistributeTipsDialog(
                                     value = manualValues[emp.id].orEmpty(),
                                     onValueChange = { manualValues[emp.id] = it },
                                     singleLine = true,
-                                    label = { Text("R$", fontSize = 10.sp) },
+                                    label = { Text(currencySymbol(), fontSize = 10.sp) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     modifier = Modifier.width(108.dp)
                                 )
@@ -808,7 +825,10 @@ private fun DistributeTipsDialog(
 
                 if (manualMode && selectedCount > 0) {
                     Text(
-                        "Soma informada: ${currencyFormat.format(manualSum)} / ${currencyFormat.format(day.valorTotalRecebido)}",
+                        t(
+                            "Soma informada: ${currencyFormat.format(manualSum)} / ${currencyFormat.format(day.valorTotalRecebido)}",
+                            "Entered total: ${currencyFormat.format(manualSum)} / ${currencyFormat.format(day.valorTotalRecebido)}"
+                        ),
                         color = if (manualValid) Color(0xFF81C784) else Color(0xFFFF5252),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -832,12 +852,12 @@ private fun DistributeTipsDialog(
                 enabled = selectedCount > 0 && manualValid && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
             ) {
-                Text("Salvar Rateio", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(t("Salvar Rateio", "Save Split"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isLoading) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )
@@ -870,12 +890,15 @@ private fun EmptyTipsPlaceholder(text: String) {
     }
 }
 
+@Composable
 private fun tipRoleLabel(perfil: String): String = when (perfil) {
-    "admin" -> "Admin"
-    "gerente" -> "Gerente"
-    "cheff" -> "Cozinha"
-    "garcom" -> "Garçom"
-    "caixa" -> "Caixa"
+    "admin" -> t("Admin", "Admin")
+    "gerente" -> t("Gerente", "Manager")
+    "cheff" -> t("Cozinha", "Kitchen")
+    "garcom" -> t("Garçom", "Waiter")
+    "caixa" -> t("Caixa", "Till")
+    "entregador" -> t("Entregador", "Courier")
+    "cliente_mesa" -> t("Mesa", "Table")
     else -> perfil
 }
 

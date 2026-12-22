@@ -50,8 +50,8 @@ private val VALID_ALERT_TYPES = setOf(
 private val VALID_ALERT_LEVELS = setOf("aviso", "atencao", "critico", "emergencia")
 
 private val alertJson = Json { ignoreUnknownKeys = true }
-private val alertDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM HH:mm")
-    .withZone(ZoneId.of("America/Sao_Paulo"))
+private fun alertFmt(zone: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(zone)
 
 private fun mapReasonToAlertType(raw: String): String {
     val normalized = raw.trim().lowercase()
@@ -229,6 +229,7 @@ fun Route.segurancaRoutes() {
                             .count()
                             .toInt()
 
+                        val fmt = alertFmt(loadStoreZone(lojaUuid))
                         AlertasResumoDTO(
                             naoVistosCount = naoVistosCount,
                             alertas = rows.map { row ->
@@ -242,7 +243,7 @@ fun Route.segurancaRoutes() {
                                     tentativasAcumuladas = row[AlertasSeguranca.tentativasAcumuladas],
                                     visto = row[AlertasSeguranca.vistoPor] != null,
                                     acaoTomada = row[AlertasSeguranca.acaoTomada],
-                                    createdAt = alertDateFormatter.format(row[AlertasSeguranca.createdAt])
+                                    createdAt = fmt.format(row[AlertasSeguranca.createdAt])
                                 )
                             }
                         )

@@ -22,6 +22,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -191,15 +192,15 @@ fun UsersManagementScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Gerenciar Usuários") },
+                title = { Text(t("Gerenciar Usuários", "Manage Users")) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadUsers() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -215,7 +216,7 @@ fun UsersManagementScreen(
                 onClick = { viewModel.showAddDialog() },
                 containerColor = Color(0xFFFF6B35)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
+                Icon(Icons.Default.Add, contentDescription = t("Adicionar", "Add"), tint = Color.White)
             }
         }
     ) { padding ->
@@ -246,7 +247,7 @@ fun UsersManagementScreen(
                         tint = Color.White.copy(alpha = 0.5f)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Nenhum usuário cadastrado", color = Color.White.copy(alpha = 0.7f))
+                    Text(t("Nenhum usuário cadastrado", "No users registered"), color = Color.White.copy(alpha = 0.7f))
                 }
             } else {
                 LazyColumn(
@@ -357,7 +358,7 @@ private fun UserCard(
                     if (user.recebeGorjeta) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "GORJETA",
+                            text = t("GORJETA", "TIPS"),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF81C784),
@@ -369,7 +370,7 @@ private fun UserCard(
                     if (!user.ativo) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "INATIVO",
+                            text = t("INATIVO", "INACTIVE"),
                             fontSize = 10.sp,
                             color = Color.Red,
                             modifier = Modifier
@@ -392,10 +393,10 @@ private fun UserCard(
             
             // Actions
             IconButton(onClick = onEdit) {
-                Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35))
+                Icon(Icons.Default.Edit, contentDescription = t("Editar", "Edit"), tint = Color(0xFFFF6B35))
             }
             IconButton(onClick = { showDeleteConfirm = true }) {
-                Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = Color.Red)
+                Icon(Icons.Default.Delete, contentDescription = t("Excluir", "Delete"), tint = Color.Red)
             }
         }
     }
@@ -403,16 +404,16 @@ private fun UserCard(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Confirmar exclusão") },
-            text = { Text("Deseja realmente excluir o usuário ${user.nome}?") },
+            title = { Text(t("Confirmar exclusão", "Confirm deletion")) },
+            text = { Text(t("Deseja realmente excluir o usuário ${user.nome}?", "Are you sure you want to delete user ${user.nome}?")) },
             confirmButton = {
                 TextButton(onClick = { showDeleteConfirm = false; onDelete() }) {
-                    Text("Excluir", color = Color.Red)
+                    Text(t("Excluir", "Delete"), color = Color.Red)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar")
+                    Text(t("Cancelar", "Cancel"))
                 }
             }
         )
@@ -447,13 +448,13 @@ private fun AddUserDialog(
     
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text("Novo Usuário", color = Color.White) },
+        title = { Text(t("Novo Usuário", "New User"), color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
-                    label = { Text("Nome") },
+                    label = { Text(t("Nome", "Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -462,7 +463,7 @@ private fun AddUserDialog(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("Email") },
+                    label = { Text(t("Email", "Email")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -471,7 +472,7 @@ private fun AddUserDialog(
                 OutlinedTextField(
                     value = senha,
                     onValueChange = { senha = it },
-                    label = { Text("Senha") },
+                    label = { Text(t("Senha", "Password")) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -486,7 +487,7 @@ private fun AddUserDialog(
                         value = getPerfilLabel(perfil),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Perfil") },
+                        label = { Text(t("Perfil", "Role")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                         colors = textFieldColors,
@@ -513,7 +514,7 @@ private fun AddUserDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Recebe gorjeta", color = Color.White)
+                    Text(t("Recebe gorjeta", "Receives tips"), color = Color.White)
                     Switch(
                         checked = recebeGorjeta,
                         onCheckedChange = { if (!isLoading) recebeGorjeta = it },
@@ -539,13 +540,13 @@ private fun AddUserDialog(
                         strokeWidth = 2.dp
                     )
                 } else {
-                    Text("Criar", color = Color.White)
+                    Text(t("Criar", "Create"), color = Color.White)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isLoading) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )
@@ -580,13 +581,13 @@ private fun EditUserDialog(
     
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text("Editar Usuário", color = Color.White) },
+        title = { Text(t("Editar Usuário", "Edit User"), color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
-                    label = { Text("Nome") },
+                    label = { Text(t("Nome", "Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -595,7 +596,7 @@ private fun EditUserDialog(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("Email") },
+                    label = { Text(t("Email", "Email")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -609,7 +610,7 @@ private fun EditUserDialog(
                         value = getPerfilLabel(perfil),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Perfil") },
+                        label = { Text(t("Perfil", "Role")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                         colors = textFieldColors,
@@ -633,7 +634,7 @@ private fun EditUserDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Ativo", color = Color.White)
+                        Text(t("Ativo", "Active"), color = Color.White)
                         Spacer(modifier = Modifier.width(8.dp))
                         Switch(
                             checked = ativo,
@@ -646,7 +647,7 @@ private fun EditUserDialog(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Gorjeta", color = Color.White)
+                        Text(t("Gorjeta", "Tips"), color = Color.White)
                         Spacer(modifier = Modifier.width(8.dp))
                         Switch(
                             checked = recebeGorjeta,
@@ -674,25 +675,27 @@ private fun EditUserDialog(
                         strokeWidth = 2.dp
                     )
                 } else {
-                    Text("Salvar", color = Color.White)
+                    Text(t("Salvar", "Save"), color = Color.White)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isLoading) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )
 }
 
+@Composable
 private fun getPerfilLabel(perfil: String): String = when (perfil) {
-    "admin" -> "Administrador"
-    "gerente" -> "Gerente"
-    "cheff" -> "Cozinha"
-    "garcom" -> "Garçom"
-    "caixa" -> "Caixa"
-    "entregador" -> "Entregador"
+    "admin" -> t("Administrador", "Admin")
+    "gerente" -> t("Gerente", "Manager")
+    "cheff" -> t("Cozinha", "Kitchen")
+    "garcom" -> t("Garçom", "Waiter")
+    "caixa" -> t("Caixa", "Till")
+    "entregador" -> t("Entregador", "Courier")
+    "cliente_mesa" -> t("Mesa", "Table")
     else -> perfil
 }
 

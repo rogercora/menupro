@@ -56,6 +56,11 @@ import com.menupro.mesadigital.printer.PrintResult
 import com.menupro.mesadigital.printer.PrinterConfig
 import com.menupro.mesadigital.printer.ThermalPrinterManager
 import com.menupro.mesadigital.printer.TicketItemLine
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.currencySymbol
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.mesa.ProductCustomizationDialog
 import com.menupro.mesadigital.ui.printer.PrintPreviewDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -69,7 +74,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.text.Normalizer
 import java.text.NumberFormat
-import java.util.Locale
 import javax.inject.Inject
 
 data class DeliveryUiState(
@@ -120,9 +124,15 @@ class DeliveryViewModel @Inject constructor(
                     "delivery_ready_for_pickup" -> {
                         val num = event.payload["numeroPedido"]
                         val msg = if (!num.isNullOrBlank()) {
-                            "Pedido #$num pronto na Cozinha! Liberado para retirada/despacho."
+                            AppLocaleManager.t(
+                                "Pedido #$num pronto na Cozinha! Liberado para retirada/despacho.",
+                                "Order #$num is ready in the Kitchen! Ready for pickup/dispatch."
+                            )
                         } else {
-                            "Pedido Delivery pronto na Cozinha! Liberado para retirada/despacho."
+                            AppLocaleManager.t(
+                                "Pedido Delivery pronto na Cozinha! Liberado para retirada/despacho.",
+                                "Delivery order is ready in the Kitchen! Ready for pickup/dispatch."
+                            )
                         }
                         _uiState.value = _uiState.value.copy(successMessage = msg)
                         loadAll()
@@ -130,9 +140,15 @@ class DeliveryViewModel @Inject constructor(
                     "delivery_settlement_pending" -> {
                         val num = event.payload["numeroPedido"]
                         val msg = if (!num.isNullOrBlank()) {
-                            "Pedido #$num entregue! Aguardando acerto no Caixa."
+                            AppLocaleManager.t(
+                                "Pedido #$num entregue! Aguardando acerto no Caixa.",
+                                "Order #$num delivered! Pending Till settlement."
+                            )
                         } else {
-                            "Entrega concluída pelo entregador! Aguardando acerto no Caixa."
+                            AppLocaleManager.t(
+                                "Entrega concluída pelo entregador! Aguardando acerto no Caixa.",
+                                "Delivery completed by courier! Pending Till settlement."
+                            )
                         }
                         _uiState.value = _uiState.value.copy(successMessage = msg)
                         loadAll()
@@ -221,10 +237,16 @@ class DeliveryViewModel @Inject constructor(
             val resp = apiClient.createDeliveryOrder(body)
             if (resp.success) {
                 clearCustomerSuggestions()
-                _uiState.value = _uiState.value.copy(showNewOrderDialog = false, successMessage = resp.message ?: "Pedido Delivery criado!")
+                _uiState.value = _uiState.value.copy(
+                    showNewOrderDialog = false,
+                    successMessage = resp.message ?: AppLocaleManager.t("Pedido Delivery criado!", "Delivery order created!")
+                )
                 loadAll()
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao criar delivery")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao criar delivery", "Failed to create delivery order")
+                )
             }
         }
     }
@@ -234,10 +256,17 @@ class DeliveryViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             val resp = if (editingId == null) apiClient.createCourier(body) else apiClient.updateCourier(editingId, body)
             if (resp.success) {
-                _uiState.value = _uiState.value.copy(showCourierDialog = false, editingCourier = null, successMessage = resp.message ?: "Entregador salvo!")
+                _uiState.value = _uiState.value.copy(
+                    showCourierDialog = false,
+                    editingCourier = null,
+                    successMessage = resp.message ?: AppLocaleManager.t("Entregador salvo!", "Courier saved!")
+                )
                 loadAll()
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao salvar entregador")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao salvar entregador", "Failed to save courier")
+                )
             }
         }
     }
@@ -245,7 +274,8 @@ class DeliveryViewModel @Inject constructor(
     fun toggleCourierAvailability(id: String, available: Boolean) {
         viewModelScope.launch {
             val resp = apiClient.toggleCourierAvailability(id, available)
-            if (resp.success) loadAll() else _uiState.value = _uiState.value.copy(error = resp.error ?: "Erro ao atualizar")
+            if (resp.success) loadAll()
+            else _uiState.value = _uiState.value.copy(error = resp.error ?: AppLocaleManager.t("Erro ao atualizar", "Failed to update"))
         }
     }
 
@@ -254,10 +284,16 @@ class DeliveryViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             val resp = apiClient.dispatchDeliveryRoute(rotaId, entregadorId)
             if (resp.success) {
-                _uiState.value = _uiState.value.copy(dispatchingRota = null, successMessage = resp.message ?: "Despachado!")
+                _uiState.value = _uiState.value.copy(
+                    dispatchingRota = null,
+                    successMessage = resp.message ?: AppLocaleManager.t("Despachado!", "Dispatched!")
+                )
                 loadAll()
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao despachar")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao despachar", "Failed to dispatch")
+                )
             }
         }
     }
@@ -269,12 +305,15 @@ class DeliveryViewModel @Inject constructor(
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
                     batchDispatchRotas = emptyList(),
-                    successMessage = resp.message ?: "Lote despachado!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Lote despachado!", "Batch dispatched!")
                 )
                 onSuccess()
                 loadAll()
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao despachar lote")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao despachar lote", "Failed to dispatch batch")
+                )
             }
         }
     }
@@ -284,10 +323,16 @@ class DeliveryViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             val resp = apiClient.completeDeliveryRoute(rotaId, confirmarPagamento, formaReal, gorjeta)
             if (resp.success) {
-                _uiState.value = _uiState.value.copy(completingRota = null, successMessage = resp.message ?: "Entrega concluída!")
+                _uiState.value = _uiState.value.copy(
+                    completingRota = null,
+                    successMessage = resp.message ?: AppLocaleManager.t("Entrega concluída!", "Delivery completed!")
+                )
                 loadAll()
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao concluir entrega")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao concluir entrega", "Failed to complete delivery")
+                )
             }
         }
     }
@@ -297,23 +342,29 @@ class DeliveryViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             val resp = apiClient.cancelDeliveryRoute(rotaId)
             if (resp.success) {
-                _uiState.value = _uiState.value.copy(successMessage = resp.message ?: "Cancelado!")
+                _uiState.value = _uiState.value.copy(
+                    successMessage = resp.message ?: AppLocaleManager.t("Cancelado!", "Cancelled!")
+                )
                 loadAll()
             } else {
-                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao cancelar")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao cancelar", "Failed to cancel")
+                )
             }
         }
     }
 
     fun openCourierLabelPreview(rota: DeliveryRotaApi) {
+        val isEnglish = AppLocaleManager.current.isEnglish
         val doc = EscPosBuilder.buildDeliveryCourierTicket(
             config = _uiState.value.printerConfig,
             orderNumber = rota.numeroPedido,
-            originLabel = deliveryOriginLabel(rota.origem),
+            originLabel = deliveryOriginLabel(rota.origem, isEnglish),
             customerName = rota.clienteNome,
             customerPhone = rota.clienteTelefone,
             address = rota.enderecoEntrega,
-            courierName = rota.entregadorNome ?: if (rota.entregaExterna) "Entregador do App" else null,
+            courierName = rota.entregadorNome ?: if (rota.entregaExterna) AppLocaleManager.t("Entregador do App", "App Courier") else null,
             items = rota.itens.map {
                 TicketItemLine(
                     quantity = it.quantidade,
@@ -325,7 +376,7 @@ class DeliveryViewModel @Inject constructor(
             subtotal = rota.subtotal,
             deliveryFee = rota.taxaEntrega,
             total = rota.total,
-            paymentInstruction = rota.instrucaoPagamento,
+            paymentInstruction = formatDeliveryPaymentInstruction(rota, isEnglish) { AppLocaleManager.formatCurrency(it) },
             notes = rota.observacoes
         )
         _uiState.value = _uiState.value.copy(previewDocument = doc, printStatusMessage = null)
@@ -367,7 +418,12 @@ fun DeliveryScreen(
     viewModel: DeliveryViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
+    val hasPixEnabled = remember(appLocale.metodosPagamento) {
+        appLocale.metodosPagamento.any { it.equals("pix", ignoreCase = true) }
+    }
+    val currencyFormat = remember(appLocale.idioma) { NumberFormat.getCurrencyInstance(appLocale.javaLocale) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -408,18 +464,26 @@ fun DeliveryScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Delivery & Entregadores", fontWeight = FontWeight.Bold)
-                        Text("Pagamento na entrega, maquininha, PIX e apps", fontSize = 12.sp, color = Color.Gray)
+                        Text(t("Delivery & Entregadores", "Delivery & Couriers"), fontWeight = FontWeight.Bold)
+                        Text(
+                            if (hasPixEnabled) {
+                                t("Pagamento na entrega, maquininha, PIX e apps", "Pay on delivery, card machine, PIX and apps")
+                            } else {
+                                t("Pagamento na entrega, maquininha e apps", "Pay on delivery, card machine and apps")
+                            },
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadAll() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -436,7 +500,7 @@ fun DeliveryScreen(
                 containerColor = Color(0xFFFF6B35),
                 contentColor = Color.White,
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text(if (selectedTab == 0) "Novo Delivery" else "Novo Entregador", fontWeight = FontWeight.Bold) }
+                text = { Text(if (selectedTab == 0) t("Novo Delivery", "New Delivery") else t("Novo Entregador", "New Courier"), fontWeight = FontWeight.Bold) }
             )
         }
     ) { padding ->
@@ -453,20 +517,20 @@ fun DeliveryScreen(
                 containerColor = Color.White.copy(alpha = 0.06f),
                 contentColor = Color(0xFFFF6B35)
             ) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Entregas (${uiState.rotas.size})") })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Entregadores (${uiState.entregadores.size})") })
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(t("Entregas (${uiState.rotas.size})", "Deliveries (${uiState.rotas.size})")) })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(t("Entregadores (${uiState.entregadores.size})", "Couriers (${uiState.entregadores.size})")) })
             }
 
             if (selectedTab == 0) {
                 var selectedCourierFilter by remember { mutableStateOf<String?>(null) }
                 val filtros = listOf(
-                    "ativas" to "Ativas",
-                    "prontos" to "Prontos",
-                    "aguardando" to "Aguardando",
-                    "saiu_para_entrega" to "Em Entrega",
-                    "acerto_pendente" to "Acerto Caixa",
-                    "concluida" to "Concluídas",
-                    "todas" to "Todas"
+                    "ativas" to t("Ativas", "Active"),
+                    "prontos" to t("Prontos", "Ready"),
+                    "aguardando" to t("Aguardando", "Waiting"),
+                    "saiu_para_entrega" to t("Em Entrega", "Out for Delivery"),
+                    "acerto_pendente" to t("Acerto Caixa", "Till Settlement"),
+                    "concluida" to t("Concluídas", "Completed"),
+                    "todas" to t("Todas", "All")
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -492,14 +556,14 @@ fun DeliveryScreen(
                         FilterChip(
                             selected = selectedCourierFilter == null,
                             onClick = { selectedCourierFilter = null },
-                            label = { Text("Todos Entregadores (${uiState.rotas.size})", fontSize = 11.sp) }
+                            label = { Text(t("Todos Entregadores (${uiState.rotas.size})", "All Couriers (${uiState.rotas.size})"), fontSize = 11.sp) }
                         )
                         if (hasExternal) {
                             val extCount = uiState.rotas.count { it.entregaExterna }
                             FilterChip(
                                 selected = selectedCourierFilter == "EXTERNO",
                                 onClick = { selectedCourierFilter = "EXTERNO" },
-                                label = { Text("App Externo ($extCount)", fontSize = 11.sp) }
+                                label = { Text(t("App Externo ($extCount)", "External App ($extCount)"), fontSize = 11.sp) }
                             )
                         }
                         courierChips.forEach { c ->
@@ -536,7 +600,10 @@ fun DeliveryScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.Layers, contentDescription = null, tint = Color(0xFF90CAF9), modifier = Modifier.size(18.dp))
                                 Text(
-                                    "${selectedBatchIds.size} pedido(s) pronto(s) selecionado(s)",
+                                    t(
+                                        "${selectedBatchIds.size} pedido(s) pronto(s) selecionado(s)",
+                                        "${selectedBatchIds.size} ready order(s) selected"
+                                    ),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
@@ -544,7 +611,7 @@ fun DeliveryScreen(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { selectedBatchIds = emptySet() }) {
-                                    Text("Limpar", color = Color.LightGray, fontSize = 12.sp)
+                                    Text(t("Limpar", "Clear"), color = Color.LightGray, fontSize = 12.sp)
                                 }
                                 Button(
                                     onClick = {
@@ -555,7 +622,7 @@ fun DeliveryScreen(
                                 ) {
                                     Icon(Icons.Default.TwoWheeler, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Despachar Juntos", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(t("Despachar Juntos", "Dispatch Together"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -566,7 +633,7 @@ fun DeliveryScreen(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Default.DeliveryDining, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(56.dp))
-                            Text("Nenhuma entrega neste filtro.", color = Color.Gray)
+                            Text(t("Nenhuma entrega neste filtro.", "No deliveries match this filter."), color = Color.Gray)
                         }
                     }
                 } else {
@@ -612,7 +679,7 @@ fun DeliveryScreen(
             } else {
                 if (uiState.entregadores.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Nenhum entregador cadastrado.", color = Color.Gray)
+                        Text(t("Nenhum entregador cadastrado.", "No couriers registered."), color = Color.Gray)
                     }
                 } else {
                     LazyColumn(
@@ -632,11 +699,20 @@ fun DeliveryScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         val (badgeLabel, badgeColor) = when {
-                                            !courier.ativo -> "INATIVO" to Color.Gray
-                                            courier.acertosPendentes > 0 -> "ACERTO PENDENTE (${courier.acertosPendentes})" to Color(0xFFFF9800)
-                                            courier.entregasAtivas > 0 -> "EM ROTA (${courier.entregasAtivas}/${courier.maxPedidosSimultaneos})" to Color(0xFF29B6F6)
-                                            courier.posicaoFila != null -> "#${courier.posicaoFila} DA FILA • ${courier.minutosNaFila ?: 0} min" to Color(0xFF4CAF50)
-                                            else -> "EM PAUSA" to Color(0xFF9E9E9E)
+                                            !courier.ativo -> t("INATIVO", "INACTIVE") to Color.Gray
+                                            courier.acertosPendentes > 0 -> t(
+                                                "ACERTO PENDENTE (${courier.acertosPendentes})",
+                                                "TILL SETTLEMENT (${courier.acertosPendentes})"
+                                            ) to Color(0xFFFF9800)
+                                            courier.entregasAtivas > 0 -> t(
+                                                "EM ROTA (${courier.entregasAtivas}/${courier.maxPedidosSimultaneos})",
+                                                "ON ROUTE (${courier.entregasAtivas}/${courier.maxPedidosSimultaneos})"
+                                            ) to Color(0xFF29B6F6)
+                                            courier.posicaoFila != null -> t(
+                                                "#${courier.posicaoFila} DA FILA • ${courier.minutosNaFila ?: 0} min",
+                                                "#${courier.posicaoFila} IN QUEUE • ${courier.minutosNaFila ?: 0} min"
+                                            ) to Color(0xFF4CAF50)
+                                            else -> t("EM PAUSA", "PAUSED") to Color(0xFF9E9E9E)
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Text(courier.nome, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -656,14 +732,14 @@ fun DeliveryScreen(
                                         Text(
                                             buildString {
                                                 append("Tel: ${courier.telefone}")
-                                                if (!courier.tipoVeiculo.isNullOrBlank()) append(" • ${courier.tipoVeiculo}")
+                                                if (!courier.tipoVeiculo.isNullOrBlank()) append(" • ${vehicleTypeLabel(courier.tipoVeiculo, isEnglish)}")
                                                 if (!courier.placaVeiculo.isNullOrBlank()) append(" (${courier.placaVeiculo})")
-                                                append(" • Máx: ${courier.maxPedidosSimultaneos}/saída")
+                                                append(if (isEnglish) " • Max: ${courier.maxPedidosSimultaneos}/run" else " • Máx: ${courier.maxPedidosSimultaneos}/saída")
                                             },
                                             color = Color.LightGray,
                                             fontSize = 12.sp
                                         )
-                                        if (!courier.pixChave.isNullOrBlank()) {
+                                        if (!courier.pixChave.isNullOrBlank() && (hasPixEnabled || !isEnglish)) {
                                             Text("PIX: ${courier.pixChave}", color = Color(0xFF00BCD4), fontSize = 11.sp)
                                         }
                                     }
@@ -674,7 +750,7 @@ fun DeliveryScreen(
                                             onCheckedChange = { viewModel.toggleCourierAvailability(courier.id, it) }
                                         )
                                         IconButton(onClick = { viewModel.openCourierDialog(courier) }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35))
+                                            Icon(Icons.Default.Edit, contentDescription = t("Editar", "Edit"), tint = Color(0xFFFF6B35))
                                         }
                                     }
                                 }
@@ -772,28 +848,30 @@ private fun DeliveryRouteCard(
     onComplete: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
     val payBannerColor = if (!rota.pagamentoNaEntrega || rota.statusPagamento == "pago") {
         Color(0xFF4CAF50)
     } else {
         Color(0xFFFF9800)
     }
     val (stageLabel, statusColor) = when {
-        rota.statusRota == "aguardando" && rota.statusPedido == "pendente" -> "NA COZINHA" to Color(0xFFFFA000)
-        rota.statusRota == "aguardando" && rota.statusPedido == "em_preparo" -> "PREPARANDO" to Color(0xFF42A5F5)
-        rota.statusRota == "aguardando" && rota.statusPedido == "pronto" -> "PRONTO P/ RETIRADA" to Color(0xFF66BB6A)
-        rota.statusRota == "saiu_para_entrega" -> "EM ENTREGA" to Color(0xFF29B6F6)
-        rota.statusRota == "chegou_no_destino" -> "NA PORTA" to Color(0xFF00BCD4)
-        rota.statusRota == "retornando" -> "AGUARDANDO ACERTO CAIXA" to Color(0xFFFF9800)
-        rota.statusRota == "concluida" -> "ENTREGUE" to Color(0xFF4CAF50)
-        rota.statusRota == "cancelada" -> "CANCELADA" to Color(0xFFF44336)
-        else -> deliveryStatusLabel(rota.statusRota) to Color.Gray
+        rota.statusRota == "aguardando" && rota.statusPedido == "pendente" -> t("NA COZINHA", "IN KITCHEN") to Color(0xFFFFA000)
+        rota.statusRota == "aguardando" && rota.statusPedido == "em_preparo" -> t("PREPARANDO", "PREPARING") to Color(0xFF42A5F5)
+        rota.statusRota == "aguardando" && rota.statusPedido == "pronto" -> t("PRONTO P/ RETIRADA", "READY FOR PICKUP") to Color(0xFF66BB6A)
+        rota.statusRota == "saiu_para_entrega" -> t("EM ENTREGA", "OUT FOR DELIVERY") to Color(0xFF29B6F6)
+        rota.statusRota == "chegou_no_destino" -> t("NA PORTA", "AT THE DOOR") to Color(0xFF00BCD4)
+        rota.statusRota == "retornando" -> t("AGUARDANDO ACERTO CAIXA", "PENDING TILL SETTLEMENT") to Color(0xFFFF9800)
+        rota.statusRota == "concluida" -> t("ENTREGUE", "DELIVERED") to Color(0xFF4CAF50)
+        rota.statusRota == "cancelada" -> t("CANCELADA", "CANCELLED") to Color(0xFFF44336)
+        else -> deliveryStatusLabel(rota.statusRota, isEnglish) to Color.Gray
     }
 
     val teamTrace = listOfNotNull(
-        rota.atendenteNome?.let { "Atendente: $it" },
-        rota.cheffNome?.let { "Cozinha: $it" },
-        rota.entregadorNome?.let { "Entregador: $it" }
-            ?: if (rota.entregaExterna) "Entregador: App Externo" else null
+        rota.atendenteNome?.let { t("Atendente: $it", "Server: $it") },
+        rota.cheffNome?.let { t("Cozinha: $it", "Kitchen: $it") },
+        rota.entregadorNome?.let { t("Entregador: $it", "Courier: $it") }
+            ?: if (rota.entregaExterna) t("Entregador: App Externo", "Courier: External App") else null
     ).joinToString(" • ")
 
     Card(
@@ -824,23 +902,23 @@ private fun DeliveryRouteCard(
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(Modifier.width(4.dp))
-                                Text("Juntar", color = Color(0xFF90CAF9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(t("Juntar", "Batch"), color = Color(0xFF90CAF9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
-                    Text("Pedido #${rota.numeroPedido}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(t("Pedido #${rota.numeroPedido}", "Order #${rota.numeroPedido}"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Surface(color = Color(0xFFFF5722).copy(alpha = 0.25f), shape = RoundedCornerShape(6.dp)) {
-                        Text(deliveryOriginLabel(rota.origem), color = Color(0xFFFFAB91), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        Text(deliveryOriginLabel(rota.origem, isEnglish), color = Color(0xFFFFAB91), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                     }
                     Surface(color = statusColor.copy(alpha = 0.22f), shape = RoundedCornerShape(6.dp)) {
                         Text(stageLabel, color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                     }
                 }
-                Text(currencyFormat.format(rota.total), color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(formatMoney(rota.total), color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
 
             Text("${rota.clienteNome} • Tel: ${rota.clienteTelefone.orEmpty()}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text("End: ${rota.enderecoEntrega}", color = Color.LightGray, fontSize = 12.sp)
+            Text(t("End: ${rota.enderecoEntrega}", "Addr: ${rota.enderecoEntrega}"), color = Color.LightGray, fontSize = 12.sp)
             if (teamTrace.isNotBlank()) {
                 Text(teamTrace, color = Color(0xFF90CAF9), fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
@@ -872,9 +950,14 @@ private fun DeliveryRouteCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(rota.instrucaoPagamento, color = payBannerColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Text(
-                        rota.entregadorNome ?: if (rota.entregaExterna) "Entregador do App" else "Sem entregador",
+                        formatDeliveryPaymentInstruction(rota, isEnglish) { AppLocaleManager.formatCurrency(it, appLocale) },
+                        color = payBannerColor,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        rota.entregadorNome ?: if (rota.entregaExterna) t("Entregador do App", "App Courier") else t("Sem entregador", "Unassigned"),
                         color = Color.LightGray,
                         fontSize = 11.sp
                     )
@@ -889,10 +972,10 @@ private fun DeliveryRouteCard(
                 OutlinedButton(onClick = onPrintLabel, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Etiqueta", fontSize = 12.sp)
+                    Text(t("Etiqueta", "Label"), fontSize = 12.sp)
                 }
                 if (rota.statusRota in setOf("aguardando", "saiu_para_entrega")) {
-                    TextButton(onClick = onCancel) { Text("Cancelar", color = Color(0xFFFF5252), fontSize = 12.sp) }
+                    TextButton(onClick = onCancel) { Text(t("Cancelar", "Cancel"), color = Color(0xFFFF5252), fontSize = 12.sp) }
                 }
                 when {
                     rota.statusRota == "aguardando" && rota.statusPedido != "pronto" -> {
@@ -902,7 +985,11 @@ private fun DeliveryRouteCard(
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                if (rota.statusPedido == "em_preparo") "Cozinha preparando..." else "Aguardando Cozinha iniciar...",
+                                if (rota.statusPedido == "em_preparo") {
+                                    t("Cozinha preparando...", "Kitchen preparing...")
+                                } else {
+                                    t("Aguardando Cozinha iniciar...", "Waiting for Kitchen to start...")
+                                },
                                 color = statusColor,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -914,19 +1001,24 @@ private fun DeliveryRouteCard(
                         Button(onClick = onDispatch, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))) {
                             Icon(Icons.Default.DeliveryDining, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Despachar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(t("Despachar", "Dispatch"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
                     rota.statusRota == "retornando" -> {
                         Button(onClick = onComplete, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF9800))) {
                             Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
                             Spacer(Modifier.width(6.dp))
-                            Text("Confirmar Acerto", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(t("Confirmar Acerto", "Confirm Settlement"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
                     rota.statusRota in setOf("saiu_para_entrega", "chegou_no_destino") -> {
                         Button(onClick = onComplete, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))) {
-                            Text(if (rota.statusPagamento == "pendente") "Concluir & Receber" else "Concluir", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(
+                                if (rota.statusPagamento == "pendente") t("Concluir & Receber", "Complete & Collect") else t("Concluir", "Complete"),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
                         }
                     }
                 }
@@ -1011,6 +1103,20 @@ private fun NewDeliveryOrderFullScreen(
     onDismiss: () -> Unit,
     onConfirm: (CriarDeliveryPedidoBody) -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
+    val symbol = currencySymbol()
+    val deliveryPaymentMethods = remember(appLocale.metodosPagamento) {
+        val allowed = appLocale.metodosPagamento.map { it.trim().lowercase() }.toSet()
+        listOf(
+            "debito" to "cartao_debito",
+            "credito" to "cartao_credito",
+            "pix" to "pix",
+            "dinheiro" to "dinheiro"
+        ).filter { (localeCode, _) -> localeCode in allowed }
+            .ifEmpty { listOf("debito" to "cartao_debito", "credito" to "cartao_credito", "dinheiro" to "dinheiro") }
+    }
+
     var step by remember { mutableIntStateOf(0) } // 0 = Itens, 1 = Cliente/Endereço/Pagamento
 
     // Catalog filter state
@@ -1037,9 +1143,15 @@ private fun NewDeliveryOrderFullScreen(
     var taxaText by remember { mutableStateOf("7.00") }
     var entregaExterna by remember { mutableStateOf(false) }
     var pagNaEntrega by remember { mutableStateOf(true) }
-    var forma by remember { mutableStateOf("cartao_debito") }
+    var forma by remember { mutableStateOf(deliveryPaymentMethods.first().second) }
     var trocoParaText by remember { mutableStateOf("") }
     var obsGerais by remember { mutableStateOf("") }
+
+    LaunchedEffect(deliveryPaymentMethods) {
+        if (deliveryPaymentMethods.none { it.second == forma }) {
+            forma = deliveryPaymentMethods.first().second
+        }
+    }
 
     val totalItemCount = cartLines.sumOf { it.quantity }
     val subtotal = cartLines.sumOf { it.lineTotal }
@@ -1050,10 +1162,12 @@ private fun NewDeliveryOrderFullScreen(
         trocoPara - displayTotal
     } else 0.0
 
-    val categoryOptions = remember(categorias, produtos) {
-        val list = mutableListOf("TODOS" to "Todos")
+    val allLabel = t("Todos", "All")
+    val featuredLabel = t("★ Destaques", "★ Featured")
+    val categoryOptions = remember(categorias, produtos, allLabel, featuredLabel) {
+        val list = mutableListOf("TODOS" to allLabel)
         if (produtos.any { it.destaque }) {
-            list += "DESTAQUES" to "★ Destaques"
+            list += "DESTAQUES" to featuredLabel
         }
         val knownCatIds = mutableSetOf<String>()
         categorias.forEach { cat ->
@@ -1145,12 +1259,17 @@ private fun NewDeliveryOrderFullScreen(
         if (step == 1) step = 0 else onDismiss()
     }
 
+    val phoneFieldLabel = t("Telefone", "Phone")
+    val nameFieldLabel = t("Nome", "Name")
+    val streetFieldLabel = t("Rua", "Street")
+    val numberFieldLabel = t("Número", "Number")
+    val itemsFieldLabel = t("Itens", "Items")
     val missingFields = buildList {
-        if (telefone.isBlank()) add("Telefone")
-        if (nome.isBlank()) add("Nome")
-        if (rua.isBlank()) add("Rua")
-        if (numero.isBlank()) add("Número")
-        if (cartLines.isEmpty()) add("Itens")
+        if (telefone.isBlank()) add(phoneFieldLabel)
+        if (nome.isBlank()) add(nameFieldLabel)
+        if (rua.isBlank()) add(streetFieldLabel)
+        if (numero.isBlank()) add(numberFieldLabel)
+        if (cartLines.isEmpty()) add(itemsFieldLabel)
     }
 
     val submitOrder: () -> Unit = {
@@ -1208,10 +1327,10 @@ private fun NewDeliveryOrderFullScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Fechar", tint = Color.White)
+                        Icon(Icons.Default.Close, contentDescription = t("Fechar", "Close"), tint = Color.White)
                     }
                     Text(
-                        "Novo Pedido Delivery",
+                        t("Novo Pedido Delivery", "New Delivery Order"),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 19.sp
@@ -1221,19 +1340,23 @@ private fun NewDeliveryOrderFullScreen(
                         selected = step == 0,
                         onClick = { step = 0 },
                         leadingIcon = { Icon(Icons.Default.RestaurantMenu, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("1. Itens ($totalItemCount)", fontWeight = FontWeight.SemiBold) }
+                        label = { Text(t("1. Itens ($totalItemCount)", "1. Items ($totalItemCount)"), fontWeight = FontWeight.SemiBold) }
                     )
                     FilterChip(
                         selected = step == 1,
                         onClick = { step = 1 },
                         leadingIcon = { Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("2. Cliente, Endereço & Pagamento", fontWeight = FontWeight.SemiBold) }
+                        label = { Text(t("2. Cliente, Endereço & Pagamento", "2. Customer, Address & Payment"), fontWeight = FontWeight.SemiBold) }
                     )
                     Spacer(Modifier.weight(1f))
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("$totalItemCount itens", color = Color.LightGray, fontSize = 11.sp)
                         Text(
-                            currencyFormat.format(displayTotal),
+                            if (totalItemCount == 1) t("1 item", "1 item") else t("$totalItemCount itens", "$totalItemCount items"),
+                            color = Color.LightGray,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            formatMoney(displayTotal),
                             color = Color(0xFF4CAF50),
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
@@ -1261,12 +1384,15 @@ private fun NewDeliveryOrderFullScreen(
                         if (step == 0) {
                             Column {
                                 Text(
-                                    "Subtotal ($totalItemCount itens): ${currencyFormat.format(subtotal)}  •  Taxa: ${currencyFormat.format(if (cartLines.isEmpty()) 0.0 else taxa)}",
+                                    t(
+                                        "Subtotal ($totalItemCount itens): ${formatMoney(subtotal)}  •  Taxa: ${formatMoney(if (cartLines.isEmpty()) 0.0 else taxa)}",
+                                        "Subtotal ($totalItemCount items): ${formatMoney(subtotal)}  •  Fee: ${formatMoney(if (cartLines.isEmpty()) 0.0 else taxa)}"
+                                    ),
                                     color = Color.LightGray,
                                     fontSize = 12.sp
                                 )
                                 Text(
-                                    "TOTAL: ${currencyFormat.format(displayTotal)}",
+                                    "TOTAL: ${formatMoney(displayTotal)}",
                                     color = Color(0xFF4CAF50),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp
@@ -1279,7 +1405,7 @@ private fun NewDeliveryOrderFullScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
                             ) {
                                 Text(
-                                    "Continuar: Entrega & Pagamento →",
+                                    t("Continuar: Entrega & Pagamento →", "Continue: Delivery & Payment →"),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
@@ -1294,23 +1420,29 @@ private fun NewDeliveryOrderFullScreen(
                                     onClick = { step = 0 },
                                     modifier = Modifier.height(46.dp)
                                 ) {
-                                    Text("← Voltar aos Itens", color = Color.White, fontWeight = FontWeight.Medium)
+                                    Text(t("← Voltar aos Itens", "← Back to Items"), color = Color.White, fontWeight = FontWeight.Medium)
                                 }
                                 Column {
                                     Text(
-                                        "Subtotal ($totalItemCount itens): ${currencyFormat.format(subtotal)}  •  Taxa: ${currencyFormat.format(if (cartLines.isEmpty()) 0.0 else taxa)}",
+                                        t(
+                                            "Subtotal ($totalItemCount itens): ${formatMoney(subtotal)}  •  Taxa: ${formatMoney(if (cartLines.isEmpty()) 0.0 else taxa)}",
+                                            "Subtotal ($totalItemCount items): ${formatMoney(subtotal)}  •  Fee: ${formatMoney(if (cartLines.isEmpty()) 0.0 else taxa)}"
+                                        ),
                                         color = Color.LightGray,
                                         fontSize = 12.sp
                                     )
                                     Text(
-                                        "TOTAL: ${currencyFormat.format(displayTotal)}",
+                                        "TOTAL: ${formatMoney(displayTotal)}",
                                         color = Color(0xFF4CAF50),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 18.sp
                                     )
                                     if (missingFields.isNotEmpty()) {
                                         Text(
-                                            "Preencha: ${missingFields.joinToString(", ")}",
+                                            t(
+                                                "Preencha: ${missingFields.joinToString(", ")}",
+                                                "Required: ${missingFields.joinToString(", ")}"
+                                            ),
                                             color = Color(0xFFFFCC80),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium
@@ -1333,7 +1465,7 @@ private fun NewDeliveryOrderFullScreen(
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 Text(
-                                    "Enviar para Cozinha & Delivery",
+                                    t("Enviar para Cozinha & Delivery", "Send to Kitchen & Delivery"),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
@@ -1365,12 +1497,12 @@ private fun NewDeliveryOrderFullScreen(
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
-                                placeholder = { Text("Buscar produto por nome ou categoria...") },
+                                placeholder = { Text(t("Buscar produto por nome ou categoria...", "Search product by name or category...")) },
                                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFFFF6B35)) },
                                 trailingIcon = {
                                     if (searchQuery.isNotBlank()) {
                                         IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Limpar busca", tint = Color.LightGray)
+                                            Icon(Icons.Default.Clear, contentDescription = t("Limpar busca", "Clear search"), tint = Color.LightGray)
                                         }
                                     }
                                 },
@@ -1395,7 +1527,7 @@ private fun NewDeliveryOrderFullScreen(
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Icon(Icons.Default.SearchOff, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(44.dp))
-                                        Text("Nenhum produto encontrado.", color = Color.Gray, fontSize = 14.sp)
+                                        Text(t("Nenhum produto encontrado.", "No products found."), color = Color.Gray, fontSize = 14.sp)
                                     }
                                 }
                             } else {
@@ -1459,7 +1591,7 @@ private fun NewDeliveryOrderFullScreen(
                                                     }
                                                 }
                                                 Text(
-                                                    prod.categoriaNome ?: "Cardápio",
+                                                    prod.categoriaNome ?: t("Cardápio", "Menu"),
                                                     color = Color.LightGray,
                                                     fontSize = 11.sp,
                                                     maxLines = 1,
@@ -1471,7 +1603,7 @@ private fun NewDeliveryOrderFullScreen(
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Text(
-                                                        currencyFormat.format(price),
+                                                        formatMoney(price),
                                                         color = Color(0xFF81C784),
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = 15.sp
@@ -1482,7 +1614,7 @@ private fun NewDeliveryOrderFullScreen(
                                                             shape = RoundedCornerShape(6.dp)
                                                         ) {
                                                             Text(
-                                                                "+ Opções",
+                                                                t("+ Opções", "+ Options"),
                                                                 color = Color(0xFF90CAF9),
                                                                 fontSize = 10.sp,
                                                                 fontWeight = FontWeight.SemiBold,
@@ -1515,14 +1647,14 @@ private fun NewDeliveryOrderFullScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        "Comanda ($totalItemCount itens)",
+                                        t("Comanda ($totalItemCount itens)", "Order ($totalItemCount items)"),
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 16.sp
                                     )
                                     if (cartLines.isNotEmpty()) {
                                         TextButton(onClick = { cartLines.clear() }) {
-                                            Text("Limpar", color = Color(0xFFFFAB91), fontWeight = FontWeight.SemiBold)
+                                            Text(t("Limpar", "Clear"), color = Color(0xFFFFAB91), fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -1531,7 +1663,11 @@ private fun NewDeliveryOrderFullScreen(
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Icon(Icons.Default.ShoppingCart, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(44.dp))
-                                            Text("Toque nos produtos ao lado para montar o pedido.", color = Color.Gray, fontSize = 13.sp)
+                                            Text(
+                                                t("Toque nos produtos ao lado para montar o pedido.", "Tap products on the left to build the order."),
+                                                color = Color.Gray,
+                                                fontSize = 13.sp
+                                            )
                                         }
                                     }
                                 } else {
@@ -1562,7 +1698,7 @@ private fun NewDeliveryOrderFullScreen(
                                                             modifier = Modifier.weight(1f)
                                                         )
                                                         Text(
-                                                            currencyFormat.format(line.lineTotal),
+                                                            formatMoney(line.lineTotal),
                                                             color = Color(0xFFFF6B35),
                                                             fontWeight = FontWeight.Bold,
                                                             fontSize = 14.sp
@@ -1580,7 +1716,7 @@ private fun NewDeliveryOrderFullScreen(
                                                     }
                                                     if (!line.notes.isNullOrBlank()) {
                                                         Text(
-                                                            "Obs: ${line.notes}",
+                                                            t("Obs: ${line.notes}", "Note: ${line.notes}"),
                                                             color = Color(0xFFFFCC80),
                                                             fontSize = 11.sp
                                                         )
@@ -1595,13 +1731,13 @@ private fun NewDeliveryOrderFullScreen(
                                                                 onClick = { editingNoteLine = line },
                                                                 modifier = Modifier.size(32.dp)
                                                             ) {
-                                                                Icon(Icons.Default.EditNote, contentDescription = "Observação", tint = Color.LightGray, modifier = Modifier.size(18.dp))
+                                                                Icon(Icons.Default.EditNote, contentDescription = t("Observação", "Note"), tint = Color.LightGray, modifier = Modifier.size(18.dp))
                                                             }
                                                             IconButton(
                                                                 onClick = { cartLines.remove(line) },
                                                                 modifier = Modifier.size(32.dp)
                                                             ) {
-                                                                Icon(Icons.Default.Delete, contentDescription = "Remover", tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp))
+                                                                Icon(Icons.Default.Delete, contentDescription = t("Remover", "Remove"), tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp))
                                                             }
                                                         }
                                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1610,7 +1746,7 @@ private fun NewDeliveryOrderFullScreen(
                                                                 enabled = line.quantity > 0,
                                                                 modifier = Modifier.size(30.dp)
                                                             ) {
-                                                                Icon(Icons.Default.Remove, contentDescription = "Diminuir", modifier = Modifier.size(16.dp))
+                                                                Icon(Icons.Default.Remove, contentDescription = t("Diminuir", "Decrease"), modifier = Modifier.size(16.dp))
                                                             }
                                                             Text("${line.quantity}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                                             FilledIconButton(
@@ -1618,7 +1754,7 @@ private fun NewDeliveryOrderFullScreen(
                                                                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFFF6B35), contentColor = Color.White),
                                                                 modifier = Modifier.size(30.dp)
                                                             ) {
-                                                                Icon(Icons.Default.Add, contentDescription = "Aumentar", modifier = Modifier.size(16.dp))
+                                                                Icon(Icons.Default.Add, contentDescription = t("Aumentar", "Increase"), modifier = Modifier.size(16.dp))
                                                             }
                                                         }
                                                     }
@@ -1644,7 +1780,7 @@ private fun NewDeliveryOrderFullScreen(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Cliente", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(t("Cliente", "Customer"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedTextField(
                                     value = telefone,
@@ -1652,7 +1788,7 @@ private fun NewDeliveryOrderFullScreen(
                                         telefone = it
                                         onSearchCustomer(it)
                                     },
-                                    label = { Text("Telefone / WhatsApp *") },
+                                    label = { Text(t("Telefone / WhatsApp *", "Phone / WhatsApp *")) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                     trailingIcon = {
@@ -1665,7 +1801,7 @@ private fun NewDeliveryOrderFullScreen(
                                 OutlinedTextField(
                                     value = nome,
                                     onValueChange = { nome = it },
-                                    label = { Text("Nome do Cliente *") },
+                                    label = { Text(t("Nome do Cliente *", "Customer Name *")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1.05f)
                                 )
@@ -1685,13 +1821,16 @@ private fun NewDeliveryOrderFullScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                "Cliente encontrado — toque para preencher:",
+                                                t(
+                                                    "Cliente encontrado — toque para preencher:",
+                                                    "Customer found — tap to autofill:"
+                                                ),
                                                 color = Color(0xFF90CAF9),
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                             IconButton(onClick = onClearSuggestions, modifier = Modifier.size(22.dp)) {
-                                                Icon(Icons.Default.Close, contentDescription = "Dispensar", tint = Color.LightGray, modifier = Modifier.size(14.dp))
+                                                Icon(Icons.Default.Close, contentDescription = t("Dispensar", "Dismiss"), tint = Color.LightGray, modifier = Modifier.size(14.dp))
                                             }
                                         }
                                         customerSuggestions.take(3).forEach { cust ->
@@ -1706,8 +1845,9 @@ private fun NewDeliveryOrderFullScreen(
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Column(modifier = Modifier.weight(1f)) {
+                                                        val orderCountLabel = if (cust.totalPedidos == 1) t("pedido", "order") else t("pedidos", "orders")
                                                         Text(
-                                                            "${cust.nome} • ${cust.telefone} (${cust.totalPedidos} ${if (cust.totalPedidos == 1) "pedido" else "pedidos"})",
+                                                            "${cust.nome} • ${cust.telefone} (${cust.totalPedidos} $orderCountLabel)",
                                                             color = Color.White,
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.SemiBold
@@ -1737,7 +1877,7 @@ private fun NewDeliveryOrderFullScreen(
                                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
                                                     ) {
-                                                        Text("Usar dados", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                        Text(t("Usar dados", "Use details"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                                     }
                                                 }
                                             }
@@ -1747,20 +1887,20 @@ private fun NewDeliveryOrderFullScreen(
                             }
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                            Text("Endereço de Entrega", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(t("Endereço de Entrega", "Delivery Address"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedTextField(
                                     value = rua,
                                     onValueChange = { rua = it },
-                                    label = { Text("Rua / Logradouro *") },
+                                    label = { Text(t("Rua / Logradouro *", "Street *")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(0.72f)
                                 )
                                 OutlinedTextField(
                                     value = numero,
                                     onValueChange = { numero = it },
-                                    label = { Text("Número *") },
-                                    placeholder = { Text("123 ou S/N") },
+                                    label = { Text(t("Número *", "Number *")) },
+                                    placeholder = { Text(t("123 ou S/N", "e.g. 12")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(0.28f)
                                 )
@@ -1769,15 +1909,15 @@ private fun NewDeliveryOrderFullScreen(
                                 OutlinedTextField(
                                     value = bairro,
                                     onValueChange = { bairro = it },
-                                    label = { Text("Bairro") },
+                                    label = { Text(t("Bairro", "Area")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(0.5f)
                                 )
                                 OutlinedTextField(
                                     value = complemento,
                                     onValueChange = { complemento = it },
-                                    label = { Text("Complemento") },
-                                    placeholder = { Text("Apto, Bloco, Casa") },
+                                    label = { Text(t("Complemento", "Flat / Unit")) },
+                                    placeholder = { Text(t("Apto, Bloco, Casa", "Flat, Unit, Floor")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(0.5f)
                                 )
@@ -1786,25 +1926,25 @@ private fun NewDeliveryOrderFullScreen(
                                 OutlinedTextField(
                                     value = cep,
                                     onValueChange = { cep = it },
-                                    label = { Text("CEP / Código Postal") },
+                                    label = { Text(t("CEP / Código Postal", "Postcode")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(0.38f)
                                 )
                                 OutlinedTextField(
                                     value = referencia,
                                     onValueChange = { referencia = it },
-                                    label = { Text("Ponto de Referência") },
-                                    placeholder = { Text("Ex: portão azul, perto da padaria") },
+                                    label = { Text(t("Ponto de Referência", "Landmark")) },
+                                    placeholder = { Text(t("Ex: portão azul, perto da padaria", "e.g. blue gate, near the bakery")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(0.62f)
                                 )
                             }
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                            Text("Origem do Pedido", color = Color.LightGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(t("Origem do Pedido", "Order Source"), color = Color.LightGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("whatsapp" to "WhatsApp", "telefone" to "Telefone", "balcao" to "Balcão", "site_proprio" to "Site", "ifood" to "iFood", "uber_eats" to "Uber Eats").forEach { (k, label) ->
-                                    FilterChip(selected = origem == k, onClick = { origem = k }, label = { Text(label, fontSize = 12.sp) })
+                                listOf("whatsapp", "telefone", "balcao", "site_proprio", "ifood", "uber_eats").forEach { k ->
+                                    FilterChip(selected = origem == k, onClick = { origem = k }, label = { Text(deliveryOriginLabel(k, isEnglish), fontSize = 12.sp) })
                                 }
                             }
                             Spacer(Modifier.height(16.dp))
@@ -1824,12 +1964,17 @@ private fun NewDeliveryOrderFullScreen(
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("Taxa de Entrega", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(t("Taxa de Entrega", "Delivery Fee"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    listOf("0.00" to "Grátis", "5.00" to "R$ 5", "7.00" to "R$ 7", "10.00" to "R$ 10").forEach { (valStr, label) ->
+                                    listOf(
+                                        "0.00" to t("Grátis", "Free"),
+                                        "5.00" to if (isEnglish) "${symbol}5" else "${symbol} 5",
+                                        "7.00" to if (isEnglish) "${symbol}7" else "${symbol} 7",
+                                        "10.00" to if (isEnglish) "${symbol}10" else "${symbol} 10"
+                                    ).forEach { (valStr, label) ->
                                         FilterChip(
                                             selected = taxaText.replace(',', '.') == valStr,
                                             onClick = { taxaText = valStr },
@@ -1840,33 +1985,37 @@ private fun NewDeliveryOrderFullScreen(
                                 OutlinedTextField(
                                     value = taxaText,
                                     onValueChange = { taxaText = it },
-                                    label = { Text("Valor da taxa (R$)") },
+                                    label = { Text(t("Valor da taxa ($symbol)", "Fee amount ($symbol)")) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(selected = !entregaExterna, onClick = { entregaExterna = false }, label = { Text("Entrega Própria", fontSize = 12.sp) })
-                                    FilterChip(selected = entregaExterna, onClick = { entregaExterna = true }, label = { Text("App Externo", fontSize = 12.sp) })
+                                    FilterChip(selected = !entregaExterna, onClick = { entregaExterna = false }, label = { Text(t("Entrega Própria", "Own Courier"), fontSize = 12.sp) })
+                                    FilterChip(selected = entregaExterna, onClick = { entregaExterna = true }, label = { Text(t("App Externo", "External App"), fontSize = 12.sp) })
                                 }
 
                                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                                Text("Pagamento", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(t("Pagamento", "Payment"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(selected = pagNaEntrega, onClick = { pagNaEntrega = true }, label = { Text("Pagar na Entrega") })
-                                    FilterChip(selected = !pagNaEntrega, onClick = { pagNaEntrega = false }, label = { Text("Já Pago Online") })
+                                    FilterChip(selected = pagNaEntrega, onClick = { pagNaEntrega = true }, label = { Text(t("Pagar na Entrega", "Pay on Delivery")) })
+                                    FilterChip(selected = !pagNaEntrega, onClick = { pagNaEntrega = false }, label = { Text(t("Já Pago Online", "Already Paid Online")) })
                                 }
                                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("cartao_debito" to "Débito", "cartao_credito" to "Crédito", "pix" to "PIX", "dinheiro" to "Dinheiro").forEach { (k, label) ->
-                                        FilterChip(selected = forma == k, onClick = { forma = k }, label = { Text(label, fontSize = 12.sp) })
+                                    deliveryPaymentMethods.forEach { (localeCode, apiCode) ->
+                                        FilterChip(
+                                            selected = forma == apiCode,
+                                            onClick = { forma = apiCode },
+                                            label = { Text(AppLocaleManager.paymentMethodLabel(localeCode, isEnglish), fontSize = 12.sp) }
+                                        )
                                     }
                                 }
                                 if (pagNaEntrega && forma == "dinheiro") {
                                     OutlinedTextField(
                                         value = trocoParaText,
                                         onValueChange = { trocoParaText = it },
-                                        label = { Text("Troco para (R$)") },
+                                        label = { Text(t("Troco para ($symbol)", "Change for ($symbol)")) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier.fillMaxWidth()
@@ -1878,7 +2027,10 @@ private fun NewDeliveryOrderFullScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
-                                                "Levar troco: ${currencyFormat.format(trocoPrevisto)}",
+                                                t(
+                                                    "Levar troco: ${formatMoney(trocoPrevisto)}",
+                                                    "Bring change: ${formatMoney(trocoPrevisto)}"
+                                                ),
                                                 color = Color(0xFFFFCC80),
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.sp,
@@ -1891,8 +2043,8 @@ private fun NewDeliveryOrderFullScreen(
                                 OutlinedTextField(
                                     value = obsGerais,
                                     onValueChange = { obsGerais = it },
-                                    label = { Text("Observações Gerais do Pedido") },
-                                    placeholder = { Text("Ex: enviar talheres, campainha quebrada...") },
+                                    label = { Text(t("Observações Gerais do Pedido", "General Order Notes")) },
+                                    placeholder = { Text(t("Ex: enviar talheres, campainha quebrada...", "e.g. include cutlery, doorbell broken...")) },
                                     maxLines = 2,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -1920,13 +2072,13 @@ private fun NewDeliveryOrderFullScreen(
         var draftNote by remember(line.key) { mutableStateOf(line.notes.orEmpty()) }
         AlertDialog(
             onDismissRequest = { editingNoteLine = null },
-            title = { Text("Observação — ${line.produto.nome}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text(t("Observação — ${line.produto.nome}", "Note — ${line.produto.nome}"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 OutlinedTextField(
                     value = draftNote,
                     onValueChange = { draftNote = it },
-                    label = { Text("Observação do item") },
-                    placeholder = { Text("Ex: Sem cebola, sem gelo, bem passado...") },
+                    label = { Text(t("Observação do item", "Item note")) },
+                    placeholder = { Text(t("Ex: Sem cebola, sem gelo, bem passado...", "e.g. No onions, no ice, well done...")) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1939,12 +2091,12 @@ private fun NewDeliveryOrderFullScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
                 ) {
-                    Text("Salvar", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(t("Salvar", "Save"), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { editingNoteLine = null }) {
-                    Text("Cancelar", color = Color.Gray)
+                    Text(t("Cancelar", "Cancel"), color = Color.Gray)
                 }
             }
         )
@@ -1959,6 +2111,8 @@ private fun DispatchDeliveryDialog(
     onDismiss: () -> Unit,
     onConfirm: (selectedRotaIds: List<String>, entregadorId: String?) -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
     val isExternal = initialRotas.size == 1 && initialRotas.first().entregaExterna
     val initialKey = remember(initialRotas) { initialRotas.map { it.id }.sorted().joinToString(",") }
     var selectedRotaIds by remember(initialKey) {
@@ -1992,8 +2146,8 @@ private fun DispatchDeliveryDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (isBatch) "Despachar ${selectedRotaIds.size} Pedidos Juntos"
-                else "Despachar Pedido #${effectiveRotas.first().numeroPedido}",
+                if (isBatch) t("Despachar ${selectedRotaIds.size} Pedidos Juntos", "Dispatch ${selectedRotaIds.size} Orders Together")
+                else t("Despachar Pedido #${effectiveRotas.first().numeroPedido}", "Dispatch Order #${effectiveRotas.first().numeroPedido}"),
                 color = Color.White,
                 fontWeight = FontWeight.Bold
             )
@@ -2005,7 +2159,10 @@ private fun DispatchDeliveryDialog(
             ) {
                 if (!isExternal && allReadyOwnRotas.size > 1) {
                     Text(
-                        "Pedidos nesta saída (${selectedRotaIds.size} selecionado(s)) — marque para juntar:",
+                        t(
+                            "Pedidos nesta saída (${selectedRotaIds.size} selecionado(s)) — marque para juntar:",
+                            "Orders on this run (${selectedRotaIds.size} selected) — tick to batch:"
+                        ),
                         color = Color(0xFF90CAF9),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -2054,18 +2211,34 @@ private fun DispatchDeliveryDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(r.instrucaoPagamento, color = Color(0xFFFFCC80), fontSize = 10.sp)
+                                    Text(
+                                        formatDeliveryPaymentInstruction(r, isEnglish) { AppLocaleManager.formatCurrency(it, appLocale) },
+                                        color = Color(0xFFFFCC80),
+                                        fontSize = 10.sp
+                                    )
                                 }
                             }
                         }
                     }
                     HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
                 } else {
-                    Text(effectiveRotas.first().instrucaoPagamento, color = Color(0xFFFFCC80), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(
+                        formatDeliveryPaymentInstruction(effectiveRotas.first(), isEnglish) { AppLocaleManager.formatCurrency(it, appLocale) },
+                        color = Color(0xFFFFCC80),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
                 }
 
                 if (isExternal) {
-                    Text("Pedido marcado como Entregador do App (externo). Pode despachar sem selecionar entregador interno.", color = Color.LightGray, fontSize = 12.sp)
+                    Text(
+                        t(
+                            "Pedido marcado como Entregador do App (externo). Pode despachar sem selecionar entregador interno.",
+                            "Order marked as External App Courier. You can dispatch without selecting an in-house courier."
+                        ),
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
                 } else if (couriers.isEmpty()) {
                     Surface(
                         color = Color(0xFFFF9800).copy(alpha = 0.16f),
@@ -2073,24 +2246,34 @@ private fun DispatchDeliveryDialog(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            "Cadastre um entregador ativo na aba 'Entregadores' antes de despachar pedidos de entrega própria.",
+                            t(
+                                "Cadastre um entregador ativo na aba 'Entregadores' antes de despachar pedidos de entrega própria.",
+                                "Register an active courier in the 'Couriers' tab before dispatching in-house deliveries."
+                            ),
                             color = Color(0xFFFFCC80),
                             fontSize = 12.sp,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
                 } else {
-                    Text("Selecione o entregador (fila justa da vez no topo):", color = Color.LightGray, fontSize = 12.sp)
+                    Text(
+                        t(
+                            "Selecione o entregador (fila justa da vez no topo):",
+                            "Select courier (fair FIFO queue at top):"
+                        ),
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
                     couriers.forEach { c ->
                         val eligible = c.id in eligibleIds
                         val isSelected = selectedCourierId == c.id
                         val (statusText, statusColor) = when {
-                            c.acertosPendentes > 0 -> "Acerto Pendente (${c.acertosPendentes})" to Color(0xFFFF9800)
-                            c.entregasAtivas + batchCount > c.maxPedidosSimultaneos -> "Lotado (${c.entregasAtivas}/${c.maxPedidosSimultaneos})" to Color(0xFFFF5252)
-                            c.posicaoFila == 1 -> "#1 DA FILA • ${c.minutosNaFila ?: 0} min" to Color(0xFF4CAF50)
-                            c.posicaoFila != null -> "#${c.posicaoFila} da fila • ${c.minutosNaFila ?: 0} min" to Color(0xFF81C784)
-                            c.entregasAtivas > 0 -> "Em rota (${c.entregasAtivas}/${c.maxPedidosSimultaneos}) • juntar" to Color(0xFF42A5F5)
-                            else -> "Em pausa" to Color.Gray
+                            c.acertosPendentes > 0 -> t("Acerto Pendente (${c.acertosPendentes})", "Till Settlement (${c.acertosPendentes})") to Color(0xFFFF9800)
+                            c.entregasAtivas + batchCount > c.maxPedidosSimultaneos -> t("Lotado (${c.entregasAtivas}/${c.maxPedidosSimultaneos})", "Full (${c.entregasAtivas}/${c.maxPedidosSimultaneos})") to Color(0xFFFF5252)
+                            c.posicaoFila == 1 -> t("#1 DA FILA • ${c.minutosNaFila ?: 0} min", "#1 IN QUEUE • ${c.minutosNaFila ?: 0} min") to Color(0xFF4CAF50)
+                            c.posicaoFila != null -> t("#${c.posicaoFila} da fila • ${c.minutosNaFila ?: 0} min", "#${c.posicaoFila} in queue • ${c.minutosNaFila ?: 0} min") to Color(0xFF81C784)
+                            c.entregasAtivas > 0 -> t("Em rota (${c.entregasAtivas}/${c.maxPedidosSimultaneos}) • juntar", "On route (${c.entregasAtivas}/${c.maxPedidosSimultaneos}) • batch") to Color(0xFF42A5F5)
+                            else -> t("Em pausa", "Paused") to Color.Gray
                         }
                         Surface(
                             modifier = Modifier
@@ -2106,7 +2289,7 @@ private fun DispatchDeliveryDialog(
                         ) {
                             Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "${c.nome} (${c.tipoVeiculo ?: "Moto"})",
+                                    "${c.nome} (${vehicleTypeLabel(c.tipoVeiculo ?: "Moto", isEnglish)})",
                                     color = if (eligible) Color.White else Color.Gray,
                                     fontSize = 13.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
@@ -2128,13 +2311,13 @@ private fun DispatchDeliveryDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
             ) {
                 Text(
-                    if (isBatch) "Despachar ${selectedRotaIds.size} Juntos" else "Saiu para Entrega",
+                    if (isBatch) t("Despachar ${selectedRotaIds.size} Juntos", "Dispatch ${selectedRotaIds.size} Together") else t("Saiu para Entrega", "Out for Delivery"),
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.Gray) } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Cancelar", "Cancel"), color = Color.Gray) } }
     )
 }
 
@@ -2145,6 +2328,19 @@ private fun CompleteDeliveryDialog(
     onDismiss: () -> Unit,
     onConfirm: (confirmarPagamento: Boolean, formaReal: String?, gorjeta: Double) -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
+    val symbol = currencySymbol()
+    val deliveryPaymentMethods = remember(appLocale.metodosPagamento, rota.formaPagamento) {
+        val allowed = appLocale.metodosPagamento.map { it.trim().lowercase() }.toSet()
+        listOf(
+            "debito" to "cartao_debito",
+            "credito" to "cartao_credito",
+            "pix" to "pix",
+            "dinheiro" to "dinheiro"
+        ).filter { (localeCode, apiCode) -> localeCode in allowed || apiCode == rota.formaPagamento }
+            .ifEmpty { listOf("debito" to "cartao_debito", "credito" to "cartao_credito", "dinheiro" to "dinheiro") }
+    }
     val needsPay = rota.statusPagamento == "pendente"
     var confirmPay by remember { mutableStateOf(needsPay) }
     var formaReal by remember { mutableStateOf(rota.formaPagamento) }
@@ -2152,33 +2348,37 @@ private fun CompleteDeliveryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Concluir Pedido #${rota.numeroPedido}", color = Color.White, fontWeight = FontWeight.Bold) },
+        title = { Text(t("Concluir Pedido #${rota.numeroPedido}", "Complete Order #${rota.numeroPedido}"), color = Color.White, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Total: ${currencyFormat.format(rota.total)}", color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(t("Total: ${formatMoney(rota.total)}", "Total: ${formatMoney(rota.total)}"), color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 if (needsPay) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = confirmPay, onCheckedChange = { confirmPay = it })
-                        Text("Confirmar recebimento no acerto da entrega", color = Color.White, fontSize = 13.sp)
+                        Text(t("Confirmar recebimento no acerto da entrega", "Confirm payment received on delivery settlement"), color = Color.White, fontSize = 13.sp)
                     }
                     if (confirmPay) {
-                        Text("Forma efetivamente paga na entrega:", color = Color.LightGray, fontSize = 12.sp)
+                        Text(t("Forma efetivamente paga na entrega:", "Actual payment method used on delivery:"), color = Color.LightGray, fontSize = 12.sp)
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("cartao_debito" to "Débito", "cartao_credito" to "Crédito", "pix" to "PIX", "dinheiro" to "Dinheiro").forEach { (k, label) ->
-                                FilterChip(selected = formaReal == k, onClick = { formaReal = k }, label = { Text(label, fontSize = 11.sp) })
+                            deliveryPaymentMethods.forEach { (localeCode, apiCode) ->
+                                FilterChip(
+                                    selected = formaReal == apiCode,
+                                    onClick = { formaReal = apiCode },
+                                    label = { Text(AppLocaleManager.paymentMethodLabel(localeCode, isEnglish), fontSize = 11.sp) }
+                                )
                             }
                         }
                         OutlinedTextField(
                             value = tipText,
                             onValueChange = { tipText = it },
-                            label = { Text("Gorjeta opcional (R$)") },
+                            label = { Text(t("Gorjeta opcional ($symbol)", "Optional tip ($symbol)")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 } else {
-                    Text("Este pedido já está pago. Confirmar conclusão da entrega?", color = Color.LightGray, fontSize = 13.sp)
+                    Text(t("Este pedido já está pago. Confirmar conclusão da entrega?", "This order is already paid. Confirm delivery completion?"), color = Color.LightGray, fontSize = 13.sp)
                 }
             }
         },
@@ -2187,10 +2387,14 @@ private fun CompleteDeliveryDialog(
                 onClick = { onConfirm(confirmPay, if (confirmPay) formaReal else null, tipText.replace(',', '.').toDoubleOrNull() ?: 0.0) },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
             ) {
-                Text(if (needsPay && confirmPay) "Concluir & Receber" else "Concluir", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    if (needsPay && confirmPay) t("Concluir & Receber", "Complete & Collect") else t("Concluir", "Complete"),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.Gray) } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Cancelar", "Cancel"), color = Color.Gray) } }
     )
 }
 
@@ -2203,6 +2407,9 @@ private fun CourierFormDialog(
     onDismiss: () -> Unit,
     onConfirm: (SalvarEntregadorBody) -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val isEnglish = appLocale.isEnglish
+    val showPixField = appLocale.metodosPagamento.any { it.equals("pix", ignoreCase = true) } || !isEnglish || !editing?.pixChave.isNullOrBlank()
     var nome by remember(editing) { mutableStateOf(editing?.nome.orEmpty()) }
     var telefone by remember(editing) { mutableStateOf(editing?.telefone.orEmpty()) }
     var veiculo by remember(editing) { mutableStateOf(editing?.tipoVeiculo ?: "Moto") }
@@ -2216,20 +2423,26 @@ private fun CourierFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (editing == null) "Novo Entregador" else "Editar Entregador", color = Color.White, fontWeight = FontWeight.Bold) },
+        title = { Text(if (editing == null) t("Novo Entregador", "New Courier") else t("Editar Entregador", "Edit Courier"), color = Color.White, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = nome, onValueChange = { nome = it }, label = { Text("Nome *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = telefone, onValueChange = { telefone = it }, label = { Text("Telefone *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = nome, onValueChange = { nome = it }, label = { Text(t("Nome *", "Name *")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = telefone, onValueChange = { telefone = it }, label = { Text(t("Telefone *", "Phone *")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Moto", "Bicicleta", "Carro").forEach { v ->
-                        FilterChip(selected = veiculo == v, onClick = { veiculo = v }, label = { Text(v, fontSize = 12.sp) })
+                        FilterChip(selected = veiculo == v, onClick = { veiculo = v }, label = { Text(vehicleTypeLabel(v, isEnglish), fontSize = 12.sp) })
                     }
                 }
-                OutlinedTextField(value = placa, onValueChange = { placa = it }, label = { Text("Placa (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = pix, onValueChange = { pix = it }, label = { Text("Chave PIX (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = placa, onValueChange = { placa = it }, label = { Text(t("Placa (opcional)", "Number plate (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (showPixField) {
+                    OutlinedTextField(value = pix, onValueChange = { pix = it }, label = { Text(t("Chave PIX (opcional)", "PIX key (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Máx. pedidos simultâneos por saída: $maxPedidos", color = Color.LightGray, fontSize = 12.sp)
+                    Text(
+                        t("Máx. pedidos simultâneos por saída: $maxPedidos", "Max simultaneous orders per run: $maxPedidos"),
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1, 2, 3, 4, 5).forEach { cap ->
                             FilterChip(selected = maxPedidos == cap, onClick = { maxPedidos = cap }, label = { Text("$cap", fontSize = 12.sp) })
@@ -2237,7 +2450,8 @@ private fun CourierFormDialog(
                     }
                 }
                 if (availableUsers.isNotEmpty()) {
-                    val selectedUserLabel = availableUsers.firstOrNull { it.id == usuarioId }?.let { "${it.nome} (${it.email})" } ?: "Sem login vinculado"
+                    val noLoginText = t("Sem login vinculado", "No linked login")
+                    val selectedUserLabel = availableUsers.firstOrNull { it.id == usuarioId }?.let { "${it.nome} (${it.email})" } ?: noLoginText
                     ExposedDropdownMenuBox(
                         expanded = userMenuExpanded,
                         onExpandedChange = { userMenuExpanded = !userMenuExpanded }
@@ -2246,13 +2460,13 @@ private fun CourierFormDialog(
                             value = selectedUserLabel,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Login do app (opcional)") },
+                            label = { Text(t("Login do app (opcional)", "App login (optional)")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = userMenuExpanded) },
                             modifier = Modifier.menuAnchor().fillMaxWidth()
                         )
                         ExposedDropdownMenu(expanded = userMenuExpanded, onDismissRequest = { userMenuExpanded = false }) {
                             DropdownMenuItem(
-                                text = { Text("Sem login vinculado", color = Color.White) },
+                                text = { Text(noLoginText, color = Color.White) },
                                 onClick = { usuarioId = null; userMenuExpanded = false }
                             )
                             availableUsers.forEach { u ->
@@ -2266,12 +2480,12 @@ private fun CourierFormDialog(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Ativo", color = Color.White)
+                        Text(t("Ativo", "Active"), color = Color.White)
                         Spacer(Modifier.width(6.dp))
                         Switch(checked = ativo, onCheckedChange = { ativo = it })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Disponível", color = Color.White)
+                        Text(t("Disponível", "Available"), color = Color.White)
                         Spacer(Modifier.width(6.dp))
                         Switch(checked = disponivel, onCheckedChange = { disponivel = it })
                     }
@@ -2298,29 +2512,79 @@ private fun CourierFormDialog(
                 },
                 enabled = nome.isNotBlank() && telefone.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
-            ) { Text("Salvar", color = Color.White, fontWeight = FontWeight.Bold) }
+            ) { Text(t("Salvar", "Save"), color = Color.White, fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.Gray) } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Cancelar", "Cancel"), color = Color.Gray) } }
     )
 }
 
-private fun deliveryOriginLabel(origin: String): String = when (origin) {
+private fun vehicleTypeLabel(vehicle: String, isEnglish: Boolean): String = when (vehicle.trim().lowercase()) {
+    "moto" -> if (isEnglish) "Motorbike" else "Moto"
+    "bicicleta" -> if (isEnglish) "Bicycle" else "Bicicleta"
+    "carro" -> if (isEnglish) "Car" else "Carro"
+    else -> vehicle
+}
+
+private fun formatDeliveryPaymentInstruction(
+    rota: DeliveryRotaApi,
+    isEnglish: Boolean,
+    formatCurrency: (Double) -> String
+): String {
+    if (!isEnglish && rota.instrucaoPagamento.isNotBlank()) return rota.instrucaoPagamento
+    val normalizedCode = when (rota.formaPagamento.trim().lowercase()) {
+        "cartao_debito", "debito" -> "debito"
+        "cartao_credito", "credito" -> "credito"
+        "pix" -> "pix"
+        "dinheiro" -> "dinheiro"
+        "voucher" -> "voucher"
+        else -> rota.formaPagamento
+    }
+    val methodLabel = AppLocaleManager.paymentMethodLabel(normalizedCode, isEnglish)
+    return if (!rota.pagamentoNaEntrega || rota.statusPagamento == "pago") {
+        if (isEnglish) "PAID ONLINE ($methodLabel)" else "PAGO ONLINE ($methodLabel)"
+    } else when (normalizedCode) {
+        "debito", "credito" -> if (isEnglish) {
+            "COLLECT ON DELIVERY: $methodLabel (bring card machine)"
+        } else {
+            "COBRAR NA ENTREGA: $methodLabel (levar maquininha)"
+        }
+        "dinheiro" -> {
+            val troco = rota.trocoLevar
+            val trocoPara = rota.trocoPara
+            if (troco != null && troco > 0.0) {
+                if (trocoPara != null && trocoPara > 0.0) {
+                    if (isEnglish) "COLLECT CASH — Change for ${formatCurrency(trocoPara)} (bring ${formatCurrency(troco)})"
+                    else "COBRAR EM DINHEIRO — Troco para ${formatCurrency(trocoPara)} (levar ${formatCurrency(troco)})"
+                } else {
+                    if (isEnglish) "COLLECT CASH — Bring change: ${formatCurrency(troco)}"
+                    else "COBRAR EM DINHEIRO — Levar troco: ${formatCurrency(troco)}"
+                }
+            } else {
+                if (isEnglish) "COLLECT ON DELIVERY: Cash" else "COBRAR NA ENTREGA: Dinheiro"
+            }
+        }
+        "pix" -> if (isEnglish) "COLLECT ON DELIVERY: PIX" else "COBRAR NA ENTREGA: PIX"
+        else -> if (isEnglish) "COLLECT ON DELIVERY: $methodLabel" else "COBRAR NA ENTREGA: $methodLabel"
+    }
+}
+
+private fun deliveryOriginLabel(origin: String, isEnglish: Boolean): String = when (origin) {
     "whatsapp" -> "WhatsApp"
-    "telefone" -> "Telefone"
-    "balcao" -> "Balcão"
-    "site_proprio" -> "Site"
+    "telefone" -> if (isEnglish) "Phone" else "Telefone"
+    "balcao" -> if (isEnglish) "Counter" else "Balcão"
+    "site_proprio" -> if (isEnglish) "Website" else "Site"
     "ifood" -> "iFood"
     "uber_eats" -> "Uber Eats"
     else -> origin.uppercase()
 }
 
-private fun deliveryStatusLabel(status: String): String = when (status) {
-    "aguardando" -> "AGUARDANDO"
-    "saiu_para_entrega" -> "EM ENTREGA"
-    "chegou_no_destino" -> "NA PORTA"
-    "retornando" -> "ACERTO CAIXA"
-    "concluida" -> "CONCLUÍDA"
-    "cancelada" -> "CANCELADA"
+private fun deliveryStatusLabel(status: String, isEnglish: Boolean): String = when (status) {
+    "aguardando" -> if (isEnglish) "WAITING" else "AGUARDANDO"
+    "saiu_para_entrega" -> if (isEnglish) "OUT FOR DELIVERY" else "EM ENTREGA"
+    "chegou_no_destino" -> if (isEnglish) "AT THE DOOR" else "NA PORTA"
+    "retornando" -> if (isEnglish) "TILL SETTLEMENT" else "ACERTO CAIXA"
+    "concluida" -> if (isEnglish) "COMPLETED" else "CONCLUÍDA"
+    "cancelada" -> if (isEnglish) "CANCELLED" else "CANCELADA"
     else -> status.uppercase()
 }
 

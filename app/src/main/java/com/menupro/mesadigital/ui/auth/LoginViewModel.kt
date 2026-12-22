@@ -88,7 +88,10 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             authRepository.logout()
             _uiState.value = LoginUiState(
-                errorMessage = "Sessão expirada. Faça login novamente."
+                errorMessage = com.menupro.mesadigital.ui.i18n.AppLocaleManager.t(
+                    "Sessão expirada. Faça login novamente.",
+                    "Session expired. Please sign in again."
+                )
             )
             onNavigateToLogin()
         }
@@ -96,5 +99,16 @@ class LoginViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(errorMessage = null)
+    }
+
+    suspend fun getCustomServerUrl(): String? = authRepository.getCustomServerUrl()
+
+    fun getEffectiveServerUrl(): String = authRepository.getEffectiveServerUrl()
+
+    fun saveCustomServerUrl(url: String?, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            authRepository.saveCustomServerUrl(url)
+            onSaved()
+        }
     }
 }

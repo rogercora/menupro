@@ -31,6 +31,9 @@ import com.menupro.mesadigital.printer.PrintResult
 import com.menupro.mesadigital.printer.PrinterConfig
 import com.menupro.mesadigital.printer.ReceiptPaymentLine
 import com.menupro.mesadigital.printer.ThermalPrinterManager
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.printer.PrintPreviewDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,7 +117,7 @@ class TransactionsViewModel @Inject constructor(
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao carregar transações"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao carregar transações", "Failed to load transactions")
                 )
             }
         }
@@ -122,9 +125,10 @@ class TransactionsViewModel @Inject constructor(
 
     fun openReprintPreview(tx: TransacaoApi) {
         val tableLabel = when {
-            tx.tipoPedido == "mesa" && tx.mesaNumero != null -> "MESA ${tx.mesaNumero}"
+            tx.tipoPedido == "mesa" && tx.mesaNumero != null ->
+                AppLocaleManager.t("MESA ${tx.mesaNumero}", "TABLE ${tx.mesaNumero}")
             tx.tipoPedido == "delivery" -> "DELIVERY"
-            tx.tipoPedido == "para_levar" -> "PARA LEVAR"
+            tx.tipoPedido == "para_levar" -> AppLocaleManager.t("PARA LEVAR", "TAKEAWAY")
             else -> tx.tipoPedido.uppercase()
         }
         val doc = EscPosBuilder.buildCashierReceipt(
@@ -186,7 +190,11 @@ fun TransactionsScreen(
     viewModel: TransactionsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val appLocale = LocalAppLocale.current
+    val currencyFormat = remember(appLocale.idioma) { NumberFormat.getCurrencyInstance(appLocale.javaLocale) }
+    val enabledMethods = remember(appLocale.metodosPagamento) {
+        appLocale.metodosPagamento.map { it.trim().lowercase() }.toSet()
+    }
     var searchInput by remember { mutableStateOf(uiState.searchQuery) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -198,21 +206,24 @@ fun TransactionsScreen(
     }
 
     val periodos = listOf(
-        "hoje" to "Hoje",
-        "7d" to "7 dias",
-        "30d" to "30 dias",
-        "mes_anterior" to "Mês Anterior",
-        "todos" to "Todos"
+        "hoje" to t("Hoje", "Today"),
+        "7d" to t("7 dias", "7 days"),
+        "30d" to t("30 dias", "30 days"),
+        "mes_anterior" to t("Mês Anterior", "Last Month"),
+        "todos" to t("Todos", "All Time")
     )
 
-    val formas = listOf(
-        null to "Todas",
-        "pix" to "PIX",
-        "cartao_credito" to "Crédito",
-        "cartao_debito" to "Débito",
-        "dinheiro" to "Dinheiro",
-        "voucher" to "Voucher"
+    val allFormas = listOf(
+        Triple<String?, String?, String>(null, null, t("Todas", "All")),
+        Triple("pix", "pix", AppLocaleManager.paymentMethodLabel("pix", appLocale.isEnglish)),
+        Triple("cartao_credito", "credito", AppLocaleManager.paymentMethodLabel("credito", appLocale.isEnglish)),
+        Triple("cartao_debito", "debito", AppLocaleManager.paymentMethodLabel("debito", appLocale.isEnglish)),
+        Triple("dinheiro", "dinheiro", AppLocaleManager.paymentMethodLabel("dinheiro", appLocale.isEnglish)),
+        Triple("voucher", "voucher", AppLocaleManager.paymentMethodLabel("voucher", appLocale.isEnglish))
     )
+    val formas = allFormas.filter { (_, localeCode, _) ->
+        localeCode == null || localeCode in enabledMethods
+    }.map { (apiCode, _, label) -> apiCode to label }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -220,9 +231,9 @@ fun TransactionsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Transações", fontWeight = FontWeight.Bold)
+                        Text(t("Transações", "Transactions"), fontWeight = FontWeight.Bold)
                         Text(
-                            "Histórico de pagamentos e 2ª via",
+                            t("Histórico de pagamentos e 2ª via", "Payment history & reprints"),
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -230,12 +241,12 @@ fun TransactionsScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadTransactions(busca = searchInput) }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -260,9 +271,9 @@ fun TransactionsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                TxStatCard("Transações", uiState.quantidade.toString(), Color(0xFF00BCD4), Modifier.weight(1f))
-                TxStatCard("Total Recebido", currencyFormat.format(uiState.totalRecebido), Color(0xFF4CAF50), Modifier.weight(1f))
-                TxStatCard("Gorjetas", currencyFormat.format(uiState.totalGorjetas), Color(0xFFFFB74D), Modifier.weight(1f))
+                TxStatCard(t("Transações", "Transactions"), uiState.quantidade.toString(), Color(0xFF00BCD4), Modifier.weight(1f))
+                TxStatCard(t("Total Recebido", "Total Received"), currencyFormat.format(uiState.totalRecebido), Color(0xFF4CAF50), Modifier.weight(1f))
+                TxStatCard(t("Gorjetas", "Tips"), currencyFormat.format(uiState.totalGorjetas), Color(0xFFFFB74D), Modifier.weight(1f))
             }
 
             // Period chips
@@ -307,7 +318,7 @@ fun TransactionsScreen(
                         searchInput = it
                         viewModel.loadTransactions(busca = it)
                     },
-                    placeholder = { Text("Buscar pedido, mesa ou cliente", fontSize = 12.sp) },
+                    placeholder = { Text(t("Buscar pedido, mesa ou cliente", "Search order, table or customer"), fontSize = 12.sp) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (searchInput.isNotEmpty()) {
@@ -315,7 +326,7 @@ fun TransactionsScreen(
                                 searchInput = ""
                                 viewModel.loadTransactions(busca = "")
                             }) {
-                                Icon(Icons.Default.Close, contentDescription = "Limpar", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Close, contentDescription = t("Limpar", "Clear"), modifier = Modifier.size(18.dp))
                             }
                         }
                     },
@@ -332,7 +343,7 @@ fun TransactionsScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.ReceiptLong, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(56.dp))
-                        Text("Nenhuma transação encontrada para este filtro.", color = Color.Gray)
+                        Text(t("Nenhuma transação encontrada para este filtro.", "No transactions found for this filter."), color = Color.Gray)
                     }
                 }
             } else {
@@ -388,13 +399,14 @@ private fun TransactionCard(
     currencyFormat: NumberFormat,
     onReprint: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
     val (methodLabel, methodColor) = when (tx.forma) {
-        "pix", "pix_online" -> "PIX" to Color(0xFF00BCD4)
-        "cartao_credito" -> "Crédito" to Color(0xFF2196F3)
-        "cartao_debito" -> "Débito" to Color(0xFF9C27B0)
-        "dinheiro" -> "Dinheiro" to Color(0xFF4CAF50)
-        "voucher" -> "Voucher" to Color(0xFFFF9800)
-        else -> tx.forma.uppercase() to Color.Gray
+        "pix", "pix_online" -> AppLocaleManager.paymentMethodLabel("pix", appLocale.isEnglish) to Color(0xFF00BCD4)
+        "cartao_credito" -> AppLocaleManager.paymentMethodLabel("credito", appLocale.isEnglish) to Color(0xFF2196F3)
+        "cartao_debito" -> AppLocaleManager.paymentMethodLabel("debito", appLocale.isEnglish) to Color(0xFF9C27B0)
+        "dinheiro" -> AppLocaleManager.paymentMethodLabel("dinheiro", appLocale.isEnglish) to Color(0xFF4CAF50)
+        "voucher" -> AppLocaleManager.paymentMethodLabel("voucher", appLocale.isEnglish) to Color(0xFFFF9800)
+        else -> AppLocaleManager.paymentMethodLabel(tx.forma, appLocale.isEnglish) to Color.Gray
     }
 
     Card(
@@ -413,7 +425,7 @@ private fun TransactionCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Pedido #${tx.numeroPedido}",
+                        t("Pedido #${tx.numeroPedido}", "Order #${tx.numeroPedido}"),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
@@ -424,9 +436,9 @@ private fun TransactionCard(
                     ) {
                         Text(
                             text = when {
-                                tx.tipoPedido == "mesa" && tx.mesaNumero != null -> "Mesa ${tx.mesaNumero}"
-                                tx.tipoPedido == "delivery" -> "Delivery"
-                                tx.tipoPedido == "para_levar" -> "Para Levar"
+                                tx.tipoPedido == "mesa" && tx.mesaNumero != null -> t("Mesa ${tx.mesaNumero}", "Table ${tx.mesaNumero}")
+                                tx.tipoPedido == "delivery" -> t("Delivery", "Delivery")
+                                tx.tipoPedido == "para_levar" -> t("Para Levar", "Takeaway")
                                 else -> tx.tipoPedido
                             },
                             color = Color(0xFF81C784),
@@ -447,12 +459,13 @@ private fun TransactionCard(
                         )
                     }
                 }
+                val operatorPrefix = t("Caixa", "Till")
                 Text(
                     buildString {
                         append(tx.dataHora)
                         val person = tx.nomePagador?.takeIf { it.isNotBlank() } ?: tx.clienteNome?.takeIf { it.isNotBlank() }
                         if (person != null) append(" • $person")
-                        if (!tx.operadorNome.isNullOrBlank()) append(" • Caixa: ${tx.operadorNome}")
+                        if (!tx.operadorNome.isNullOrBlank()) append(" • $operatorPrefix: ${tx.operadorNome}")
                     },
                     color = Color.LightGray,
                     fontSize = 12.sp
@@ -468,7 +481,10 @@ private fun TransactionCard(
                 )
                 if (tx.gorjetaIncluida > 0.0) {
                     Text(
-                        "Conta ${currencyFormat.format(tx.valorPago)} + Gorj. ${currencyFormat.format(tx.gorjetaIncluida)}",
+                        t(
+                            "Conta ${currencyFormat.format(tx.valorPago)} + Gorj. ${currencyFormat.format(tx.gorjetaIncluida)}",
+                            "Bill ${currencyFormat.format(tx.valorPago)} + Tip ${currencyFormat.format(tx.gorjetaIncluida)}"
+                        ),
                         color = Color(0xFFFFB74D),
                         fontSize = 10.sp
                     )
@@ -483,7 +499,7 @@ private fun TransactionCard(
             ) {
                 Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("2ª Via", fontWeight = FontWeight.SemiBold)
+                Text(t("2ª Via", "Reprint"), fontWeight = FontWeight.SemiBold)
             }
         }
     }

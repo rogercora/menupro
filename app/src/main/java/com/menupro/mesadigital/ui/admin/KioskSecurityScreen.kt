@@ -30,6 +30,8 @@ import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.KioskConfigApi
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.ui.MainActivity
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -101,13 +103,13 @@ class KioskSecurityViewModel @Inject constructor(
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    message = resp.message ?: "PIN atualizado!"
+                    message = resp.message ?: AppLocaleManager.t("PIN atualizado!", "PIN updated!")
                 )
                 loadAll()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao atualizar PIN"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao atualizar PIN", "Failed to update PIN")
                 )
             }
         }
@@ -115,11 +117,14 @@ class KioskSecurityViewModel @Inject constructor(
 
     fun markSeen(alertId: String) {
         viewModelScope.launch {
-            val resp = apiClient.acknowledgeSecurityAlert(alertId, "Verificado pela equipe")
+            val resp = apiClient.acknowledgeSecurityAlert(
+                alertId,
+                AppLocaleManager.t("Verificado pela equipe", "Verified by staff")
+            )
             if (resp.success) {
                 loadAlerts()
             } else {
-                _uiState.value = _uiState.value.copy(error = resp.error ?: "Erro ao marcar alerta")
+                _uiState.value = _uiState.value.copy(error = resp.error ?: AppLocaleManager.t("Erro ao marcar alerta", "Failed to acknowledge alert"))
             }
         }
     }
@@ -159,9 +164,9 @@ fun KioskSecurityScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Segurança Kiosk", fontWeight = FontWeight.Bold)
+                        Text(t("Segurança Kiosk", "Kiosk Security"), fontWeight = FontWeight.Bold)
                         Text(
-                            "PIN de saída híbrido e alertas",
+                            t("PIN de saída híbrido e alertas", "Hybrid exit PIN and alerts"),
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -169,12 +174,12 @@ fun KioskSecurityScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadAll() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -214,20 +219,26 @@ fun KioskSecurityScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (isOwner) "Device Owner ATIVO neste tablet"
-                                else "Modo Kiosk básico (Device Owner não ativado)",
+                                if (isOwner) t("Device Owner ATIVO neste tablet", "Device Owner ACTIVE on this tablet")
+                                else t("Modo Kiosk básico (Device Owner não ativado)", "Basic Kiosk mode (Device Owner not enabled)"),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Text(
-                            "Na tela do Cardápio da Mesa, dê 5 toques rápidos no título \"Cardápio • Mesa X\" para abrir a saída protegida.",
+                            t(
+                                "Na tela do Cardápio da Mesa, dê 5 toques rápidos no título \"Cardápio • Mesa X\" para abrir a saída protegida.",
+                                "On the Table Menu screen, tap the title \"Menu • Table X\" 5 times quickly to open protected exit."
+                            ),
                             fontSize = 12.sp,
                             color = Color.LightGray
                         )
                         if (!isOwner) {
                             Text(
-                                "Para travamento total no tablet real (após reset de fábrica):\nadb shell dpm set-device-owner com.menupro.mesadigital/.kiosk.DeviceAdminReceiver",
+                                t(
+                                    "Para travamento total no tablet real (após reset de fábrica):\nadb shell dpm set-device-owner com.menupro.mesadigital/.kiosk.DeviceAdminReceiver",
+                                    "For full lockdown on a physical tablet (after factory reset):\nadb shell dpm set-device-owner com.menupro.mesadigital/.kiosk.DeviceAdminReceiver"
+                                ),
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 color = Color(0xFFFFCC80)
@@ -251,11 +262,11 @@ fun KioskSecurityScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("PIN da Equipe (Saída Kiosk)", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(t("PIN da Equipe (Saída Kiosk)", "Staff PIN (Kiosk Exit)"), color = Color.White, fontWeight = FontWeight.Bold)
                             if (uiState.config?.usandoPinPadrao == true) {
                                 Surface(color = Color(0xFFFF9800).copy(alpha = 0.25f), shape = RoundedCornerShape(6.dp)) {
                                     Text(
-                                        "Usando padrão (1234)",
+                                        t("Usando padrão (1234)", "Using default (1234)"),
                                         color = Color(0xFFFFB74D),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -265,7 +276,7 @@ fun KioskSecurityScreen(
                             } else {
                                 Surface(color = Color(0xFF4CAF50).copy(alpha = 0.25f), shape = RoundedCornerShape(6.dp)) {
                                     Text(
-                                        "PIN personalizado",
+                                        t("PIN personalizado", "Custom PIN"),
                                         color = Color(0xFF81C784),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -275,7 +286,10 @@ fun KioskSecurityScreen(
                             }
                         }
                         Text(
-                            "3 erros de PIN bloqueiam por 60s e enviam alerta crítico. Gerente/Admin sempre podem destravar com email e senha.",
+                            t(
+                                "3 erros de PIN bloqueiam por 60s e enviam alerta crítico. Gerente/Admin sempre podem destravar com email e senha.",
+                                "3 wrong PIN attempts lock for 60s and send a critical alert. Managers/Admins can always unlock with email and password."
+                            ),
                             fontSize = 12.sp,
                             color = Color.LightGray
                         )
@@ -283,7 +297,7 @@ fun KioskSecurityScreen(
                             OutlinedTextField(
                                 value = newPin,
                                 onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) newPin = it },
-                                label = { Text("Novo PIN (4-6 dígitos)") },
+                                label = { Text(t("Novo PIN (4-6 dígitos)", "New PIN (4-6 digits)")) },
                                 visualTransformation = PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                                 singleLine = true,
@@ -292,7 +306,7 @@ fun KioskSecurityScreen(
                             OutlinedTextField(
                                 value = confirmPin,
                                 onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) confirmPin = it },
-                                label = { Text("Confirmar PIN") },
+                                label = { Text(t("Confirmar PIN", "Confirm PIN")) },
                                 visualTransformation = PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                                 singleLine = true,
@@ -310,7 +324,7 @@ fun KioskSecurityScreen(
                         ) {
                             Icon(Icons.Default.LockReset, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Salvar Novo PIN", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(t("Salvar Novo PIN", "Save New PIN"), color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -323,7 +337,10 @@ fun KioskSecurityScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "Alertas de Segurança (${uiState.naoVistosCount} não visto(s))",
+                        t(
+                            "Alertas de Segurança (${uiState.naoVistosCount} não visto(s))",
+                            "Security Alerts (${uiState.naoVistosCount} unread)"
+                        ),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
@@ -332,12 +349,12 @@ fun KioskSecurityScreen(
                         FilterChip(
                             selected = !uiState.showOnlyUnread,
                             onClick = { viewModel.loadAlerts(false) },
-                            label = { Text("Todos") }
+                            label = { Text(t("Todos", "All")) }
                         )
                         FilterChip(
                             selected = uiState.showOnlyUnread,
                             onClick = { viewModel.loadAlerts(true) },
-                            label = { Text("Não vistos") }
+                            label = { Text(t("Não vistos", "Unread")) }
                         )
                     }
                 }
@@ -353,7 +370,7 @@ fun KioskSecurityScreen(
                             modifier = Modifier.fillMaxWidth().padding(28.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Nenhum alerta registrado.", color = Color.Gray)
+                            Text(t("Nenhum alerta registrado.", "No alerts recorded."), color = Color.Gray)
                         }
                     }
                 }
@@ -378,10 +395,17 @@ fun KioskSecurityScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val tableWord = t("Mesa", "Table")
+                                val levelLabel = when (alert.nivel) {
+                                    "emergencia" -> t("EMERGÊNCIA", "EMERGENCY")
+                                    "critico" -> t("CRÍTICO", "CRITICAL")
+                                    "atencao" -> t("ATENÇÃO", "WARNING")
+                                    else -> alert.nivel.uppercase()
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Surface(color = levelColor, shape = RoundedCornerShape(4.dp)) {
                                         Text(
-                                            alert.nivel.uppercase(),
+                                            levelLabel,
                                             color = Color.White,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
@@ -390,7 +414,7 @@ fun KioskSecurityScreen(
                                     }
                                     Text(
                                         buildString {
-                                            alert.mesaNumero?.let { append("Mesa $it • ") }
+                                            alert.mesaNumero?.let { append("$tableWord $it • ") }
                                             append(alert.tipo.replace('_', ' '))
                                         },
                                         color = Color.White,
@@ -402,17 +426,20 @@ fun KioskSecurityScreen(
                                     Text(alert.descricao, color = Color.LightGray, fontSize = 12.sp)
                                 }
                                 Text(
-                                    "${alert.createdAt} • Tentativas: ${alert.tentativasAcumuladas}",
+                                    t(
+                                        "${alert.createdAt} • Tentativas: ${alert.tentativasAcumuladas}",
+                                        "${alert.createdAt} • Attempts: ${alert.tentativasAcumuladas}"
+                                    ),
                                     color = Color.Gray,
                                     fontSize = 11.sp
                                 )
                             }
                             if (!alert.visto) {
                                 TextButton(onClick = { viewModel.markSeen(alert.id) }) {
-                                    Text("Marcar visto", color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
+                                    Text(t("Marcar visto", "Mark read"), color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
                                 }
                             } else {
-                                Icon(Icons.Default.DoneAll, contentDescription = "Visto", tint = Color.Gray)
+                                Icon(Icons.Default.DoneAll, contentDescription = t("Visto", "Read"), tint = Color.Gray)
                             }
                         }
                     }

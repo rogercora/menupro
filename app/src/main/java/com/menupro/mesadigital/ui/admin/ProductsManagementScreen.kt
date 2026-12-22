@@ -26,6 +26,9 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.VariacaoApi
+import com.menupro.mesadigital.ui.i18n.currencySymbol
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -315,15 +318,15 @@ fun ProductsManagementScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Gerenciar Produtos") },
+                title = { Text(t("Gerenciar Produtos", "Manage Products")) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadData() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -339,7 +342,7 @@ fun ProductsManagementScreen(
                 onClick = { viewModel.showAddDialog() },
                 containerColor = Color(0xFFFF6B35)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
+                Icon(Icons.Default.Add, contentDescription = t("Adicionar", "Add"), tint = Color.White)
             }
         }
     ) { padding ->
@@ -370,7 +373,7 @@ fun ProductsManagementScreen(
                         tint = Color.White.copy(alpha = 0.5f)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Nenhum produto cadastrado", color = Color.White.copy(alpha = 0.7f))
+                    Text(t("Nenhum produto cadastrado", "No products yet"), color = Color.White.copy(alpha = 0.7f))
                 }
             } else {
                 LazyColumn(
@@ -492,7 +495,7 @@ private fun ProductCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             Icons.Default.Star,
-                            contentDescription = "Destaque",
+                            contentDescription = t("Destaque", "Featured"),
                             tint = Color(0xFFFFD700),
                             modifier = Modifier.size(16.dp)
                         )
@@ -507,7 +510,7 @@ private fun ProductCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "R$ %.2f".format(product.preco),
+                        text = formatMoney(product.preco),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF4CAF50)
@@ -538,7 +541,7 @@ private fun ProductCard(
                     Row {
                         if (!product.disponivel) {
                             Text(
-                                text = "INDISPONÍVEL",
+                                text = t("INDISPONÍVEL", "UNAVAILABLE"),
                                 fontSize = 10.sp,
                                 color = Color.Red,
                                 modifier = Modifier
@@ -549,7 +552,7 @@ private fun ProductCard(
                         if (!product.ativo) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "INATIVO",
+                                text = t("INATIVO", "INACTIVE"),
                                 fontSize = 10.sp,
                                 color = Color.Gray
                             )
@@ -561,13 +564,13 @@ private fun ProductCard(
             // Actions
             Column {
                 IconButton(onClick = onManageVariations, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Tune, contentDescription = "Variações", tint = Color(0xFF2196F3), modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Tune, contentDescription = t("Variações", "Variations"), tint = Color(0xFF2196F3), modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35), modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Edit, contentDescription = t("Editar", "Edit"), tint = Color(0xFFFF6B35), modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = { showDeleteConfirm = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = Color.Red, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Delete, contentDescription = t("Excluir", "Delete"), tint = Color.Red, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -576,16 +579,16 @@ private fun ProductCard(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Confirmar exclusão") },
-            text = { Text("Deseja realmente excluir ${product.nome}?") },
+            title = { Text(t("Confirmar exclusão", "Confirm delete")) },
+            text = { Text(t("Deseja realmente excluir ${product.nome}?", "Delete ${product.nome}?")) },
             confirmButton = {
                 TextButton(onClick = { showDeleteConfirm = false; onDelete() }) {
-                    Text("Excluir", color = Color.Red)
+                    Text(t("Excluir", "Delete"), color = Color.Red)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar")
+                    Text(t("Cancelar", "Cancel"))
                 }
             }
         )
@@ -620,7 +623,7 @@ private fun AddProductDialog(
     
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Novo Produto", color = Color.White) },
+        title = { Text(t("Novo Produto", "New Product"), color = Color.White) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -629,7 +632,7 @@ private fun AddProductDialog(
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
-                    label = { Text("Nome") },
+                    label = { Text(t("Nome", "Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -637,15 +640,16 @@ private fun AddProductDialog(
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
-                    label = { Text("Descrição") },
+                    label = { Text(t("Descrição", "Description")) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
                 )
+                val sym = currencySymbol()
                 OutlinedTextField(
                     value = preco,
                     onValueChange = { preco = it.filter { c -> c.isDigit() || c == '.' } },
-                    label = { Text("Preço (R$)") },
+                    label = { Text(t("Preço ($sym)", "Price ($sym)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -655,10 +659,10 @@ private fun AddProductDialog(
                     onExpandedChange = { expanded = !expanded }
                 ) {
                     OutlinedTextField(
-                        value = categories.find { it.id == categoriaId }?.nome ?: "Selecione",
+                        value = categories.find { it.id == categoriaId }?.nome ?: t("Selecione", "Select"),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Categoria") },
+                        label = { Text(t("Categoria", "Category")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                         colors = textFieldColors
@@ -678,7 +682,7 @@ private fun AddProductDialog(
                 OutlinedTextField(
                     value = imagemUrl,
                     onValueChange = { imagemUrl = it },
-                    label = { Text("URL da Imagem") },
+                    label = { Text(t("URL da Imagem", "Image URL")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -686,13 +690,13 @@ private fun AddProductDialog(
                 OutlinedTextField(
                     value = tempoPreparo,
                     onValueChange = { tempoPreparo = it.filter { c -> c.isDigit() } },
-                    label = { Text("Tempo de Preparo (min)") },
+                    label = { Text(t("Tempo de Preparo (min)", "Prep Time (min)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Destaque", color = Color.White)
+                    Text(t("Destaque", "Featured"), color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = destaque, 
@@ -719,12 +723,12 @@ private fun AddProductDialog(
                 enabled = nome.isNotBlank() && preco.isNotBlank() && categoriaId.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Criar", color = Color.White)
+                Text(t("Criar", "Create"), color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )
@@ -766,7 +770,7 @@ private fun EditProductDialog(
     
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Produto", color = Color.White) },
+        title = { Text(t("Editar Produto", "Edit Product"), color = Color.White) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -775,7 +779,7 @@ private fun EditProductDialog(
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
-                    label = { Text("Nome") },
+                    label = { Text(t("Nome", "Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -783,15 +787,16 @@ private fun EditProductDialog(
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
-                    label = { Text("Descrição") },
+                    label = { Text(t("Descrição", "Description")) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
                 )
+                val sym = currencySymbol()
                 OutlinedTextField(
                     value = preco,
                     onValueChange = { preco = it.filter { c -> c.isDigit() || c == '.' } },
-                    label = { Text("Preço (R$)") },
+                    label = { Text(t("Preço ($sym)", "Price ($sym)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -801,10 +806,10 @@ private fun EditProductDialog(
                     onExpandedChange = { expanded = !expanded }
                 ) {
                     OutlinedTextField(
-                        value = categories.find { it.id == categoriaId }?.nome ?: "Selecione",
+                        value = categories.find { it.id == categoriaId }?.nome ?: t("Selecione", "Select"),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Categoria") },
+                        label = { Text(t("Categoria", "Category")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                         colors = textFieldColors
@@ -824,7 +829,7 @@ private fun EditProductDialog(
                 OutlinedTextField(
                     value = imagemUrl,
                     onValueChange = { imagemUrl = it },
-                    label = { Text("URL da Imagem") },
+                    label = { Text(t("URL da Imagem", "Image URL")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
@@ -832,23 +837,23 @@ private fun EditProductDialog(
                 OutlinedTextField(
                     value = tempoPreparo,
                     onValueChange = { tempoPreparo = it.filter { c -> c.isDigit() } },
-                    label = { Text("Tempo de Preparo (min)") },
+                    label = { Text(t("Tempo de Preparo (min)", "Prep Time (min)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Disponível", color = Color.White)
+                    Text(t("Disponível", "Available"), color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(checked = disponivel, onCheckedChange = { disponivel = it }, colors = switchColors)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ativo", color = Color.White)
+                    Text(t("Ativo", "Active"), color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(checked = ativo, onCheckedChange = { ativo = it }, colors = switchColors)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Destaque", color = Color.White)
+                    Text(t("Destaque", "Featured"), color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(checked = destaque, onCheckedChange = { destaque = it }, colors = switchColors)
                 }
@@ -868,12 +873,12 @@ private fun EditProductDialog(
                 enabled = nome.isNotBlank() && preco.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Salvar", color = Color.White)
+                Text(t("Salvar", "Save"), color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )

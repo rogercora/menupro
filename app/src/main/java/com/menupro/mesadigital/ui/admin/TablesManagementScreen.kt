@@ -21,6 +21,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -181,7 +183,7 @@ class TablesViewModel @Inject constructor(
                 if (response.success) {
                     loadTables()
                 } else {
-                    val errMsg = response.error ?: response.message ?: "Erro ao liberar mesa"
+                    val errMsg = response.error ?: response.message ?: AppLocaleManager.t("Erro ao liberar mesa", "Failed to free table")
                     if (errMsg.contains("pedido(s) em aberto", ignoreCase = true) ||
                         errMsg.contains("Liberar com Pendência", ignoreCase = true)
                     ) {
@@ -208,7 +210,7 @@ class TablesViewModel @Inject constructor(
                     loadTables()
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        error = response.error ?: response.message ?: "Erro ao liberar mesa com pendência"
+                        error = response.error ?: response.message ?: AppLocaleManager.t("Erro ao liberar mesa com pendência", "Failed to free table with pending bill")
                     )
                 }
             } catch (e: Exception) {
@@ -241,15 +243,15 @@ fun TablesManagementScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Gerenciar Mesas") },
+                title = { Text(t("Gerenciar Mesas", "Manage Tables")) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadTables() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -265,7 +267,7 @@ fun TablesManagementScreen(
                 onClick = { viewModel.showAddDialog() },
                 containerColor = Color(0xFFFF6B35)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Adicionar", tint = Color.White)
+                Icon(Icons.Default.Add, contentDescription = t("Adicionar", "Add"), tint = Color.White)
             }
         }
     ) { padding ->
@@ -296,7 +298,7 @@ fun TablesManagementScreen(
                         tint = Color.White.copy(alpha = 0.5f)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Nenhuma mesa cadastrada", color = Color.White.copy(alpha = 0.7f))
+                    Text(t("Nenhuma mesa cadastrada", "No tables registered"), color = Color.White.copy(alpha = 0.7f))
                 }
             } else {
                 LazyVerticalGrid(
@@ -355,32 +357,36 @@ fun TablesManagementScreen(
     }
 
     uiState.pendingFreeTable?.let { table ->
-        var motivo by remember { mutableStateOf("Cliente saiu sem pagar") }
+        val defaultMotivo = t("Cliente saiu sem pagar", "Customer left without paying")
+        var motivo by remember(table.id) { mutableStateOf(defaultMotivo) }
         AlertDialog(
             onDismissRequest = { viewModel.dismissPendingFreeDialog() },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF9800))
                     Spacer(Modifier.width(8.dp))
-                    Text("Mesa ${table.numero} com Pendência", color = Color.White)
+                    Text(t("Mesa ${table.numero} com Pendência", "Table ${table.numero} Pending Bill"), color = Color.White)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        uiState.pendingFreeMessage ?: "Esta mesa possui pedidos aguardando pagamento.",
+                        uiState.pendingFreeMessage ?: t("Esta mesa possui pedidos aguardando pagamento.", "This table has orders awaiting payment."),
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 13.sp
                     )
                     Text(
-                        "Ao liberar com pendência, a mesa fica livre para o próximo cliente e a conta segue em destaque vermelho no Caixa e no Gerente.",
+                        t(
+                            "Ao liberar com pendência, a mesa fica livre para o próximo cliente e a conta segue em destaque vermelho no Caixa e no Gerente.",
+                            "Freeing with a pending bill makes the table available for the next customer whilst keeping the bill highlighted in red on the Till and Manager screens."
+                        ),
                         color = Color(0xFFFFCC80),
                         fontSize = 12.sp
                     )
                     OutlinedTextField(
                         value = motivo,
                         onValueChange = { motivo = it },
-                        label = { Text("Motivo") },
+                        label = { Text(t("Motivo", "Reason")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -388,15 +394,20 @@ fun TablesManagementScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = { viewModel.freeTableWithPending(table.id, motivo.ifBlank { "Cliente saiu sem pagar" }) },
+                    onClick = {
+                        viewModel.freeTableWithPending(
+                            table.id,
+                            motivo.ifBlank { AppLocaleManager.t("Cliente saiu sem pagar", "Customer left without paying") }
+                        )
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF44336))
                 ) {
-                    Text("Liberar c/ Pendência", color = Color.White)
+                    Text(t("Liberar c/ Pendência", "Free w/ Pending"), color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissPendingFreeDialog() }) {
-                    Text("Cancelar", color = Color.Gray)
+                    Text(t("Cancelar", "Cancel"), color = Color.Gray)
                 }
             }
         )
@@ -449,8 +460,15 @@ private fun TableCard(
             Spacer(modifier = Modifier.height(12.dp))
             
             // Status badge
+            val statusLabel = when (table.status) {
+                "livre" -> t("LIVRE", "FREE")
+                "ocupada" -> t("OCUPADA", "OCCUPIED")
+                "reservada" -> t("RESERVADA", "RESERVED")
+                "conta_pedida" -> t("CONTA PEDIDA", "BILL REQUESTED")
+                else -> table.status.uppercase()
+            }
             Text(
-                text = if (table.status == "conta_pedida") "CONTA PEDIDA" else table.status.uppercase(),
+                text = statusLabel,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = statusColor,
@@ -463,7 +481,7 @@ private fun TableCard(
             
             // Info
             Text(
-                text = "${table.capacidade} lugares",
+                text = t("${table.capacidade} lugares", "${table.capacidade} seats"),
                 fontSize = 14.sp,
                 color = Color.White.copy(alpha = 0.8f)
             )
@@ -476,7 +494,7 @@ private fun TableCard(
             if (!table.ativa) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "INATIVA",
+                    text = t("INATIVA", "INACTIVE"),
                     fontSize = 10.sp,
                     color = Color.Red
                 )
@@ -492,15 +510,15 @@ private fun TableCard(
                 ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF4CAF50), modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Liberar", color = Color(0xFF4CAF50), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(t("Liberar", "Free"), color = Color(0xFF4CAF50), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             Row {
                 IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Edit, contentDescription = t("Editar", "Edit"), tint = Color(0xFFFF6B35), modifier = Modifier.size(18.dp))
                 }
                 IconButton(onClick = { showDeleteConfirm = true }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = Color.Red, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Delete, contentDescription = t("Excluir", "Delete"), tint = Color.Red, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -509,16 +527,16 @@ private fun TableCard(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Confirmar exclusão") },
-            text = { Text("Deseja realmente excluir a Mesa ${table.numero}?") },
+            title = { Text(t("Confirmar exclusão", "Confirm deletion")) },
+            text = { Text(t("Deseja realmente excluir a Mesa ${table.numero}?", "Are you sure you want to delete Table ${table.numero}?")) },
             confirmButton = {
                 TextButton(onClick = { showDeleteConfirm = false; onDelete() }) {
-                    Text("Excluir", color = Color.Red)
+                    Text(t("Excluir", "Delete"), color = Color.Red)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar")
+                    Text(t("Cancelar", "Cancel"))
                 }
             }
         )
@@ -533,7 +551,8 @@ private fun AddTableDialog(
 ) {
     var numero by remember { mutableStateOf("") }
     var capacidade by remember { mutableStateOf("4") }
-    var localizacao by remember { mutableStateOf("Salão Principal") }
+    val defaultLocation = t("Salão Principal", "Main Room")
+    var localizacao by remember { mutableStateOf(defaultLocation) }
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = Color.White,
@@ -547,13 +566,13 @@ private fun AddTableDialog(
     
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text("Nova Mesa", color = Color.White) },
+        title = { Text(t("Nova Mesa", "New Table"), color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = numero,
                     onValueChange = { numero = it.filter { c -> c.isDigit() } },
-                    label = { Text("Número da Mesa") },
+                    label = { Text(t("Número da Mesa", "Table Number")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -562,7 +581,7 @@ private fun AddTableDialog(
                 OutlinedTextField(
                     value = capacidade,
                     onValueChange = { capacidade = it.filter { c -> c.isDigit() } },
-                    label = { Text("Capacidade (lugares)") },
+                    label = { Text(t("Capacidade (lugares)", "Capacity (seats)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -571,7 +590,7 @@ private fun AddTableDialog(
                 OutlinedTextField(
                     value = localizacao,
                     onValueChange = { localizacao = it },
-                    label = { Text("Localização") },
+                    label = { Text(t("Localização", "Location")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -598,13 +617,13 @@ private fun AddTableDialog(
                         strokeWidth = 2.dp
                     )
                 } else {
-                    Text("Criar", color = Color.White)
+                    Text(t("Criar", "Create"), color = Color.White)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isLoading) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )
@@ -634,13 +653,13 @@ private fun EditTableDialog(
     
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text("Editar Mesa ${table.numero}", color = Color.White) },
+        title = { Text(t("Editar Mesa ${table.numero}", "Edit Table ${table.numero}"), color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = numero,
                     onValueChange = { numero = it.filter { c -> c.isDigit() } },
-                    label = { Text("Número da Mesa") },
+                    label = { Text(t("Número da Mesa", "Table Number")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -649,7 +668,7 @@ private fun EditTableDialog(
                 OutlinedTextField(
                     value = capacidade,
                     onValueChange = { capacidade = it.filter { c -> c.isDigit() } },
-                    label = { Text("Capacidade (lugares)") },
+                    label = { Text(t("Capacidade (lugares)", "Capacity (seats)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -658,14 +677,14 @@ private fun EditTableDialog(
                 OutlinedTextField(
                     value = localizacao,
                     onValueChange = { localizacao = it },
-                    label = { Text("Localização") },
+                    label = { Text(t("Localização", "Location")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
                     enabled = !isLoading
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ativa", color = Color.White)
+                    Text(t("Ativa", "Active"), color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = ativa, 
@@ -699,13 +718,13 @@ private fun EditTableDialog(
                         strokeWidth = 2.dp
                     )
                 } else {
-                    Text("Salvar", color = Color.White)
+                    Text(t("Salvar", "Save"), color = Color.White)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isLoading) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )

@@ -30,6 +30,8 @@ import com.menupro.mesadigital.network.CriarReservaBody
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.network.ReservaApi
 import com.menupro.mesadigital.network.TableApi
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -107,7 +109,7 @@ class ReservationsViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     tables = tablesResp.data.orEmpty().filter { it.ativa }.sortedBy { it.numero },
-                    error = resResp.error ?: "Erro ao carregar reservas"
+                    error = resResp.error ?: AppLocaleManager.t("Erro ao carregar reservas", "Failed to load bookings")
                 )
             }
         }
@@ -137,13 +139,13 @@ class ReservationsViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     showFormDialog = false,
                     editingReserva = null,
-                    successMessage = resp.message ?: "Reserva salva!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Reserva salva!", "Booking saved!")
                 )
                 loadAll()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao salvar reserva"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao salvar reserva", "Failed to save booking")
                 )
             }
         }
@@ -155,13 +157,13 @@ class ReservationsViewModel @Inject constructor(
             val resp = apiClient.updateReservationStatus(id, newStatus, mesaId, motivo)
             if (resp.success) {
                 _uiState.value = _uiState.value.copy(
-                    successMessage = resp.message ?: "Status atualizado!"
+                    successMessage = resp.message ?: AppLocaleManager.t("Status atualizado!", "Status updated!")
                 )
                 loadAll()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = resp.error ?: "Erro ao atualizar status"
+                    error = resp.error ?: AppLocaleManager.t("Erro ao atualizar status", "Failed to update status")
                 )
             }
         }
@@ -193,14 +195,18 @@ fun ReservationsScreen(
         }
     }
 
-    val filtros = listOf("hoje" to "Hoje", "proximas" to "Próximas", "todas" to "Todas")
+    val filtros = listOf(
+        "hoje" to t("Hoje", "Today"),
+        "proximas" to t("Próximas", "Upcoming"),
+        "todas" to t("Todas", "All")
+    )
     val statuses = listOf(
-        null to "Todas",
-        "confirmada" to "Confirmadas",
-        "em_andamento" to "Em Andamento",
-        "concluida" to "Concluídas",
-        "cancelada" to "Canceladas",
-        "nao_compareceu" to "Não Compareceu"
+        null to t("Todas", "All"),
+        "confirmada" to t("Confirmadas", "Confirmed"),
+        "em_andamento" to t("Em Andamento", "In Progress"),
+        "concluida" to t("Concluídas", "Completed"),
+        "cancelada" to t("Canceladas", "Cancelled"),
+        "nao_compareceu" to t("Não Compareceu", "No-Show")
     )
 
     Scaffold(
@@ -209,18 +215,18 @@ fun ReservationsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Reservas", fontWeight = FontWeight.Bold)
-                        Text("Agenda de mesas e check-in", fontSize = 12.sp, color = Color.Gray)
+                        Text(t("Reservas", "Bookings"), fontWeight = FontWeight.Bold)
+                        Text(t("Agenda de mesas e check-in", "Table bookings and check-in"), fontSize = 12.sp, color = Color.Gray)
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadAll(busca = searchInput) }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -237,7 +243,7 @@ fun ReservationsScreen(
                 containerColor = Color(0xFFFF6B35),
                 contentColor = Color.White,
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Nova Reserva", fontWeight = FontWeight.Bold) }
+                text = { Text(t("Nova Reserva", "New Booking"), fontWeight = FontWeight.Bold) }
             )
         }
     ) { padding ->
@@ -272,7 +278,7 @@ fun ReservationsScreen(
                         searchInput = it
                         viewModel.loadAll(busca = it)
                     },
-                    placeholder = { Text("Buscar nome, telefone ou mesa", fontSize = 12.sp) },
+                    placeholder = { Text(t("Buscar nome, telefone ou mesa", "Search name, phone or table"), fontSize = 12.sp) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -300,7 +306,7 @@ fun ReservationsScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.EventSeat, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(56.dp))
-                        Text("Nenhuma reserva encontrada.", color = Color.Gray)
+                        Text(t("Nenhuma reserva encontrada.", "No bookings found."), color = Color.Gray)
                     }
                 }
             } else {
@@ -315,8 +321,22 @@ fun ReservationsScreen(
                             onEdit = { viewModel.openEditDialog(reserva) },
                             onCheckIn = { viewModel.changeStatus(reserva.id, "em_andamento", reserva.mesaId) },
                             onComplete = { viewModel.changeStatus(reserva.id, "concluida", reserva.mesaId) },
-                            onNoShow = { viewModel.changeStatus(reserva.id, "nao_compareceu", reserva.mesaId, "Cliente não compareceu") },
-                            onCancel = { viewModel.changeStatus(reserva.id, "cancelada", reserva.mesaId, "Cancelada pela equipe") }
+                            onNoShow = {
+                                viewModel.changeStatus(
+                                    reserva.id,
+                                    "nao_compareceu",
+                                    reserva.mesaId,
+                                    AppLocaleManager.t("Cliente não compareceu", "Customer did not show up")
+                                )
+                            },
+                            onCancel = {
+                                viewModel.changeStatus(
+                                    reserva.id,
+                                    "cancelada",
+                                    reserva.mesaId,
+                                    AppLocaleManager.t("Cancelada pela equipe", "Cancelled by staff")
+                                )
+                            }
                         )
                     }
                 }
@@ -347,11 +367,11 @@ private fun ReservationCard(
     onCancel: () -> Unit
 ) {
     val (statusLabel, statusColor) = when (reserva.status) {
-        "confirmada" -> "CONFIRMADA" to Color(0xFF2196F3)
-        "em_andamento" -> "EM ANDAMENTO" to Color(0xFF4CAF50)
-        "concluida" -> "CONCLUÍDA" to Color(0xFF9E9E9E)
-        "cancelada" -> "CANCELADA" to Color(0xFFF44336)
-        "nao_compareceu" -> "NÃO COMPARECEU" to Color(0xFFFF9800)
+        "confirmada" -> t("CONFIRMADA", "CONFIRMED") to Color(0xFF2196F3)
+        "em_andamento" -> t("EM ANDAMENTO", "IN PROGRESS") to Color(0xFF4CAF50)
+        "concluida" -> t("CONCLUÍDA", "COMPLETED") to Color(0xFF9E9E9E)
+        "cancelada" -> t("CANCELADA", "CANCELLED") to Color(0xFFF44336)
+        "nao_compareceu" -> t("NÃO COMPARECEU", "NO-SHOW") to Color(0xFFFF9800)
         else -> reserva.status.uppercase() to Color.Gray
     }
 
@@ -383,7 +403,7 @@ private fun ReservationCard(
                     reserva.mesaNumero?.let { num ->
                         Surface(color = Color(0xFFFF6B35).copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
                             Text(
-                                "Mesa $num",
+                                t("Mesa $num", "Table $num"),
                                 color = Color(0xFFFF6B35),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -397,7 +417,12 @@ private fun ReservationCard(
 
             Text(
                 buildString {
-                    append("${reserva.quantidadePessoas} pessoa(s) • Tel: ${reserva.telefone}")
+                    append(
+                        t(
+                            "${reserva.quantidadePessoas} pessoa(s) • Tel: ${reserva.telefone}",
+                            "${reserva.quantidadePessoas} guest(s) • Tel: ${reserva.telefone}"
+                        )
+                    )
                     if (!reserva.ocasiao.isNullOrBlank()) append(" • ${reserva.ocasiao}")
                 },
                 color = Color.LightGray,
@@ -405,7 +430,7 @@ private fun ReservationCard(
             )
 
             if (!reserva.observacoes.isNullOrBlank()) {
-                Text("Obs: ${reserva.observacoes}", color = Color(0xFFFFCC80), fontSize = 12.sp)
+                Text(t("Obs: ${reserva.observacoes}", "Notes: ${reserva.observacoes}"), color = Color(0xFFFFCC80), fontSize = 12.sp)
             }
             if (!reserva.horaChegada.isNullOrBlank()) {
                 Text("Check-in: ${reserva.horaChegada}", color = Color(0xFF81C784), fontSize = 11.sp)
@@ -418,13 +443,13 @@ private fun ReservationCard(
             ) {
                 if (reserva.status == "confirmada") {
                     TextButton(onClick = onEdit) {
-                        Text("Editar", color = Color.LightGray)
+                        Text(t("Editar", "Edit"), color = Color.LightGray)
                     }
                     TextButton(onClick = onNoShow) {
-                        Text("Não compareceu", color = Color(0xFFFFB74D))
+                        Text(t("Não compareceu", "No-show"), color = Color(0xFFFFB74D))
                     }
                     TextButton(onClick = onCancel) {
-                        Text("Cancelar", color = Color(0xFFFF5252))
+                        Text(t("Cancelar", "Cancel"), color = Color(0xFFFF5252))
                     }
                     Button(
                         onClick = onCheckIn,
@@ -432,14 +457,14 @@ private fun ReservationCard(
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Check-in", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(t("Check-in", "Check in"), color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 } else if (reserva.status == "em_andamento") {
                     Button(
                         onClick = onComplete,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
                     ) {
-                        Text("Concluir Reserva", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(t("Concluir Reserva", "Complete Booking"), color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -471,14 +496,16 @@ private fun ReservationFormDialog(
     var tableDropdownExpanded by remember { mutableStateOf(false) }
 
     val selectedTableLabel = selectedMesaId?.let { id ->
-        tables.firstOrNull { it.id == id }?.let { "Mesa ${it.numero} (${it.capacidade} lug.)" }
-    } ?: "Definir na chegada"
+        tables.firstOrNull { it.id == id }?.let {
+            t("Mesa ${it.numero} (${it.capacidade} lug.)", "Table ${it.numero} (${it.capacidade} seats)")
+        }
+    } ?: t("Definir na chegada", "Assign on arrival")
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (editing == null) "Nova Reserva" else "Editar Reserva",
+                if (editing == null) t("Nova Reserva", "New Booking") else t("Editar Reserva", "Edit Booking"),
                 color = Color.White,
                 fontWeight = FontWeight.Bold
             )
@@ -494,14 +521,14 @@ private fun ReservationFormDialog(
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
-                    label = { Text("Nome do Cliente *") },
+                    label = { Text(t("Nome do Cliente *", "Guest Name *")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = telefone,
                     onValueChange = { telefone = it },
-                    label = { Text("Telefone / WhatsApp *") },
+                    label = { Text(t("Telefone / WhatsApp *", "Phone / WhatsApp *")) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth()
@@ -511,12 +538,12 @@ private fun ReservationFormDialog(
                     FilterChip(
                         selected = dateText == today.toString(),
                         onClick = { dateText = today.toString() },
-                        label = { Text("Hoje") }
+                        label = { Text(t("Hoje", "Today")) }
                     )
                     FilterChip(
                         selected = dateText == today.plusDays(1).toString(),
                         onClick = { dateText = today.plusDays(1).toString() },
-                        label = { Text("Amanhã") }
+                        label = { Text(t("Amanhã", "Tomorrow")) }
                     )
                 }
 
@@ -524,14 +551,14 @@ private fun ReservationFormDialog(
                     OutlinedTextField(
                         value = dateText,
                         onValueChange = { dateText = it },
-                        label = { Text("Data (AAAA-MM-DD)") },
+                        label = { Text(t("Data (AAAA-MM-DD)", "Date (YYYY-MM-DD)")) },
                         singleLine = true,
                         modifier = Modifier.weight(1.2f)
                     )
                     OutlinedTextField(
                         value = timeText,
                         onValueChange = { timeText = it },
-                        label = { Text("Hora (HH:mm)") },
+                        label = { Text(t("Hora (HH:mm)", "Time (HH:mm)")) },
                         singleLine = true,
                         modifier = Modifier.weight(0.9f)
                     )
@@ -552,14 +579,14 @@ private fun ReservationFormDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Pessoas:", color = Color.White, fontWeight = FontWeight.Medium)
+                    Text(t("Pessoas:", "Guests:"), color = Color.White, fontWeight = FontWeight.Medium)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(onClick = { pessoas = (pessoas - 1).coerceAtLeast(1) }) {
-                            Icon(Icons.Default.Remove, contentDescription = "Menos")
+                            Icon(Icons.Default.Remove, contentDescription = t("Menos", "Less"))
                         }
                         Text("$pessoas", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         FilledTonalIconButton(onClick = { pessoas = (pessoas + 1).coerceAtMost(30) }) {
-                            Icon(Icons.Default.Add, contentDescription = "Mais")
+                            Icon(Icons.Default.Add, contentDescription = t("Mais", "More"))
                         }
                     }
                 }
@@ -572,7 +599,7 @@ private fun ReservationFormDialog(
                         value = selectedTableLabel,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Mesa (opcional)") },
+                        label = { Text(t("Mesa (opcional)", "Table (optional)")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tableDropdownExpanded) },
                         modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true).fillMaxWidth()
                     )
@@ -581,13 +608,28 @@ private fun ReservationFormDialog(
                         onDismissRequest = { tableDropdownExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Definir na chegada") },
+                            text = { Text(t("Definir na chegada", "Assign on arrival")) },
                             onClick = { selectedMesaId = null; tableDropdownExpanded = false }
                         )
-                        tables.forEach { t ->
+                        tables.forEach { table ->
+                            val statusText = when (table.status) {
+                                "livre" -> t("livre", "available")
+                                "ocupada" -> t("ocupada", "occupied")
+                                "aguardando" -> t("aguardando", "waiting")
+                                "conta_pedida" -> t("conta pedida", "bill requested")
+                                "reservada" -> t("reservada", "reserved")
+                                else -> table.status
+                            }
                             DropdownMenuItem(
-                                text = { Text("Mesa ${t.numero} • ${t.capacidade} lug. (${t.status})") },
-                                onClick = { selectedMesaId = t.id; tableDropdownExpanded = false }
+                                text = {
+                                    Text(
+                                        t(
+                                            "Mesa ${table.numero} • ${table.capacidade} lug. ($statusText)",
+                                            "Table ${table.numero} • ${table.capacidade} seats ($statusText)"
+                                        )
+                                    )
+                                },
+                                onClick = { selectedMesaId = table.id; tableDropdownExpanded = false }
                             )
                         }
                     }
@@ -596,14 +638,14 @@ private fun ReservationFormDialog(
                 OutlinedTextField(
                     value = ocasiao,
                     onValueChange = { ocasiao = it },
-                    label = { Text("Ocasião (ex.: Aniversário)") },
+                    label = { Text(t("Ocasião (ex.: Aniversário)", "Occasion (e.g. Birthday)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = observacoes,
                     onValueChange = { observacoes = it },
-                    label = { Text("Observações") },
+                    label = { Text(t("Observações", "Notes")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -627,12 +669,12 @@ private fun ReservationFormDialog(
                 enabled = nome.isNotBlank() && telefone.isNotBlank() && dateText.length == 10 && timeText.length == 5 && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
-                Text("Salvar Reserva", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(t("Salvar Reserva", "Save Booking"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isLoading) {
-                Text("Cancelar", color = Color.Gray)
+                Text(t("Cancelar", "Cancel"), color = Color.Gray)
             }
         }
     )

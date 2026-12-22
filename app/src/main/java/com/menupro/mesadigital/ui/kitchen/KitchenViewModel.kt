@@ -10,6 +10,7 @@ import com.menupro.mesadigital.printer.PrintResult
 import com.menupro.mesadigital.printer.PrinterConfig
 import com.menupro.mesadigital.printer.ThermalPrinterManager
 import com.menupro.mesadigital.printer.TicketItemLine
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,11 +23,15 @@ import javax.inject.Inject
 enum class OrderStatus(
     val apiValue: String,
     val displayName: String,
+    val displayNameEn: String,
     val color: Long
 ) {
-    PENDENTE("pendente", "Pendente", 0xFFFFA726),       // Orange
-    EM_PREPARO("em_preparo", "Preparando", 0xFF42A5F5), // Blue
-    PRONTO("pronto", "Pronto", 0xFF66BB6A);             // Green
+    PENDENTE("pendente", "Pendente", "Pending", 0xFFFFA726),       // Orange
+    EM_PREPARO("em_preparo", "Preparando", "Preparing", 0xFF42A5F5), // Blue
+    PRONTO("pronto", "Pronto", "Ready", 0xFF66BB6A);             // Green
+
+    fun localizedName(isEnglish: Boolean = AppLocaleManager.current.isEnglish): String =
+        if (isEnglish) displayNameEn else displayName
 
     companion object {
         fun fromString(value: String): OrderStatus {
@@ -36,10 +41,16 @@ enum class OrderStatus(
 }
 
 // Order type enum
-enum class OrderType(val displayName: String) {
-    MESA("Mesa"),
-    DELIVERY("Delivery"),
-    PARA_LEVAR("Para Levar")
+enum class OrderType(
+    val displayName: String,
+    val displayNameEn: String
+) {
+    MESA("Mesa", "Table"),
+    DELIVERY("Delivery", "Delivery"),
+    PARA_LEVAR("Para Levar", "Takeaway");
+
+    fun localizedName(isEnglish: Boolean = AppLocaleManager.current.isEnglish): String =
+        if (isEnglish) displayNameEn else displayName
 }
 
 // Kitchen order item
@@ -155,14 +166,14 @@ class KitchenViewModel @Inject constructor(
                 } else {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        error = response.error ?: "Erro ao carregar pedidos"
+                        error = response.error ?: AppLocaleManager.t("Erro ao carregar pedidos", "Failed to load orders")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error loading kitchen orders")
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = e.message ?: "Erro de conexão"
+                    error = e.message ?: AppLocaleManager.t("Erro de conexão", "Connection error")
                 )
             }
         }
@@ -190,13 +201,13 @@ class KitchenViewModel @Inject constructor(
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        error = response.error ?: "Erro ao marcar pedido como entregue"
+                        error = response.error ?: AppLocaleManager.t("Erro ao marcar pedido como entregue", "Failed to mark order as delivered")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error marking order as delivered")
                 _uiState.value = _uiState.value.copy(
-                    error = e.message ?: "Erro de conexão ao atualizar pedido"
+                    error = e.message ?: AppLocaleManager.t("Erro de conexão ao atualizar pedido", "Connection error while updating order")
                 )
             }
         }
@@ -210,13 +221,13 @@ class KitchenViewModel @Inject constructor(
                     updateOrderStatus(orderId, newStatus)
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        error = response.error ?: "Erro ao atualizar status do pedido"
+                        error = response.error ?: AppLocaleManager.t("Erro ao atualizar status do pedido", "Failed to update order status")
                     )
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error updating order status")
                 _uiState.value = _uiState.value.copy(
-                    error = e.message ?: "Erro de conexão ao atualizar status"
+                    error = e.message ?: AppLocaleManager.t("Erro de conexão ao atualizar status", "Connection error while updating status")
                 )
             }
         }
@@ -233,9 +244,9 @@ class KitchenViewModel @Inject constructor(
     fun openPrintPreview(order: KitchenOrder) {
         val cfg = _uiState.value.printerConfig
         val dest = if (order.tipo == OrderType.MESA && order.mesaNumero != null) {
-            "MESA ${order.mesaNumero}"
+            AppLocaleManager.t("MESA ${order.mesaNumero}", "TABLE ${order.mesaNumero}")
         } else {
-            order.tipo.displayName.uppercase()
+            order.tipo.localizedName().uppercase()
         }
         val doc = EscPosBuilder.buildKitchenTicket(
             config = cfg,

@@ -15,12 +15,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.kiosk.DeviceAdminReceiver
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.repository.AuthRepository
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.navigation.MesaDigitalNavHost
 import com.menupro.mesadigital.ui.theme.MesaDigitalTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -40,6 +46,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var apiClient: ApiClient
+
+    @Inject
+    lateinit var authRepository: AuthRepository
 
     // Current user profile cached for kiosk back-button gating
     @Volatile
@@ -69,6 +78,26 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         lifecycleScope.launch {
+            val savedServer = authDataStore.getCustomServerUrl()
+            if (!savedServer.isNullOrBlank()) {
+                apiClient.setCustomServerUrl(savedServer)
+                realtimeClient.setCustomServerUrl(savedServer)
+            }
+            authDataStore.getStoreLocale()?.let { AppLocaleManager.update(it) }
+            if (!authDataStore.getToken().isNullOrBlank()) {
+                authRepository.syncStoreSettings()
+            }
+        }
+
+        lifecycleScope.launch {
+            realtimeClient.events.collectLatest { event ->
+                if (event.type == "settings_updated") {
+                    authRepository.syncStoreSettings()
+                }
+            }
+        }
+
+        lifecycleScope.launch {
             authDataStore.userProfile.collectLatest { profile ->
                 currentProfile = profile
             }
@@ -92,12 +121,15 @@ class MainActivity : ComponentActivity() {
         startKioskModeIfOwner()
 
         setContent {
-            MesaDigitalTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    MainContent()
+            val appLocale by AppLocaleManager.state.collectAsState()
+            CompositionLocalProvider(LocalAppLocale provides appLocale) {
+                MesaDigitalTheme {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        MainContent()
+                    }
                 }
             }
         }
@@ -182,14 +214,14 @@ class MainActivity : ComponentActivity() {
             backPressCount == 1 -> {
                 Toast.makeText(
                     this,
-                    "Use os botões na tela para navegar",
+                    AppLocaleManager.t("Use os botões na tela para navegar", "Use the on-screen buttons to navigate"),
                     Toast.LENGTH_SHORT
                 ).show()
             }
             backPressCount == 2 -> {
                 Toast.makeText(
                     this,
-                    "Tentativa de saída detectada",
+                    AppLocaleManager.t("Tentativa de saída detectada", "Exit attempt detected"),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -212,7 +244,7 @@ class MainActivity : ComponentActivity() {
         Timber.w("Security alert triggered: $reason")
         Toast.makeText(
             this,
-            "Alerta de segurança enviado ao garçom",
+            AppLocaleManager.t("Alerta de segurança enviado ao garçom", "Security alert sent to staff"),
             Toast.LENGTH_LONG
         ).show()
 
