@@ -7,6 +7,12 @@ import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.CashierPaymentItemApi
 import com.menupro.mesadigital.network.GorjetasOverviewApi
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.printer.EscPosBuilder
+import com.menupro.mesadigital.printer.EscPosDocument
+import com.menupro.mesadigital.printer.PrintResult
+import com.menupro.mesadigital.printer.PrinterConfig
+import com.menupro.mesadigital.printer.ReceiptPaymentLine
+import com.menupro.mesadigital.printer.ThermalPrinterManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +33,10 @@ data class CashierUiState(
     val showTipsDialog: Boolean = false,
     val isLoadingTips: Boolean = false,
     val tipsOverview: GorjetasOverviewApi? = null,
+    val printerConfig: PrinterConfig = PrinterConfig(),
+    val previewDocument: EscPosDocument? = null,
+    val isPrinting: Boolean = false,
+    val printStatusMessage: String? = null,
     val error: String? = null,
     val successMessage: String? = null
 )
@@ -35,7 +45,8 @@ data class CashierUiState(
 class CashierViewModel @Inject constructor(
     private val apiClient: ApiClient,
     private val realtimeClient: RealtimeClient,
-    private val authDataStore: AuthDataStore
+    private val authDataStore: AuthDataStore,
+    private val printerManager: ThermalPrinterManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CashierUiState())
@@ -44,6 +55,11 @@ class CashierViewModel @Inject constructor(
     init {
         loadUserProfileAndConfig()
         loadOrders()
+        viewModelScope.launch {
+            printerManager.preferences.configFlow.collect { cfg ->
+                _uiState.value = _uiState.value.copy(printerConfig = cfg)
+            }
+        }
         viewModelScope.launch {
             realtimeClient.events.collect { event ->
                 when (event.type) {
@@ -297,6 +313,62 @@ class CashierViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun openReceiptPreview(order: CashierOrder) {
+        val displayMesa = order.mesaNumero ?: order.mesaOrigemPendencia
+        val tableLabel = when {
+            order.tipo == "mesa" && displayMesa != null && order.mesaNumero == null ->
+                "MESA $displayMesa (LIB)"
+            order.tipo == "mesa" && displayMesa != null -> "MESA $displayMesa"
+            order.tipo == "delivery" -> "DELIVERY"
+            order.tipo == "para_levar" -> "PARA LEVAR"
+            else -> order.tipo.uppercase()
+        }
+        val doc = EscPosBuilder.buildCashierReceipt(
+            config = _uiState.value.printerConfig,
+            orderNumber = order.numeroPedido,
+            tableLabel = tableLabel,
+            customerName = order.clienteNome,
+            orderTime = order.horaPedido,
+            subtotal = order.subtotal,
+            serviceFee = order.taxaServico,
+            discount = order.desconto,
+            total = order.total,
+            paidAmount = order.valorPago,
+            remainingAmount = order.valorRestante,
+            tipTotal = order.gorjetaTotal,
+            payments = order.pagamentos.map {
+                ReceiptPaymentLine(
+                    method = it.forma,
+                    payer = it.nomePagador,
+                    amount = it.valor,
+                    tip = it.gorjetaIncluida
+                )
+            },
+            isWalkoutPending = order.pendenciaSemPagamento
+        )
+        _uiState.value = _uiState.value.copy(
+            previewDocument = doc,
+            printStatusMessage = null
+        )
+    }
+
+    fun executePrint() {
+        val doc = _uiState.value.previewDocument ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isPrinting = true, printStatusMessage = null)
+            val msg = when (val res = printerManager.printDocument(doc)) {
+                is PrintResult.Success -> res.message
+                is PrintResult.PreviewOnly -> res.message
+                is PrintResult.Failure -> res.error
+            }
+            _uiState.value = _uiState.value.copy(isPrinting = false, printStatusMessage = msg)
+        }
+    }
+
+    fun dismissPrintPreview() {
+        _uiState.value = _uiState.value.copy(previewDocument = null, printStatusMessage = null)
     }
 
     fun clearError() {

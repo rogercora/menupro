@@ -3,7 +3,9 @@ package com.menupro.mesadigital.ui
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
+import android.os.UserManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.kiosk.DeviceAdminReceiver
+import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.ui.navigation.MesaDigitalNavHost
 import com.menupro.mesadigital.ui.theme.MesaDigitalTheme
@@ -34,6 +37,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var realtimeClient: RealtimeClient
+
+    @Inject
+    lateinit var apiClient: ApiClient
 
     // Current user profile cached for kiosk back-button gating
     @Volatile
@@ -116,13 +122,48 @@ class MainActivity : ComponentActivity() {
                     adminComponentName,
                     arrayOf(packageName)
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    devicePolicyManager.setLockTaskFeatures(
+                        adminComponentName,
+                        DevicePolicyManager.LOCK_TASK_FEATURE_NONE
+                    )
+                }
+                listOf(
+                    UserManager.DISALLOW_SAFE_BOOT,
+                    UserManager.DISALLOW_FACTORY_RESET,
+                    UserManager.DISALLOW_ADD_USER,
+                    UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA
+                ).forEach { restriction ->
+                    devicePolicyManager.addUserRestriction(adminComponentName, restriction)
+                }
                 startLockTask()
-                Timber.d("Kiosk mode activated")
+                Timber.d("Hardened Kiosk mode activated")
             } catch (e: Exception) {
                 Timber.e(e, "Failed to start kiosk mode")
             }
         }
     }
+
+    fun exitKioskMode() {
+        if (isDeviceOwner()) {
+            try {
+                stopLockTask()
+                listOf(
+                    UserManager.DISALLOW_SAFE_BOOT,
+                    UserManager.DISALLOW_FACTORY_RESET,
+                    UserManager.DISALLOW_ADD_USER,
+                    UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA
+                ).forEach { restriction ->
+                    devicePolicyManager.clearUserRestriction(adminComponentName, restriction)
+                }
+                Timber.d("Kiosk mode exited by authorized staff")
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to exit kiosk mode")
+            }
+        }
+    }
+
+    fun isKioskDeviceOwner(): Boolean = isDeviceOwner()
 
     private fun isDeviceOwner(): Boolean {
         return devicePolicyManager.isDeviceOwnerApp(packageName)
@@ -183,6 +224,16 @@ class MainActivity : ComponentActivity() {
                 "reason" to reason
             )
         )
+
+        lifecycleScope.launch {
+            apiClient.createSecurityAlert(
+                mesaNumero = currentTableNumber.takeIf { it > 0 },
+                tabletId = currentTableId.takeIf { it != "unknown" },
+                tipo = reason,
+                nivel = if (reason == "home_button") "critico" else "atencao",
+                descricao = "Tentativa de saída do Modo Kiosk detectada ($reason)."
+            )
+        }
     }
 
     override fun onDestroy() {

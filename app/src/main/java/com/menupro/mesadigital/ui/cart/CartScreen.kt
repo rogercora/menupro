@@ -55,7 +55,11 @@ fun CartScreen(
                 actions = {
                     if (!state.isEmpty) {
                         TextButton(onClick = { viewModel.clearCart() }) {
-                            Text("Limpar", color = MaterialTheme.colorScheme.error)
+                            Text(
+                                "Limpar",
+                                color = androidx.compose.ui.graphics.Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 },

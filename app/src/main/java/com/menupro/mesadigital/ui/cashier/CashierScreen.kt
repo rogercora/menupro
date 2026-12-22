@@ -55,6 +55,7 @@ data class CashierOrder(
 @Composable
 fun CashierScreen(
     onNavigateBack: () -> Unit = {},
+    onNavigateToTransactions: () -> Unit = {},
     onLogout: () -> Unit,
     viewModel: CashierViewModel = hiltViewModel()
 ) {
@@ -104,6 +105,17 @@ fun CashierScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = onNavigateToTransactions) {
+                        Icon(
+                            Icons.Default.ReceiptLong,
+                            contentDescription = null,
+                            tint = Color(0xFF00BCD4),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Transações", color = Color(0xFF00BCD4), fontWeight = FontWeight.SemiBold)
+                    }
+
                     TextButton(onClick = { viewModel.openTipsDialog() }) {
                         Icon(
                             Icons.Default.VolunteerActivism,
@@ -223,7 +235,8 @@ fun CashierScreen(
                                     OrderCard(
                                         order = order,
                                         currencyFormat = currencyFormat,
-                                        onClick = { viewModel.selectOrder(order) }
+                                        onClick = { viewModel.selectOrder(order) },
+                                        onPrint = null
                                     )
                                 }
                             }
@@ -255,7 +268,8 @@ fun CashierScreen(
                                     order = order,
                                     currencyFormat = currencyFormat,
                                     isPaid = true,
-                                    onClick = {}
+                                    onClick = {},
+                                    onPrint = { viewModel.openReceiptPreview(order) }
                                 )
                             }
                         }
@@ -297,6 +311,17 @@ fun CashierScreen(
             onDistribute = { viewModel.distributeTips() }
         )
     }
+
+    uiState.previewDocument?.let { doc ->
+        com.menupro.mesadigital.ui.printer.PrintPreviewDialog(
+            document = doc,
+            config = uiState.printerConfig,
+            isPrinting = uiState.isPrinting,
+            statusMessage = uiState.printStatusMessage,
+            onPrint = { viewModel.executePrint() },
+            onDismiss = { viewModel.dismissPrintPreview() }
+        )
+    }
 }
 
 @Composable
@@ -304,7 +329,8 @@ private fun OrderCard(
     order: CashierOrder,
     currencyFormat: NumberFormat,
     isPaid: Boolean = false,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onPrint: (() -> Unit)? = null
 ) {
     val typeColor = when (order.tipo) {
         "mesa" -> Color(0xFF4CAF50)
@@ -460,6 +486,24 @@ private fun OrderCard(
                     fontSize = 16.sp,
                     color = if (isPaid) Color(0xFF4CAF50) else Color(0xFFFF6B35)
                 )
+            }
+
+            if (isPaid && onPrint != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onPrint,
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF6B35)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF6B35))
+                ) {
+                    Icon(
+                        Icons.Default.Print,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Imprimir Recibo", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

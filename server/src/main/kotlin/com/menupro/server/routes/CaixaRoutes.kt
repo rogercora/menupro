@@ -26,6 +26,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.*
@@ -110,7 +111,41 @@ data class CaixaPedidoDTO(
     val observacoes: String? = null
 )
 
-private val horaFormatter = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.of("America/Sao_Paulo"))
+@Serializable
+data class TransacaoDTO(
+    val id: String,
+    val pedidoId: String,
+    val numeroPedido: Int,
+    val mesaNumero: Int? = null,
+    val tipoPedido: String,
+    val clienteNome: String? = null,
+    val nomePagador: String? = null,
+    val operadorNome: String? = null,
+    val forma: String,
+    val subtotalPedido: Double,
+    val taxaServicoPedido: Double,
+    val descontoPedido: Double,
+    val totalPedido: Double,
+    val valorPago: Double,
+    val gorjetaIncluida: Double = 0.0,
+    val valorTotalCobrado: Double,
+    val dataHora: String,
+    val timestampMs: Long,
+    val status: String
+)
+
+@Serializable
+data class TransacoesResumoDTO(
+    val periodo: String,
+    val quantidade: Int = 0,
+    val totalRecebido: Double = 0.0,
+    val totalGorjetas: Double = 0.0,
+    val transacoes: List<TransacaoDTO> = emptyList()
+)
+
+private val APP_CAIXA_ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
+private val horaFormatter = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(APP_CAIXA_ZONE)
+private val txDateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(APP_CAIXA_ZONE)
 
 fun Route.caixaRoutes() {
     authenticate("auth-jwt") {
@@ -536,15 +571,8 @@ fun Route.caixaRoutes() {
 
                         // Accumulate tips in daily pool (turno = "geral")
                         if (gorjetaBd > BigDecimal.ZERO) {
-                            val hoje = LocalDate.now()
-                            val garconsAtivos = Usuarios.selectAll()
-                                .where {
-                                    (Usuarios.lojaId eq lojaUuid) and
-                                        (Usuarios.perfil eq "garcom") and
-                                        (Usuarios.ativo eq true)
-                                }
-                                .count()
-                                .toInt()
+                            val hoje = LocalDate.now(APP_CAIXA_ZONE)
+                            val garconsAtivos = resolveActiveTipParticipants(lojaUuid).size
 
                             val existingTipPool = Gorjetas.selectAll()
                                 .where {
@@ -690,6 +718,173 @@ fun Route.caixaRoutes() {
                     call.respond(
                         HttpStatusCode.InternalServerError,
                         ApiResponse<Map<String, String>>(success = false, error = "Erro ao registrar pagamento")
+                    )
+                }
+            }
+
+            // GET /api/caixa/transacoes - Full payment history with period, method and search filters (caixa/gerente/admin)
+            get("/transacoes") {
+                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val periodo = call.request.queryParameters["periodo"]?.trim()?.lowercase()?.ifBlank { "hoje" } ?: "hoje"
+                val formaParam = call.request.queryParameters["forma"]?.trim()?.takeIf { it.isNotBlank() }
+                val formaFilter = formaParam?.let { normalizePaymentMethod(it) }
+                if (formaParam != null && formaFilter == null) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<TransacoesResumoDTO>(success = false, error = "Forma de pagamento inválida: $formaParam")
+                    )
+                    return@get
+                }
+                val busca = call.request.queryParameters["busca"]?.trim()?.lowercase().orEmpty()
+
+                try {
+                    val resumo = dbQuery {
+                        val today = LocalDate.now(APP_CAIXA_ZONE)
+                        val (startInstant, endInstant) = when (periodo) {
+                            "hoje" -> resolveExpedienteStart(lojaUuid) to null
+                            "7d" -> today.minusDays(6).atStartOfDay(APP_CAIXA_ZONE).toInstant() to null
+                            "30d" -> today.minusDays(29).atStartOfDay(APP_CAIXA_ZONE).toInstant() to null
+                            "mes_anterior" -> {
+                                val prevMonth = YearMonth.now(APP_CAIXA_ZONE).minusMonths(1)
+                                prevMonth.atDay(1).atStartOfDay(APP_CAIXA_ZONE).toInstant() to
+                                    prevMonth.plusMonths(1).atDay(1).atStartOfDay(APP_CAIXA_ZONE).toInstant()
+                            }
+                            else -> null to null
+                        }
+
+                        val paymentRows = Pagamentos.selectAll()
+                            .where {
+                                (Pagamentos.lojaId eq lojaUuid) and (Pagamentos.status eq "confirmado")
+                            }
+                            .orderBy(Pagamentos.horaConfirmacao, SortOrder.DESC)
+                            .toList()
+
+                        val legacyPaidPedidos = Pedidos.selectAll()
+                            .where {
+                                (Pedidos.lojaId eq lojaUuid) and (Pedidos.statusPagamento eq "pago")
+                            }
+                            .orderBy(Pedidos.pagoEm, SortOrder.DESC)
+                            .toList()
+
+                        val pedidoIdsFromPayments = paymentRows.map { it[Pagamentos.pedidoId] }.toSet()
+                        val pedidosMap = Pedidos.selectAll()
+                            .where {
+                                val ids = (pedidoIdsFromPayments + legacyPaidPedidos.map { it[Pedidos.id].value }).distinct()
+                                if (ids.isEmpty()) Pedidos.lojaId eq UUID(0, 0)
+                                else (Pedidos.lojaId eq lojaUuid) and (Pedidos.id inList ids)
+                            }
+                            .associateBy { it[Pedidos.id].value }
+
+                        val mesaIds = pedidosMap.values.mapNotNull { it[Pedidos.mesaId] }.distinct()
+                        val mesaNumeroById = if (mesaIds.isNotEmpty()) {
+                            Mesas.selectAll()
+                                .where { Mesas.id inList mesaIds }
+                                .associate { it[Mesas.id].value to it[Mesas.numero] }
+                        } else emptyMap()
+
+                        val operatorIds = paymentRows.mapNotNull { it[Pagamentos.caixaResponsavelId] }.distinct()
+                        val operatorNameById = if (operatorIds.isNotEmpty()) {
+                            Usuarios.selectAll()
+                                .where { Usuarios.id inList operatorIds }
+                                .associate { it[Usuarios.id].value to it[Usuarios.nome] }
+                        } else emptyMap()
+
+                        val items = mutableListOf<TransacaoDTO>()
+
+                        paymentRows.forEach { pRow ->
+                            val pId = pRow[Pagamentos.pedidoId]
+                            val pedRow = pedidosMap[pId] ?: return@forEach
+                            val ts = pRow[Pagamentos.horaConfirmacao] ?: pRow[Pagamentos.horaSolicitacao]
+                            items += TransacaoDTO(
+                                id = pRow[Pagamentos.id].value.toString(),
+                                pedidoId = pId.toString(),
+                                numeroPedido = pedRow[Pedidos.numeroPedido],
+                                mesaNumero = pedRow[Pedidos.mesaId]?.let { mesaNumeroById[it] },
+                                tipoPedido = pedRow[Pedidos.tipo],
+                                clienteNome = pedRow[Pedidos.clienteNome],
+                                nomePagador = pRow[Pagamentos.nomePagador],
+                                operadorNome = pRow[Pagamentos.caixaResponsavelId]?.let { operatorNameById[it] },
+                                forma = pRow[Pagamentos.forma],
+                                subtotalPedido = pedRow[Pedidos.subtotalItens].toDouble(),
+                                taxaServicoPedido = pedRow[Pedidos.taxaServicoValor].toDouble(),
+                                descontoPedido = pedRow[Pedidos.descontoValor].toDouble(),
+                                totalPedido = pedRow[Pedidos.valorTotal].toDouble(),
+                                valorPago = pRow[Pagamentos.valor].toDouble(),
+                                gorjetaIncluida = pRow[Pagamentos.gorjetaIncluida].toDouble(),
+                                valorTotalCobrado = pRow[Pagamentos.valorTotalCobrado].toDouble(),
+                                dataHora = txDateFormatter.format(ts),
+                                timestampMs = ts.toEpochMilli(),
+                                status = pRow[Pagamentos.status]
+                            )
+                        }
+
+                        // Include legacy paid orders that predate rows in `pagamentos`
+                        legacyPaidPedidos.forEach { pedRow ->
+                            val pId = pedRow[Pedidos.id].value
+                            if (pId in pedidoIdsFromPayments) return@forEach
+                            val ts = pedRow[Pedidos.pagoEm] ?: pedRow[Pedidos.horaPedido]
+                            val total = pedRow[Pedidos.valorTotal].toDouble()
+                            items += TransacaoDTO(
+                                id = "pedido-$pId",
+                                pedidoId = pId.toString(),
+                                numeroPedido = pedRow[Pedidos.numeroPedido],
+                                mesaNumero = pedRow[Pedidos.mesaId]?.let { mesaNumeroById[it] },
+                                tipoPedido = pedRow[Pedidos.tipo],
+                                clienteNome = pedRow[Pedidos.clienteNome],
+                                nomePagador = null,
+                                operadorNome = null,
+                                forma = pedRow[Pedidos.formaPagamento] ?: "outro",
+                                subtotalPedido = pedRow[Pedidos.subtotalItens].toDouble(),
+                                taxaServicoPedido = pedRow[Pedidos.taxaServicoValor].toDouble(),
+                                descontoPedido = pedRow[Pedidos.descontoValor].toDouble(),
+                                totalPedido = total,
+                                valorPago = total,
+                                gorjetaIncluida = 0.0,
+                                valorTotalCobrado = total,
+                                dataHora = txDateFormatter.format(ts),
+                                timestampMs = ts.toEpochMilli(),
+                                status = "confirmado"
+                            )
+                        }
+
+                        val filtered = items
+                            .filter { tx ->
+                                val ts = Instant.ofEpochMilli(tx.timestampMs)
+                                val afterStart = startInstant == null || !ts.isBefore(startInstant)
+                                val beforeEnd = endInstant == null || ts.isBefore(endInstant)
+                                val matchesMethod = formaFilter == null || tx.forma == formaFilter
+                                val matchesSearch = busca.isBlank() ||
+                                    tx.numeroPedido.toString().contains(busca) ||
+                                    "#${tx.numeroPedido}".contains(busca) ||
+                                    (tx.mesaNumero?.let { "mesa $it".contains(busca) || it.toString() == busca } == true) ||
+                                    (tx.clienteNome?.lowercase()?.contains(busca) == true) ||
+                                    (tx.nomePagador?.lowercase()?.contains(busca) == true)
+                                afterStart && beforeEnd && matchesMethod && matchesSearch
+                            }
+                            .sortedByDescending { it.timestampMs }
+                            .take(200)
+
+                        val totalRecebido = BigDecimal.valueOf(filtered.sumOf { it.valorPago })
+                            .setScale(2, RoundingMode.HALF_UP).toDouble()
+                        val totalGorjetas = BigDecimal.valueOf(filtered.sumOf { it.gorjetaIncluida })
+                            .setScale(2, RoundingMode.HALF_UP).toDouble()
+
+                        TransacoesResumoDTO(
+                            periodo = periodo,
+                            quantidade = filtered.size,
+                            totalRecebido = totalRecebido,
+                            totalGorjetas = totalGorjetas,
+                            transacoes = filtered
+                        )
+                    }
+
+                    call.respond(ApiResponse(success = true, data = resumo))
+                } catch (e: Exception) {
+                    call.application.log.error("Error listing transactions", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<TransacoesResumoDTO>(success = false, error = "Erro ao listar transações")
                     )
                 }
             }

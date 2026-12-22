@@ -146,7 +146,8 @@ fun KitchenScreen(
                     orders = uiState.pendingOrders,
                     nowMillis = nowMillis,
                     modifier = Modifier.weight(1f),
-                    onStartPreparing = { viewModel.startPreparing(it) }
+                    onStartPreparing = { viewModel.startPreparing(it) },
+                    onPrint = { viewModel.openPrintPreview(it) }
                 )
                 
                 // Preparing column
@@ -157,7 +158,8 @@ fun KitchenScreen(
                     orders = uiState.preparingOrders,
                     nowMillis = nowMillis,
                     modifier = Modifier.weight(1f),
-                    onMarkReady = { viewModel.markAsReady(it) }
+                    onMarkReady = { viewModel.markAsReady(it) },
+                    onPrint = { viewModel.openPrintPreview(it) }
                 )
                 
                 // Ready column
@@ -168,10 +170,22 @@ fun KitchenScreen(
                     orders = uiState.readyOrders,
                     nowMillis = nowMillis,
                     modifier = Modifier.weight(1f),
-                    onMarkDelivered = { viewModel.markAsDelivered(it) }
+                    onMarkDelivered = { viewModel.markAsDelivered(it) },
+                    onPrint = { viewModel.openPrintPreview(it) }
                 )
             }
         }
+    }
+
+    uiState.previewDocument?.let { doc ->
+        com.menupro.mesadigital.ui.printer.PrintPreviewDialog(
+            document = doc,
+            config = uiState.printerConfig,
+            isPrinting = uiState.isPrinting,
+            statusMessage = uiState.printStatusMessage,
+            onPrint = { viewModel.executePrint() },
+            onDismiss = { viewModel.dismissPrintPreview() }
+        )
     }
 }
 
@@ -185,7 +199,8 @@ private fun KanbanColumn(
     modifier: Modifier = Modifier,
     onStartPreparing: ((String) -> Unit)? = null,
     onMarkReady: ((String) -> Unit)? = null,
-    onMarkDelivered: ((String) -> Unit)? = null
+    onMarkDelivered: ((String) -> Unit)? = null,
+    onPrint: ((KitchenOrder) -> Unit)? = null
 ) {
     Card(
         modifier = modifier.fillMaxHeight(),
@@ -238,7 +253,8 @@ private fun KanbanColumn(
                         nowMillis = nowMillis,
                         onStartPreparing = onStartPreparing,
                         onMarkReady = onMarkReady,
-                        onMarkDelivered = onMarkDelivered
+                        onMarkDelivered = onMarkDelivered,
+                        onPrint = onPrint
                     )
                 }
             }
@@ -252,7 +268,8 @@ private fun OrderCard(
     nowMillis: Long,
     onStartPreparing: ((String) -> Unit)? = null,
     onMarkReady: ((String) -> Unit)? = null,
-    onMarkDelivered: ((String) -> Unit)? = null
+    onMarkDelivered: ((String) -> Unit)? = null,
+    onPrint: ((KitchenOrder) -> Unit)? = null
 ) {
     val typeColor = when (order.tipo) {
         OrderType.MESA -> Color(0xFF4CAF50)
@@ -299,8 +316,22 @@ private fun OrderCard(
                     }
                 }
                 
-                // Timer
+                // Timer + print button
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onPrint != null) {
+                        FilledTonalIconButton(
+                            onClick = { onPrint(order) },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Print,
+                                contentDescription = "Imprimir Comanda",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                     Icon(
                         Icons.Default.Timer,
                         contentDescription = null,

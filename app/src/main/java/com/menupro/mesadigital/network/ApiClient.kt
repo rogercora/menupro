@@ -311,13 +311,27 @@ class ApiClient @Inject constructor(
         }
     }
     
-    suspend fun createUser(nome: String, email: String, senha: String, perfil: String): ApiResponse<Map<String, String>> {
+    suspend fun createUser(
+        nome: String,
+        email: String,
+        senha: String,
+        perfil: String,
+        recebeGorjeta: Boolean? = null
+    ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Creating user: $nome, $email, $perfil")
             val response = client.post("$baseUrl/api/usuarios") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
-                setBody(mapOf("nome" to nome, "email" to email, "senha" to senha, "perfil" to perfil))
+                setBody(
+                    CreateUserRequestBody(
+                        nome = nome,
+                        email = email,
+                        senha = senha,
+                        perfil = perfil,
+                        recebeGorjeta = recebeGorjeta
+                    )
+                )
             }
             Timber.d("Create user response status: ${response.status}")
             response.body()
@@ -330,10 +344,23 @@ class ApiClient @Inject constructor(
         }
     }
     
-    suspend fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean): ApiResponse<Map<String, String>> {
+    suspend fun updateUser(
+        id: String,
+        nome: String,
+        email: String,
+        perfil: String,
+        ativo: Boolean,
+        recebeGorjeta: Boolean? = null
+    ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Updating user: $id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo")
-            val requestBody = UpdateUserRequestBody(nome = nome, email = email, perfil = perfil, ativo = ativo)
+            val requestBody = UpdateUserRequestBody(
+                nome = nome,
+                email = email,
+                perfil = perfil,
+                ativo = ativo,
+                recebeGorjeta = recebeGorjeta
+            )
             Timber.d("Request body: $requestBody")
             val response = client.put("$baseUrl/api/usuarios/$id") {
                 contentType(ContentType.Application.Json)
@@ -842,6 +869,189 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = e.message)
         }
     }
+
+    // ==================== KIOSK SECURITY ENDPOINTS ====================
+
+    suspend fun createSecurityAlert(
+        mesaNumero: Int? = null,
+        tabletId: String? = null,
+        tipo: String = "tentativa_sair_app",
+        nivel: String = "atencao",
+        descricao: String? = null,
+        tentativasAcumuladas: Int = 1
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/seguranca/alertas") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(
+                    CriarAlertaSegurancaBody(
+                        mesaNumero = mesaNumero,
+                        tabletId = tabletId,
+                        tipo = tipo,
+                        nivel = nivel,
+                        descricao = descricao,
+                        tentativasAcumuladas = tentativasAcumuladas
+                    )
+                )
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun getSecurityAlerts(apenasNaoVistos: Boolean = false): ApiResponse<AlertasResumoApi> {
+        return try {
+            client.get("$baseUrl/api/seguranca/alertas") {
+                addAuthHeader()
+                if (apenasNaoVistos) {
+                    url { parameters.append("apenas_nao_vistos", "true") }
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun acknowledgeSecurityAlert(
+        id: String,
+        acaoTomada: String? = null
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.patch("$baseUrl/api/seguranca/alertas/$id/visto") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(MarcarAlertaVistoBody(acaoTomada = acaoTomada))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun validateKioskExit(
+        pin: String? = null,
+        email: String? = null,
+        senha: String? = null,
+        mesaNumero: Int? = null,
+        tabletId: String? = null
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/seguranca/kiosk/validar-saida") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(
+                    ValidarSaidaKioskBody(
+                        pin = pin,
+                        email = email,
+                        senha = senha,
+                        mesaNumero = mesaNumero,
+                        tabletId = tabletId
+                    )
+                )
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun getKioskConfig(): ApiResponse<KioskConfigApi> {
+        return try {
+            client.get("$baseUrl/api/seguranca/kiosk/config") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateKioskPin(novoPin: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.put("$baseUrl/api/seguranca/kiosk/pin") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(AtualizarPinKioskBody(novoPin = novoPin))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    // ==================== TRANSACTIONS HISTORY ENDPOINT ====================
+
+    suspend fun getTransactions(
+        periodo: String = "hoje",
+        forma: String? = null,
+        busca: String? = null
+    ): ApiResponse<TransacoesResumoApi> {
+        return try {
+            client.get("$baseUrl/api/caixa/transacoes") {
+                addAuthHeader()
+                url {
+                    parameters.append("periodo", periodo)
+                    if (!forma.isNullOrBlank()) {
+                        parameters.append("forma", forma)
+                    }
+                    if (!busca.isNullOrBlank()) {
+                        parameters.append("busca", busca)
+                    }
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    // ==================== TIPS MANAGEMENT ENDPOINTS ====================
+
+    suspend fun getTipsReport(periodo: String = "hoje"): ApiResponse<GorjetasRelatorioApi> {
+        return try {
+            client.get("$baseUrl/api/gorjetas/relatorio") {
+                addAuthHeader()
+                url { parameters.append("periodo", periodo) }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun distributeTipsCustom(
+        dataReferencia: String,
+        participantes: List<RateioItemBody>
+    ): ApiResponse<GorjetaPoolApi> {
+        return try {
+            client.post("$baseUrl/api/gorjetas/distribuir") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(DistribuirGorjetasCustomBody(dataReferencia = dataReferencia, participantes = participantes))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateDefaultTipPercent(percent: Int): ApiResponse<Map<String, String>> {
+        return try {
+            client.put("$baseUrl/api/gorjetas/config") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(AtualizarGorjetaConfigBody(gorjetaPadraoSugerida = percent))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateTipParticipants(usuarioIds: List<String>): ApiResponse<Map<String, String>> {
+        return try {
+            client.put("$baseUrl/api/gorjetas/participantes") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(AtualizarParticipantesGorjetaBody(usuarioIds = usuarioIds))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
 }
 
 // API Response DTOs
@@ -859,7 +1069,8 @@ data class UserApi(
     val nome: String,
     val email: String,
     val perfil: String,
-    val ativo: Boolean = true
+    val ativo: Boolean = true,
+    val recebeGorjeta: Boolean = false
 )
 
 @Serializable
@@ -1120,11 +1331,21 @@ data class FeedbackSummaryApi(
 // ==================== REQUEST BODIES ====================
 
 @Serializable
+data class CreateUserRequestBody(
+    val nome: String,
+    val email: String,
+    val senha: String,
+    val perfil: String,
+    val recebeGorjeta: Boolean? = null
+)
+
+@Serializable
 data class UpdateUserRequestBody(
     val nome: String,
     val email: String,
     val perfil: String,
-    val ativo: Boolean
+    val ativo: Boolean,
+    val recebeGorjeta: Boolean? = null
 )
 
 @Serializable
@@ -1267,4 +1488,190 @@ data class ExpedienteAtualApi(
     val evasoesPendentesValor: Double = 0.0,
     val ultimoFechamento: ExpedienteHistoricoApi? = null,
     val historico: List<ExpedienteHistoricoApi> = emptyList()
+)
+
+@Serializable
+data class CriarAlertaSegurancaBody(
+    val mesaNumero: Int? = null,
+    val tabletId: String? = null,
+    val tipo: String = "tentativa_sair_app",
+    val nivel: String = "atencao",
+    val descricao: String? = null,
+    val tentativasAcumuladas: Int = 1
+)
+
+@Serializable
+data class AlertaSegurancaApi(
+    val id: String,
+    val mesaNumero: Int? = null,
+    val tabletId: String? = null,
+    val tipo: String,
+    val nivel: String,
+    val descricao: String? = null,
+    val tentativasAcumuladas: Int = 1,
+    val visto: Boolean = false,
+    val acaoTomada: String? = null,
+    val createdAt: String
+)
+
+@Serializable
+data class AlertasResumoApi(
+    val naoVistosCount: Int = 0,
+    val alertas: List<AlertaSegurancaApi> = emptyList()
+)
+
+@Serializable
+data class MarcarAlertaVistoBody(
+    val acaoTomada: String? = null
+)
+
+@Serializable
+data class ValidarSaidaKioskBody(
+    val pin: String? = null,
+    val email: String? = null,
+    val senha: String? = null,
+    val mesaNumero: Int? = null,
+    val tabletId: String? = null
+)
+
+@Serializable
+data class KioskConfigApi(
+    val usandoPinPadrao: Boolean = true,
+    val tentativasAntesAlertaGarcom: Int = 2,
+    val tentativasAntesAlertaGerente: Int = 4,
+    val mensagemBloqueioCliente: String = "Mesa monitorada para sua segurança. Garçom a caminho."
+)
+
+@Serializable
+data class AtualizarPinKioskBody(
+    val novoPin: String
+)
+
+@Serializable
+data class TransacaoApi(
+    val id: String,
+    val pedidoId: String,
+    val numeroPedido: Int,
+    val mesaNumero: Int? = null,
+    val tipoPedido: String,
+    val clienteNome: String? = null,
+    val nomePagador: String? = null,
+    val operadorNome: String? = null,
+    val forma: String,
+    val subtotalPedido: Double = 0.0,
+    val taxaServicoPedido: Double = 0.0,
+    val descontoPedido: Double = 0.0,
+    val totalPedido: Double = 0.0,
+    val valorPago: Double = 0.0,
+    val gorjetaIncluida: Double = 0.0,
+    val valorTotalCobrado: Double = 0.0,
+    val dataHora: String,
+    val timestampMs: Long = 0L,
+    val status: String = "confirmado"
+)
+
+@Serializable
+data class TransacoesResumoApi(
+    val periodo: String,
+    val quantidade: Int = 0,
+    val totalRecebido: Double = 0.0,
+    val totalGorjetas: Double = 0.0,
+    val transacoes: List<TransacaoApi> = emptyList()
+)
+
+@Serializable
+data class RateioFuncionarioApi(
+    val id: String,
+    val nome: String,
+    val perfil: String = "garcom",
+    val valor: Double = 0.0
+)
+
+@Serializable
+data class FuncionarioElegivelApi(
+    val id: String,
+    val nome: String,
+    val perfil: String,
+    val recebeGorjeta: Boolean = false,
+    val valorPrevistoPendente: Double = 0.0
+)
+
+@Serializable
+data class AtualizarParticipantesGorjetaBody(
+    val usuarioIds: List<String>
+)
+
+@Serializable
+data class FuncionarioGorjetaDiaApi(
+    val dataReferencia: String,
+    val valor: Double
+)
+
+@Serializable
+data class FuncionarioGorjetaResumoApi(
+    val id: String,
+    val nome: String,
+    val perfil: String,
+    val totalRecebido: Double,
+    val diasParticipados: Int,
+    val mediaPorDia: Double,
+    val detalhes: List<FuncionarioGorjetaDiaApi> = emptyList()
+)
+
+@Serializable
+data class GorjetaDiaDetalheApi(
+    val id: String,
+    val dataReferencia: String,
+    val turno: String = "geral",
+    val valorTotalRecebido: Double = 0.0,
+    val quantidadeParticipantes: Int = 0,
+    val valorMedioPorPessoa: Double = 0.0,
+    val distribuido: Boolean = false,
+    val horaDistribuicao: String? = null,
+    val distribuidoPorNome: String? = null,
+    val participantes: List<RateioFuncionarioApi> = emptyList()
+)
+
+@Serializable
+data class GorjetaEntradaApi(
+    val pagamentoId: String,
+    val pedidoId: String,
+    val numeroPedido: Int,
+    val mesaNumero: Int? = null,
+    val clienteNome: String? = null,
+    val forma: String,
+    val valorGorjeta: Double = 0.0,
+    val valorTotalCobrado: Double = 0.0,
+    val dataHora: String
+)
+
+@Serializable
+data class GorjetasRelatorioApi(
+    val periodo: String,
+    val gorjetaPadraoSugerida: Int = 10,
+    val totalArrecadado: Double = 0.0,
+    val totalDistribuido: Double = 0.0,
+    val totalPendente: Double = 0.0,
+    val diasComGorjeta: Int = 0,
+    val funcionariosElegiveis: List<FuncionarioElegivelApi> = emptyList(),
+    val resumoPorFuncionario: List<FuncionarioGorjetaResumoApi> = emptyList(),
+    val dias: List<GorjetaDiaDetalheApi> = emptyList(),
+    val entradas: List<GorjetaEntradaApi> = emptyList()
+)
+
+@Serializable
+data class RateioItemBody(
+    val usuarioId: String,
+    val valor: Double? = null
+)
+
+@Serializable
+data class DistribuirGorjetasCustomBody(
+    val dataReferencia: String,
+    val participantes: List<RateioItemBody>
+)
+
+@Serializable
+data class AtualizarGorjetaConfigBody(
+    val gorjetaPadraoSugerida: Int
 )

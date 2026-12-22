@@ -25,7 +25,8 @@ data class UserResponse(
     val nome: String,
     val email: String,
     val perfil: String,
-    val ativo: Boolean
+    val ativo: Boolean,
+    val recebeGorjeta: Boolean = false
 )
 
 @Serializable
@@ -33,7 +34,8 @@ data class CreateUserRequest(
     val nome: String,
     val email: String,
     val senha: String,
-    val perfil: String
+    val perfil: String,
+    val recebeGorjeta: Boolean? = null
 )
 
 @Serializable
@@ -41,7 +43,8 @@ data class UpdateUserRequest(
     val nome: String,
     val email: String,
     val perfil: String,
-    val ativo: Boolean
+    val ativo: Boolean,
+    val recebeGorjeta: Boolean? = null
 )
 
 @Serializable
@@ -77,16 +80,22 @@ fun Route.usuariosRoutes() {
 
                 try {
                     val users = dbQuery {
+                        val tipParticipantIds = resolveActiveTipParticipants(lojaUuid)
+                            .map { it[Usuarios.id].value.toString() }
+                            .toSet()
+
                         Usuarios.selectAll()
                             .where { Usuarios.lojaId eq lojaUuid }
                             .orderBy(Usuarios.nome)
                             .map { row ->
+                                val idStr = row[Usuarios.id].toString()
                                 UserResponse(
-                                    id = row[Usuarios.id].toString(),
+                                    id = idStr,
                                     nome = row[Usuarios.nome],
                                     email = row[Usuarios.email] ?: "",
                                     perfil = row[Usuarios.perfil],
-                                    ativo = row[Usuarios.ativo]
+                                    ativo = row[Usuarios.ativo],
+                                    recebeGorjeta = idStr in tipParticipantIds
                                 )
                             }
                     }
@@ -112,16 +121,22 @@ fun Route.usuariosRoutes() {
 
                 try {
                     val user = dbQuery {
+                        val tipParticipantIds = resolveActiveTipParticipants(lojaUuid)
+                            .map { it[Usuarios.id].value.toString() }
+                            .toSet()
+
                         Usuarios.selectAll()
                             .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }
                             .singleOrNull()
                             ?.let { row ->
+                                val idStr = row[Usuarios.id].toString()
                                 UserResponse(
-                                    id = row[Usuarios.id].toString(),
+                                    id = idStr,
                                     nome = row[Usuarios.nome],
                                     email = row[Usuarios.email] ?: "",
                                     perfil = row[Usuarios.perfil],
-                                    ativo = row[Usuarios.ativo]
+                                    ativo = row[Usuarios.ativo],
+                                    recebeGorjeta = idStr in tipParticipantIds
                                 )
                             }
                     }
@@ -212,6 +227,17 @@ fun Route.usuariosRoutes() {
                             it[createdAt] = now
                             it[updatedAt] = now
                         }
+                        val shouldReceiveTips = request.recebeGorjeta ?: (request.perfil == "garcom")
+                        if (request.recebeGorjeta != null || shouldReceiveTips) {
+                            setUserTipEligibility(
+                                lojaUuid = lojaUuid,
+                                userId = userId.toString(),
+                                receivesTips = shouldReceiveTips,
+                                updatedBy = null,
+                                actorNome = "Sistema",
+                                actorPerfil = principal.getPerfil()
+                            )
+                        }
                     }
 
                     call.respond(
@@ -279,6 +305,16 @@ fun Route.usuariosRoutes() {
                             it[perfil] = request.perfil
                             it[ativo] = request.ativo
                             it[updatedAt] = Instant.now()
+                        }
+                        if (request.recebeGorjeta != null) {
+                            setUserTipEligibility(
+                                lojaUuid = lojaUuid,
+                                userId = userUuid.toString(),
+                                receivesTips = request.recebeGorjeta,
+                                updatedBy = null,
+                                actorNome = "Sistema",
+                                actorPerfil = principal.getPerfil()
+                            )
                         }
                     }
 

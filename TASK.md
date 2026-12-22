@@ -107,8 +107,14 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 
 ## Etapa 5 — Hardware & Operação Completa
 
-- [ ] Endurecimento do Modo Kiosk para tablet real (Device Owner, restrições `UserManager`, `setTableInfo`, alertas de fuga em tempo real, PIN de saída para equipe).
-- [ ] Impressora térmica ESC/POS (rede TCP / Bluetooth) para cozinha e comprovante de caixa.
+### Parte 5A — Segurança Kiosk & Impressora Térmica ESC/POS ✅
+- [x] Endurecimento do Modo Kiosk para tablet real (Device Owner, restrições `UserManager`, `LOCK_TASK_FEATURE_NONE`, `setTableInfo`, persistência em `alertas_seguranca` + alertas em tempo real via WebSocket, saída híbrida por **5 toques** no cabeçalho da Mesa: **PIN da equipe** 4–6 dígitos com hash BCrypt + bloqueio 60s após 3 erros + alerta crítico + fallback **Gerente/Admin**, auditoria e tela `KioskSecurityScreen` no Admin/Gerente).
+- [x] Impressora térmica ESC/POS (`EscPosBuilder`, `PrinterPreferences`, `ThermalPrinterManager` TCP/IP porta `9100` e Bluetooth SPP com permissões Android 12+, `PrintPreviewDialog` fiel ao papel 58mm/80mm, tela `PrinterSettingsScreen` no Admin/Gerente, botões de impressão na Cozinha e no Caixa, e teste unitário com socket TCP loopback real `EscPosBuilderTest`).
+- [x] **Transações & 2ª Via de Recibo:** endpoint `GET /api/caixa/transacoes` (acesso completo para `caixa`, `gerente` e `admin` — filtros `hoje`, `7d`, `30d`, `mes_anterior`, `todos`, forma de pagamento e busca por pedido/mesa/cliente), tela `TransactionsScreen` acessível no Caixa, Admin e Gerente, com botão **2ª Via** (`RECIBO DE PAGAMENTO (2a VIA)` + operador do caixa).
+- [x] **Gestão de Gorjetas (Admin & Gerente):** endpoints `GET /api/gorjetas/relatorio`, `PUT /api/gorjetas/config`, `PUT /api/gorjetas/participantes` (lista fixa salva em `configuracoes_sistema.integracoes_json["gorjeta_participantes_ids"]` e sincronizada com `GET`/`POST`/`PUT /api/usuarios` via `recebeGorjeta`) e `POST /api/gorjetas/distribuir` evoluído (rateio automático 1-clique pela equipe fixa ou edição manual auditada); tela `TipsManagementScreen` com abas **Equipe & Ganhos** (switches **Recebe / Não recebe** + valor recebido e previsto), **Por Dia** (**`Distribuir Agora`** em 1 toque) e **Entradas** + switch **`Gorjeta`** no cadastro/edição de **Usuários**.
+- [x] Ajustes de UX pós-teste: botão **`Limpar`** branco no Carrinho, recibo apenas após pagamento (**`Imprimir Recibo`** largo em `Pagos Hoje`), ícone da impressora ampliado na Cozinha (`40dp`), pré-visualização limpa sem termos técnicos (`Papel 80mm` / `Fechar` ou `Imprimir Agora`).
+
+### Parte 5B — Módulos Operacionais (Próxima entrega)
 - [ ] Módulo de Reservas (`reservas`).
 - [ ] Módulo de Delivery (`entregadores`, `rotas_entrega`).
 - [ ] Programa de Fidelidade (`config_fidelidade`, `pontos_cliente`, `resgates_fidelidade`).

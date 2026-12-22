@@ -129,11 +129,15 @@ fun AdminScreen(
     onNavigateToCategories: () -> Unit,
     onNavigateToOrders: () -> Unit,
     onNavigateToFeedback: () -> Unit = {},
+    onNavigateToTips: () -> Unit = {},
     onNavigateToReports: () -> Unit,
     onNavigateToSettings: () -> Unit,
+    onNavigateToKiosk: () -> Unit = {},
+    onNavigateToPrinter: () -> Unit = {},
     onNavigateToKitchen: () -> Unit = {},
     onNavigateToWaiter: () -> Unit = {},
     onNavigateToCashier: () -> Unit = {},
+    onNavigateToTransactions: () -> Unit = {},
     onNavigateToMesaPreview: () -> Unit = {},
     onNavigateToManager: () -> Unit = {},
     onLogout: () -> Unit,
@@ -163,6 +167,7 @@ fun AdminScreen(
         AdminMenuItem("Cozinha", "Ver fila de pedidos", Icons.Default.Restaurant, "kitchen", Color(0xFFFF9800)),
         AdminMenuItem("Garçom", "Visão das mesas", Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
         AdminMenuItem("Caixa", "Pagamentos", Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),
+        AdminMenuItem("Transações", "Histórico e 2ª via", Icons.Default.ReceiptLong, "transactions", Color(0xFF00BCD4)),
         AdminMenuItem("Gerente", "Painel operacional", Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
     )
     
@@ -174,6 +179,9 @@ fun AdminScreen(
         AdminMenuItem("Categorias", "Organizar cardápio", Icons.Default.Category, "categories", Color(0xFF9C27B0)),
         AdminMenuItem("Pedidos", "Histórico de pedidos", Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
         AdminMenuItem("Avaliações", "Notas e comentários", Icons.Default.Star, "feedback", Color(0xFFFFB300)),
+        AdminMenuItem("Gorjetas", "Rateio e funcionários", Icons.Default.VolunteerActivism, "tips", Color(0xFF4CAF50)),
+        AdminMenuItem("Segurança Kiosk", "PIN híbrido e alertas", Icons.Default.Security, "kiosk", Color(0xFFF44336)),
+        AdminMenuItem("Impressora", "Térmica ESC/POS", Icons.Default.Print, "printer", Color(0xFF009688)),
         AdminMenuItem("Relatórios", "Vendas e estatísticas", Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
         AdminMenuItem("Configurações", "Sistema e loja", Icons.Default.Settings, "settings", Color(0xFF795548)),
     )
@@ -281,6 +289,7 @@ fun AdminScreen(
                                 "kitchen" -> onNavigateToKitchen()
                                 "waiter" -> onNavigateToWaiter()
                                 "cashier" -> onNavigateToCashier()
+                                "transactions" -> onNavigateToTransactions()
                                 "manager" -> onNavigateToManager()
                             }
                         }
@@ -309,6 +318,9 @@ fun AdminScreen(
                                 "categories" -> onNavigateToCategories()
                                 "orders" -> onNavigateToOrders()
                                 "feedback" -> onNavigateToFeedback()
+                                "tips" -> onNavigateToTips()
+                                "kiosk" -> onNavigateToKiosk()
+                                "printer" -> onNavigateToPrinter()
                                 "reports" -> onNavigateToReports()
                                 "settings" -> onNavigateToSettings()
                             }

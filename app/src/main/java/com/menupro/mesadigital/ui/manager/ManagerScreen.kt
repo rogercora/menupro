@@ -42,10 +42,14 @@ fun ManagerScreen(
     onNavigateToKitchen: () -> Unit,
     onNavigateToWaiter: () -> Unit,
     onNavigateToCashier: () -> Unit,
+    onNavigateToTransactions: () -> Unit = {},
     onNavigateToTables: () -> Unit,
     onNavigateToProducts: () -> Unit,
     onNavigateToOrders: () -> Unit,
     onNavigateToFeedback: () -> Unit = {},
+    onNavigateToTips: () -> Unit = {},
+    onNavigateToKiosk: () -> Unit = {},
+    onNavigateToPrinter: () -> Unit = {},
     onNavigateToReports: () -> Unit,
     onNavigateBack: (() -> Unit)? = null,
     onLogout: () -> Unit,
@@ -93,6 +97,13 @@ fun ManagerScreen(
             Color(0xFFE91E63)
         ),
         ManagerMenuItem(
+            "Transações",
+            "Histórico e 2ª via",
+            Icons.Default.ReceiptLong,
+            "transactions",
+            Color(0xFF00BCD4)
+        ),
+        ManagerMenuItem(
             "Mesas", 
             "Gerenciar mesas", 
             Icons.Default.TableBar, 
@@ -119,6 +130,27 @@ fun ManagerScreen(
             Icons.Default.Star,
             "feedback",
             Color(0xFFFFB300)
+        ),
+        ManagerMenuItem(
+            "Gorjetas",
+            "Rateio e funcionários",
+            Icons.Default.VolunteerActivism,
+            "tips",
+            Color(0xFF4CAF50)
+        ),
+        ManagerMenuItem(
+            "Segurança Kiosk",
+            "PIN e alertas",
+            Icons.Default.Security,
+            "kiosk",
+            Color(0xFFF44336)
+        ),
+        ManagerMenuItem(
+            "Impressora",
+            "Térmica ESC/POS",
+            Icons.Default.Print,
+            "printer",
+            Color(0xFF009688)
         ),
         ManagerMenuItem(
             "Relatórios", 
@@ -152,7 +184,7 @@ fun ManagerScreen(
                         Spacer(Modifier.width(4.dp))
                         Text("Encerrar Dia", color = Color(0xFFFF6B35), fontWeight = FontWeight.SemiBold)
                     }
-                    TextButton(onClick = { viewModel.openTipsDialog() }) {
+                    TextButton(onClick = onNavigateToTips) {
                         Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color(0xFF4CAF50), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Gorjetas", color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
@@ -280,10 +312,14 @@ fun ManagerScreen(
                                     "kitchen" -> onNavigateToKitchen()
                                     "waiter" -> onNavigateToWaiter()
                                     "cashier" -> onNavigateToCashier()
+                                    "transactions" -> onNavigateToTransactions()
                                     "tables" -> onNavigateToTables()
                                     "products" -> onNavigateToProducts()
                                     "orders" -> onNavigateToOrders()
                                     "feedback" -> onNavigateToFeedback()
+                                    "tips" -> onNavigateToTips()
+                                    "kiosk" -> onNavigateToKiosk()
+                                    "printer" -> onNavigateToPrinter()
                                     "reports" -> onNavigateToReports()
                                 }
                             }

@@ -22,10 +22,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.menupro.mesadigital.R
 import com.menupro.mesadigital.data.model.Product
+import com.menupro.mesadigital.kiosk.KioskExitDialog
+import com.menupro.mesadigital.ui.MainActivity
 import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.orders.FeedbackDialog
 import com.menupro.mesadigital.ui.orders.SplitBillDialog
 import com.menupro.mesadigital.ui.waiter.CallWaiterDialog
+import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,10 +36,12 @@ fun MenuScreen(
     onNavigateToCart: () -> Unit,
     onNavigateBack: () -> Unit,
     onNavigateToOrders: (() -> Unit)? = null,
+    onKioskExitAuthorized: (() -> Unit)? = null,
     showBackButton: Boolean = false,
     cartViewModel: CartViewModel = hiltViewModel(),
     menuViewModel: MenuViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
     val cartState by cartViewModel.state.collectAsState()
     val products by menuViewModel.products.collectAsState()
     val isLoading by menuViewModel.isLoading.collectAsState()
@@ -46,6 +51,9 @@ fun MenuScreen(
     var showCallWaiterDialog by remember { mutableStateOf(false) }
     var showPayBillDialog by remember { mutableStateOf(false) }
     var showSplitBillDialog by remember { mutableStateOf(false) }
+    var showKioskExitDialog by remember { mutableStateOf(false) }
+    var headerTapCount by remember { mutableIntStateOf(0) }
+    var lastHeaderTapTime by remember { mutableLongStateOf(0L) }
     var customizingProduct by remember { mutableStateOf<Product?>(null) }
 
     val categories = products.map { it.category }.distinct()
@@ -59,6 +67,7 @@ fun MenuScreen(
     var showAddedMessage by remember { mutableStateOf(false) }
 
     LaunchedEffect(cartState.tableNumber) {
+        (context as? MainActivity)?.setTableInfo("mesa-${cartState.tableNumber}", cartState.tableNumber)
         cartViewModel.loadTableOrders()
     }
 
@@ -182,12 +191,65 @@ fun MenuScreen(
         )
     }
 
+    // Hybrid Kiosk Exit Dialog (discreet 5-tap gesture on header)
+    if (showKioskExitDialog && onKioskExitAuthorized != null) {
+        val mainActivity = context as? MainActivity
+        KioskExitDialog(
+            tableNumber = cartState.tableNumber,
+            onValidatePin = { enteredPin ->
+                val resp = mainActivity?.apiClient?.validateKioskExit(
+                    pin = enteredPin,
+                    mesaNumero = cartState.tableNumber,
+                    tabletId = "mesa-${cartState.tableNumber}"
+                )
+                (resp?.success == true) to (resp?.error ?: resp?.message)
+            },
+            onValidateCredentials = { email, senha ->
+                val resp = mainActivity?.apiClient?.validateKioskExit(
+                    email = email,
+                    senha = senha,
+                    mesaNumero = cartState.tableNumber,
+                    tabletId = "mesa-${cartState.tableNumber}"
+                )
+                (resp?.success == true) to (resp?.error ?: resp?.message)
+            },
+            onLockoutAlert = { attempts ->
+                mainActivity?.apiClient?.createSecurityAlert(
+                    mesaNumero = cartState.tableNumber,
+                    tabletId = "mesa-${cartState.tableNumber}",
+                    tipo = "tentativa_sair_app",
+                    nivel = "critico",
+                    descricao = "3 tentativas incorretas de PIN de saída do Kiosk na Mesa ${cartState.tableNumber}.",
+                    tentativasAcumuladas = attempts
+                )
+            },
+            onDismiss = { showKioskExitDialog = false },
+            onAuthorized = {
+                showKioskExitDialog = false
+                onKioskExitAuthorized()
+            }
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
+                    Column(
+                        modifier = Modifier.clickable(enabled = onKioskExitAuthorized != null) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastHeaderTapTime > 3000L) {
+                                headerTapCount = 0
+                            }
+                            headerTapCount += 1
+                            lastHeaderTapTime = now
+                            if (headerTapCount >= 5) {
+                                headerTapCount = 0
+                                showKioskExitDialog = true
+                            }
+                        }
+                    ) {
                         Text(
                             text = stringResource(R.string.menu_cardapio),
                             fontWeight = FontWeight.Bold

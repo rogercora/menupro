@@ -4,6 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.printer.EscPosBuilder
+import com.menupro.mesadigital.printer.EscPosDocument
+import com.menupro.mesadigital.printer.PrintResult
+import com.menupro.mesadigital.printer.PrinterConfig
+import com.menupro.mesadigital.printer.ThermalPrinterManager
+import com.menupro.mesadigital.printer.TicketItemLine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +68,10 @@ data class KitchenUiState(
     val isLoading: Boolean = false,
     val orders: List<KitchenOrder> = emptyList(),
     val selectedFilter: OrderType? = null,
+    val printerConfig: PrinterConfig = PrinterConfig(),
+    val previewDocument: EscPosDocument? = null,
+    val isPrinting: Boolean = false,
+    val printStatusMessage: String? = null,
     val error: String? = null
 ) {
     val pendingOrders: List<KitchenOrder>
@@ -80,7 +90,8 @@ data class KitchenUiState(
 @HiltViewModel
 class KitchenViewModel @Inject constructor(
     private val apiClient: ApiClient,
-    private val realtimeClient: RealtimeClient
+    private val realtimeClient: RealtimeClient,
+    private val printerManager: ThermalPrinterManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(KitchenUiState())
@@ -89,6 +100,11 @@ class KitchenViewModel @Inject constructor(
     init {
         loadOrders()
         observeRealtimeEvents()
+        viewModelScope.launch {
+            printerManager.preferences.configFlow.collect { cfg ->
+                _uiState.value = _uiState.value.copy(printerConfig = cfg)
+            }
+        }
     }
 
     private fun observeRealtimeEvents() {
@@ -212,6 +228,50 @@ class KitchenViewModel @Inject constructor(
                 if (order.id == orderId) order.copy(status = newStatus) else order
             }
         )
+    }
+
+    fun openPrintPreview(order: KitchenOrder) {
+        val cfg = _uiState.value.printerConfig
+        val dest = if (order.tipo == OrderType.MESA && order.mesaNumero != null) {
+            "MESA ${order.mesaNumero}"
+        } else {
+            order.tipo.displayName.uppercase()
+        }
+        val doc = EscPosBuilder.buildKitchenTicket(
+            config = cfg,
+            orderNumber = order.numeroPedido,
+            destinationLabel = dest,
+            customerName = order.clienteNome,
+            items = order.items.map {
+                TicketItemLine(
+                    quantity = it.quantidade,
+                    name = it.nomeProduto,
+                    variations = it.variacoes,
+                    notes = it.observacao
+                )
+            }
+        )
+        _uiState.value = _uiState.value.copy(
+            previewDocument = doc,
+            printStatusMessage = null
+        )
+    }
+
+    fun executePrint() {
+        val doc = _uiState.value.previewDocument ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isPrinting = true, printStatusMessage = null)
+            val msg = when (val res = printerManager.printDocument(doc)) {
+                is PrintResult.Success -> res.message
+                is PrintResult.PreviewOnly -> res.message
+                is PrintResult.Failure -> res.error
+            }
+            _uiState.value = _uiState.value.copy(isPrinting = false, printStatusMessage = msg)
+        }
+    }
+
+    fun dismissPrintPreview() {
+        _uiState.value = _uiState.value.copy(previewDocument = null, printStatusMessage = null)
     }
 
     fun clearError() {

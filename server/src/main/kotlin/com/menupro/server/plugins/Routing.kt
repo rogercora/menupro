@@ -10,6 +10,7 @@ import com.menupro.server.routes.mesasExtrasRoutes
 import com.menupro.server.routes.mesasRoutes
 import com.menupro.server.routes.pedidosRoutes
 import com.menupro.server.routes.produtosRoutes
+import com.menupro.server.routes.segurancaRoutes
 import com.menupro.server.routes.usuariosRoutes
 import com.menupro.server.routes.variacoesRoutes
 import io.ktor.server.application.*
@@ -43,5 +44,6 @@ fun Application.configureRouting() {
         gorjetasRoutes()    // Pool de gorjetas (JWT + distribuição)
         feedbackRoutes()    // Feedback pós-pagamento (JWT + resumo gerente/admin)
         expedientesRoutes() // Fechamento de dia / turno e alertas de pendência
+        segurancaRoutes()   // Alertas Kiosk + saída híbrida (PIN equipe / Gerente)
     }
 }

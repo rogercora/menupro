@@ -178,9 +178,31 @@ object FeedbackPedido : UUIDTable("feedback_pedido") {
 object ConfiguracoesSistema : UUIDTable("configuracoes_sistema") {
     val lojaId = uuid("loja_id")
     val nomeEstabelecimento = varchar("nome_estabelecimento", 255).nullable()
+    val tentativasAntesAlertaGarcom = integer("tentativas_antes_alerta_garcom").default(2)
+    val tentativasAntesAlertaGerente = integer("tentativas_antes_alerta_gerente").default(4)
+    val mensagemBloqueioCliente = varchar("mensagem_bloqueio_cliente", 500).nullable()
     val permiteDescontoMaximoPercentual = decimal("permite_desconto_maximo_percentual", 5, 2).default(BigDecimal("20.00"))
     val gorjetaPadraoSugerida = integer("gorjeta_padrao_sugerida").default(10)
+    val integracoesJson = pgJsonb("integracoes_json").default("{}")
     val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
+    val updatedPor = uuid("updated_por").nullable()
+}
+
+// Alertas Seguranca table (Kiosk Mode tamper & exit attempts)
+object AlertasSeguranca : UUIDTable("alertas_seguranca") {
+    val lojaId = uuid("loja_id")
+    val mesaId = uuid("mesa_id").nullable()
+    val tabletId = varchar("tablet_id", 100).nullable()
+    val tipo = pgEnum("tipo", "tipo_alerta_seguranca")
+    val nivel = pgEnum("nivel", "nivel_alerta").default("aviso")
+    val descricao = text("descricao").nullable()
+    val tentativasAcumuladas = integer("tentativas_acumuladas").default(1)
+    val vistoPor = uuid("visto_por").nullable()
+    val horaVisto = timestamp("hora_visto").nullable()
+    val acaoTomada = text("acao_tomada").nullable()
+    val notificadoGarcom = bool("notificado_garcom").default(false)
+    val notificadoGerente = bool("notificado_gerente").default(false)
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
 }
 
 // Expedientes table (business-day / shift rollover & closing)

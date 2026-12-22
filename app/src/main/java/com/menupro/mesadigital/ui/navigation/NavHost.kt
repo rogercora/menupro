@@ -45,6 +45,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.menupro.mesadigital.data.model.UserProfile
 import com.menupro.mesadigital.ui.admin.AdminScreen
+import com.menupro.mesadigital.ui.admin.KioskSecurityScreen
+import com.menupro.mesadigital.ui.admin.PrinterSettingsScreen
+import com.menupro.mesadigital.ui.admin.TipsManagementScreen
 import com.menupro.mesadigital.ui.admin.UsersManagementScreen
 import com.menupro.mesadigital.ui.admin.TablesManagementScreen
 import com.menupro.mesadigital.ui.admin.ProductsManagementScreen
@@ -56,6 +59,7 @@ import com.menupro.mesadigital.ui.auth.LoginViewModel
 import com.menupro.mesadigital.ui.cart.CartScreen
 import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.cashier.CashierScreen
+import com.menupro.mesadigital.ui.cashier.TransactionsScreen
 import com.menupro.mesadigital.ui.kitchen.KitchenScreen
 import com.menupro.mesadigital.ui.manager.ManagerScreen
 import com.menupro.mesadigital.ui.mesa.MenuScreen
@@ -86,6 +90,7 @@ object Routes {
     const val WAITER_ORDER_MENU = "waiter_order_menu"
     const val WAITER_ORDER_CART = "waiter_order_cart"
     const val CASHIER = "cashier"
+    const val TRANSACTIONS = "transactions"
     const val MANAGER = "manager"
     const val ADMIN = "admin"
     
@@ -96,8 +101,11 @@ object Routes {
     const val ADMIN_CATEGORIES = "admin/categories"
     const val ADMIN_ORDERS = "admin/orders"
     const val ADMIN_FEEDBACK = "admin/feedback"
+    const val ADMIN_TIPS = "admin/tips"
     const val ADMIN_REPORTS = "admin/reports"
     const val ADMIN_SETTINGS = "admin/settings"
+    const val ADMIN_KIOSK = "admin/kiosk"
+    const val ADMIN_PRINTER = "admin/printer"
     const val ADMIN_MESA_PREVIEW = "admin/mesa_preview"
 }
 
@@ -198,6 +206,7 @@ fun MesaDigitalNavHost(
                 }
             }
 
+            val context = androidx.compose.ui.platform.LocalContext.current
             MenuScreen(
                 onNavigateToCart = {
                     navController.navigate(Routes.CART)
@@ -207,6 +216,10 @@ fun MesaDigitalNavHost(
                 },
                 onNavigateToOrders = {
                     navController.navigate(Routes.ORDERS)
+                },
+                onKioskExitAuthorized = {
+                    (context as? com.menupro.mesadigital.ui.MainActivity)?.exitKioskMode()
+                    performLogout()
                 },
                 cartViewModel = cartViewModel
             )
@@ -341,7 +354,18 @@ fun MesaDigitalNavHost(
                 onNavigateBack = {
                     navController.popBackStack()
                 },
+                onNavigateToTransactions = {
+                    navController.navigate(Routes.TRANSACTIONS)
+                },
                 onLogout = performLogout
+            )
+        }
+
+        composable(Routes.TRANSACTIONS) {
+            TransactionsScreen(
+                onNavigateBack = {
+                    navController.popBackStack()
+                }
             )
         }
         
@@ -354,11 +378,15 @@ fun MesaDigitalNavHost(
                 onNavigateToCategories = { navController.navigate(Routes.ADMIN_CATEGORIES) },
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
                 onNavigateToFeedback = { navController.navigate(Routes.ADMIN_FEEDBACK) },
+                onNavigateToTips = { navController.navigate(Routes.ADMIN_TIPS) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
+                onNavigateToKiosk = { navController.navigate(Routes.ADMIN_KIOSK) },
+                onNavigateToPrinter = { navController.navigate(Routes.ADMIN_PRINTER) },
                 onNavigateToKitchen = { navController.navigate(Routes.KITCHEN) },
                 onNavigateToWaiter = { navController.navigate(Routes.WAITER) },
                 onNavigateToCashier = { navController.navigate(Routes.CASHIER) },
+                onNavigateToTransactions = { navController.navigate(Routes.TRANSACTIONS) },
                 onNavigateToMesaPreview = { navController.navigate(Routes.ADMIN_MESA_PREVIEW) },
                 onNavigateToManager = { navController.navigate(Routes.MANAGER) },
                 onLogout = performLogout
@@ -525,6 +553,24 @@ fun MesaDigitalNavHost(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
+
+        composable(Routes.ADMIN_TIPS) {
+            TipsManagementScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.ADMIN_KIOSK) {
+            KioskSecurityScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.ADMIN_PRINTER) {
+            PrinterSettingsScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
         
         // Placeholder screens for the remaining admin routes
         composable(Routes.ADMIN_REPORTS) {
@@ -541,10 +587,14 @@ fun MesaDigitalNavHost(
                 onNavigateToKitchen = { navController.navigate(Routes.KITCHEN) },
                 onNavigateToWaiter = { navController.navigate(Routes.WAITER) },
                 onNavigateToCashier = { navController.navigate(Routes.CASHIER) },
+                onNavigateToTransactions = { navController.navigate(Routes.TRANSACTIONS) },
                 onNavigateToTables = { navController.navigate(Routes.ADMIN_TABLES) },
                 onNavigateToProducts = { navController.navigate(Routes.ADMIN_PRODUCTS) },
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
                 onNavigateToFeedback = { navController.navigate(Routes.ADMIN_FEEDBACK) },
+                onNavigateToTips = { navController.navigate(Routes.ADMIN_TIPS) },
+                onNavigateToKiosk = { navController.navigate(Routes.ADMIN_KIOSK) },
+                onNavigateToPrinter = { navController.navigate(Routes.ADMIN_PRINTER) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onNavigateBack = if (fromAdmin) { { navController.popBackStack() } } else null,
                 onLogout = performLogout

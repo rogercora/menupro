@@ -34,7 +34,8 @@ data class UserDto(
     val nome: String = "",
     val email: String = "",
     val perfil: String = "",
-    val ativo: Boolean = true
+    val ativo: Boolean = true,
+    val recebeGorjeta: Boolean = false
 )
 
 data class UsersUiState(
@@ -70,7 +71,8 @@ class UsersViewModel @Inject constructor(
                             nome = u.nome,
                             email = u.email,
                             perfil = u.perfil,
-                            ativo = u.ativo
+                            ativo = u.ativo,
+                            recebeGorjeta = u.recebeGorjeta
                         )
                     } ?: emptyList()
                     _uiState.value = _uiState.value.copy(
@@ -108,13 +110,13 @@ class UsersViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(showEditDialog = false, selectedUser = null)
     }
     
-    fun createUser(nome: String, email: String, senha: String, perfil: String) {
-        timber.log.Timber.d("createUser called: nome=$nome, email=$email, perfil=$perfil")
+    fun createUser(nome: String, email: String, senha: String, perfil: String, recebeGorjeta: Boolean) {
+        timber.log.Timber.d("createUser called: nome=$nome, email=$email, perfil=$perfil, recebeGorjeta=$recebeGorjeta")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
                 timber.log.Timber.d("Calling apiClient.createUser...")
-                val response = apiClient.createUser(nome, email, senha, perfil)
+                val response = apiClient.createUser(nome, email, senha, perfil, recebeGorjeta)
                 timber.log.Timber.d("createUser response: success=${response.success}, message=${response.message}, error=${response.error}")
                 if (response.success) {
                     timber.log.Timber.d("User created successfully, hiding dialog and reloading")
@@ -131,13 +133,13 @@ class UsersViewModel @Inject constructor(
         }
     }
     
-    fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean) {
-        timber.log.Timber.d("updateUser called: id=$id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo")
+    fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean, recebeGorjeta: Boolean) {
+        timber.log.Timber.d("updateUser called: id=$id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo, recebeGorjeta=$recebeGorjeta")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
                 timber.log.Timber.d("Calling apiClient.updateUser...")
-                val response = apiClient.updateUser(id, nome, email, perfil, ativo)
+                val response = apiClient.updateUser(id, nome, email, perfil, ativo, recebeGorjeta)
                 timber.log.Timber.d("updateUser response: success=${response.success}, message=${response.message}, error=${response.error}")
                 if (response.success) {
                     timber.log.Timber.d("User updated successfully, hiding dialog and reloading")
@@ -284,8 +286,8 @@ fun UsersManagementScreen(
         AddUserDialog(
             isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideAddDialog() },
-            onConfirm = { nome, email, senha, perfil ->
-                viewModel.createUser(nome, email, senha, perfil)
+            onConfirm = { nome, email, senha, perfil, recebeGorjeta ->
+                viewModel.createUser(nome, email, senha, perfil, recebeGorjeta)
             }
         )
     }
@@ -296,8 +298,8 @@ fun UsersManagementScreen(
             user = uiState.selectedUser!!,
             isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideEditDialog() },
-            onConfirm = { nome, email, perfil, ativo ->
-                viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo)
+            onConfirm = { nome, email, perfil, ativo, recebeGorjeta ->
+                viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo, recebeGorjeta)
             }
         )
     }
@@ -352,6 +354,18 @@ private fun UserCard(
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
                     )
+                    if (user.recebeGorjeta) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "GORJETA",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF81C784),
+                            modifier = Modifier
+                                .background(Color(0xFF4CAF50).copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                     if (!user.ativo) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
@@ -410,12 +424,13 @@ private fun UserCard(
 private fun AddUserDialog(
     isLoading: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (nome: String, email: String, senha: String, perfil: String) -> Unit
+    onConfirm: (nome: String, email: String, senha: String, perfil: String, recebeGorjeta: Boolean) -> Unit
 ) {
     var nome by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var senha by remember { mutableStateOf("") }
     var perfil by remember { mutableStateOf("garcom") }
+    var recebeGorjeta by remember { mutableStateOf(true) }
     var expanded by remember { mutableStateOf(false) }
     
     val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
@@ -484,16 +499,36 @@ private fun AddUserDialog(
                         perfis.forEach { p ->
                             DropdownMenuItem(
                                 text = { Text(getPerfilLabel(p), color = Color.White) },
-                                onClick = { perfil = p; expanded = false }
+                                onClick = {
+                                    perfil = p
+                                    recebeGorjeta = (p == "garcom")
+                                    expanded = false
+                                }
                             )
                         }
                     }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Recebe gorjeta", color = Color.White)
+                    Switch(
+                        checked = recebeGorjeta,
+                        onCheckedChange = { if (!isLoading) recebeGorjeta = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFF4CAF50)
+                        ),
+                        enabled = !isLoading
+                    )
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(nome, email, senha, perfil) },
+                onClick = { onConfirm(nome, email, senha, perfil, recebeGorjeta) },
                 enabled = nome.isNotBlank() && email.isNotBlank() && senha.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
@@ -522,12 +557,13 @@ private fun EditUserDialog(
     user: UserDto,
     isLoading: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (nome: String, email: String, perfil: String, ativo: Boolean) -> Unit
+    onConfirm: (nome: String, email: String, perfil: String, ativo: Boolean, recebeGorjeta: Boolean) -> Unit
 ) {
     var nome by remember { mutableStateOf(user.nome) }
     var email by remember { mutableStateOf(user.email) }
     var perfil by remember { mutableStateOf(user.perfil) }
     var ativo by remember { mutableStateOf(user.ativo) }
+    var recebeGorjeta by remember { mutableStateOf(user.recebeGorjeta) }
     var expanded by remember { mutableStateOf(false) }
     
     val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
@@ -592,25 +628,42 @@ private fun EditUserDialog(
                     }
                 }
                 Row(
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Ativo", color = Color.White)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
-                        checked = ativo, 
-                        onCheckedChange = { if (!isLoading) ativo = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFFFF6B35)
-                        ),
-                        enabled = !isLoading
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ativo", color = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = ativo,
+                            onCheckedChange = { if (!isLoading) ativo = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = Color(0xFFFF6B35)
+                            ),
+                            enabled = !isLoading
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Gorjeta", color = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = recebeGorjeta,
+                            onCheckedChange = { if (!isLoading) recebeGorjeta = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = Color(0xFF4CAF50)
+                            ),
+                            enabled = !isLoading
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(nome, email, perfil, ativo) },
+                onClick = { onConfirm(nome, email, perfil, ativo, recebeGorjeta) },
                 enabled = nome.isNotBlank() && email.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
