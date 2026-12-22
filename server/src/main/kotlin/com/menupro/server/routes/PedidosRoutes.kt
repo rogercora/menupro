@@ -87,6 +87,7 @@ fun Route.pedidosRoutes() {
 
                     val origemPedido = if (principal.getPerfil() == "garcom") "tablet_garcom" else "tablet_mesa"
                     val canApplyDiscount = principal.getPerfil() in setOf("caixa", "gerente", "admin")
+                    val creatorUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
 
                     val result = dbQuery {
                         // Resolve mesaId within store
@@ -237,6 +238,9 @@ fun Route.pedidosRoutes() {
                             it[valorTotal] = total
                             it[observacoesGerais] = request.observacoes?.takeIf { o -> o.isNotBlank() }
                             it[statusPagamento] = "pendente"
+                            if (principal.getPerfil() != "cliente_mesa") {
+                                it[garcomResponsavelId] = creatorUuid
+                            }
                             it[createdAt] = now
                         }
 
@@ -467,17 +471,23 @@ fun Route.pedidosRoutes() {
                         val existing = Pedidos.selectAll()
                             .where { (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }
                             .singleOrNull()
-                            ?: return@dbQuery HttpStatusCode.NotFound to "Pedido não encontrado"
+                            ?: return@dbQuery Triple(HttpStatusCode.NotFound, "Pedido não encontrado", null as Pair<String, Int>?)
 
                         val isWalkout = existing[Pedidos.observacoesGerais]?.contains("[PENDENCIA_EVASAO") == true
                         if (newStatus == "cancelado" && isWalkout) {
                             if (perfil !in setOf("gerente", "admin")) {
-                                return@dbQuery HttpStatusCode.Forbidden to
-                                    "Apenas Gerente ou Admin pode dar baixa em conta sem pagamento."
+                                return@dbQuery Triple(
+                                    HttpStatusCode.Forbidden,
+                                    "Apenas Gerente ou Admin pode dar baixa em conta sem pagamento.",
+                                    null
+                                )
                             }
                             if (cancelReason.isNullOrBlank()) {
-                                return@dbQuery HttpStatusCode.BadRequest to
-                                    "Informe o motivo da baixa da conta sem pagamento."
+                                return@dbQuery Triple(
+                                    HttpStatusCode.BadRequest,
+                                    "Informe o motivo da baixa da conta sem pagamento.",
+                                    null
+                                )
                             }
                         }
 
@@ -485,14 +495,21 @@ fun Route.pedidosRoutes() {
                         Pedidos.update({ (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }) {
                             it[status] = newStatus
                             when (newStatus) {
-                                "em_preparo" -> it[horaInicioPreparo] = now
-                                "pronto" -> it[horaPronto] = now
+                                "em_preparo" -> {
+                                    it[horaInicioPreparo] = now
+                                    it[cheffResponsavelId] = userUuid
+                                }
+                                "pronto" -> {
+                                    it[horaPronto] = now
+                                    it[cheffResponsavelId] = existing[Pedidos.cheffResponsavelId] ?: userUuid
+                                }
                                 "entregue" -> it[horaEntregue] = now
                                 "cancelado" -> {
                                     if (cancelReason != null) {
                                         it[motivoCancelamento] = cancelReason
                                     }
                                     it[statusPagamento] = "cancelado"
+                                    it[canceladoPor] = userUuid
                                 }
                             }
                         }
@@ -520,10 +537,10 @@ fun Route.pedidosRoutes() {
                             }
                         }
 
-                        HttpStatusCode.OK to "ok"
+                        Triple(HttpStatusCode.OK, "ok", existing[Pedidos.tipo] to existing[Pedidos.numeroPedido])
                     }
 
-                    val (httpStatus, outcomeMsg) = outcome
+                    val (httpStatus, outcomeMsg, orderInfo) = outcome
                     if (httpStatus != HttpStatusCode.OK) {
                         call.respond(
                             httpStatus,
@@ -543,6 +560,31 @@ fun Route.pedidosRoutes() {
                             )
                         )
                     )
+                    if (orderInfo?.first == "delivery") {
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(
+                                type = "delivery_updated",
+                                lojaId = lojaUuid.toString(),
+                                payload = mapOf("pedidoId" to pedidoUuid.toString(), "status" to newStatus)
+                            ),
+                            targetRoles = setOf("caixa", "gerente", "admin")
+                        )
+                        if (newStatus == "pronto") {
+                            RealtimeHub.broadcast(
+                                lojaId = lojaUuid.toString(),
+                                event = RealtimeEvent(
+                                    type = "delivery_ready_for_pickup",
+                                    lojaId = lojaUuid.toString(),
+                                    payload = mapOf(
+                                        "pedidoId" to pedidoUuid.toString(),
+                                        "numeroPedido" to orderInfo.second.toString(),
+                                        "cheffNome" to userNome
+                                    )
+                                )
+                            )
+                        }
+                    }
 
                     call.respond(
                         ApiResponse(

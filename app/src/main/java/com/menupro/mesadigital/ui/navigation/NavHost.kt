@@ -60,11 +60,13 @@ import com.menupro.mesadigital.ui.cart.CartScreen
 import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.cashier.CashierScreen
 import com.menupro.mesadigital.ui.cashier.TransactionsScreen
+import com.menupro.mesadigital.ui.delivery.DeliveryScreen
 import com.menupro.mesadigital.ui.kitchen.KitchenScreen
 import com.menupro.mesadigital.ui.manager.ManagerScreen
 import com.menupro.mesadigital.ui.mesa.MenuScreen
 import com.menupro.mesadigital.ui.mesa.MenuViewModel
 import com.menupro.mesadigital.ui.mesa.WelcomeScreen
+import com.menupro.mesadigital.ui.reservations.ReservationsScreen
 import com.menupro.mesadigital.ui.waiter.WaiterScreen
 import kotlinx.coroutines.launch
 
@@ -91,6 +93,8 @@ object Routes {
     const val WAITER_ORDER_CART = "waiter_order_cart"
     const val CASHIER = "cashier"
     const val TRANSACTIONS = "transactions"
+    const val RESERVATIONS = "reservations"
+    const val DELIVERY = "delivery"
     const val MANAGER = "manager"
     const val ADMIN = "admin"
     
@@ -284,6 +288,9 @@ fun MesaDigitalNavHost(
                 onNavigateBack = {
                     navController.popBackStack()
                 },
+                onNavigateToReservations = {
+                    navController.navigate(Routes.RESERVATIONS)
+                },
                 onLogout = performLogout,
                 onFazerPedido = { mesaNumero, clienteNome ->
                     val encoded = clienteNome?.let { java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
@@ -357,12 +364,34 @@ fun MesaDigitalNavHost(
                 onNavigateToTransactions = {
                     navController.navigate(Routes.TRANSACTIONS)
                 },
+                onNavigateToReservations = {
+                    navController.navigate(Routes.RESERVATIONS)
+                },
+                onNavigateToDelivery = {
+                    navController.navigate(Routes.DELIVERY)
+                },
                 onLogout = performLogout
             )
         }
 
         composable(Routes.TRANSACTIONS) {
             TransactionsScreen(
+                onNavigateBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Routes.RESERVATIONS) {
+            ReservationsScreen(
+                onNavigateBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Routes.DELIVERY) {
+            DeliveryScreen(
                 onNavigateBack = {
                     navController.popBackStack()
                 }
@@ -387,6 +416,8 @@ fun MesaDigitalNavHost(
                 onNavigateToWaiter = { navController.navigate(Routes.WAITER) },
                 onNavigateToCashier = { navController.navigate(Routes.CASHIER) },
                 onNavigateToTransactions = { navController.navigate(Routes.TRANSACTIONS) },
+                onNavigateToReservations = { navController.navigate(Routes.RESERVATIONS) },
+                onNavigateToDelivery = { navController.navigate(Routes.DELIVERY) },
                 onNavigateToMesaPreview = { navController.navigate(Routes.ADMIN_MESA_PREVIEW) },
                 onNavigateToManager = { navController.navigate(Routes.MANAGER) },
                 onLogout = performLogout
@@ -588,6 +619,8 @@ fun MesaDigitalNavHost(
                 onNavigateToWaiter = { navController.navigate(Routes.WAITER) },
                 onNavigateToCashier = { navController.navigate(Routes.CASHIER) },
                 onNavigateToTransactions = { navController.navigate(Routes.TRANSACTIONS) },
+                onNavigateToReservations = { navController.navigate(Routes.RESERVATIONS) },
+                onNavigateToDelivery = { navController.navigate(Routes.DELIVERY) },
                 onNavigateToTables = { navController.navigate(Routes.ADMIN_TABLES) },
                 onNavigateToProducts = { navController.navigate(Routes.ADMIN_PRODUCTS) },
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },

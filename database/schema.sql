@@ -605,6 +605,30 @@ CREATE TABLE IF NOT EXISTS expedientes (
 CREATE INDEX IF NOT EXISTS idx_expedientes_loja_aberto ON expedientes(loja_id, aberto_em DESC);
 
 -- =====================================================
+-- 25. TABELA: CLIENTES_DELIVERY (Cadastro & autopreenchimento)
+-- =====================================================
+CREATE TABLE IF NOT EXISTS clientes_delivery (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+    telefone VARCHAR(30) NOT NULL,
+    telefone_normalizado VARCHAR(20) NOT NULL,
+    nome VARCHAR(255) NOT NULL,
+    cep VARCHAR(20),
+    rua VARCHAR(255) NOT NULL,
+    numero VARCHAR(30) NOT NULL,
+    bairro VARCHAR(120),
+    complemento VARCHAR(150),
+    referencia VARCHAR(255),
+    ultimo_pedido_em TIMESTAMP,
+    total_pedidos INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_clientes_delivery_loja_tel UNIQUE (loja_id, telefone_normalizado)
+);
+
+CREATE INDEX IF NOT EXISTS idx_clientes_delivery_loja_nome ON clientes_delivery(loja_id, nome);
+
+-- =====================================================
 -- FUNÇÕES E TRIGGERS
 -- =====================================================
 

@@ -348,5 +348,60 @@ object EscPosBuilder {
             paperWidthCols = cols
         )
     }
+
+    fun buildDeliveryCourierTicket(
+        config: PrinterConfig,
+        orderNumber: Int,
+        originLabel: String,
+        customerName: String,
+        customerPhone: String?,
+        address: String,
+        courierName: String?,
+        items: List<TicketItemLine>,
+        subtotal: Double,
+        deliveryFee: Double,
+        total: Double,
+        paymentInstruction: String,
+        notes: String? = null
+    ): EscPosDocument {
+        val cols = if (config.paperWidthCols <= 32) 32 else 48
+        val w = Writer(cols)
+
+        w.centerBold(config.storeHeader)
+        w.centerBold("ETIQUETA DE ENTREGA", doubleHeight = true)
+        w.divider('=')
+        w.pair("PEDIDO #$orderNumber", originLabel.uppercase(), bold = true)
+        w.line("Cliente: $customerName", bold = true)
+        if (!customerPhone.isNullOrBlank()) w.line("Tel: $customerPhone")
+        w.wrapped("End: $address", bold = true)
+        if (!courierName.isNullOrBlank()) w.line("Entregador: $courierName")
+        w.line("Impresso: ${nowFormatted()}")
+        w.divider('-')
+
+        items.forEach { item ->
+            w.wrapped("${item.quantity}x ${item.name}", bold = true)
+            if (!item.notes.isNullOrBlank()) w.wrapped("OBS: ${item.notes}", indent = "   * ")
+        }
+
+        if (!notes.isNullOrBlank()) {
+            w.divider('-')
+            w.wrapped("OBS GERAL: $notes")
+        }
+
+        w.divider('-')
+        w.pair("Subtotal", money(subtotal))
+        w.pair("Taxa entrega", money(deliveryFee))
+        w.pair("TOTAL", money(total), bold = true)
+        w.divider('!')
+        w.centerBold(paymentInstruction)
+        w.divider('!')
+
+        return EscPosDocument(
+            title = "Etiqueta Entrega - Pedido #$orderNumber",
+            bytes = w.finish(config.autoCut),
+            previewText = w.preview.toString(),
+            paperWidthCols = cols
+        )
+    }
 }
 

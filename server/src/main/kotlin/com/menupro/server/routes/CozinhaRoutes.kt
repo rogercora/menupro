@@ -7,6 +7,8 @@ import com.menupro.server.models.VariacaoSelecionadaDTO
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
 import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.getNome
+import com.menupro.server.plugins.getUserId
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -122,6 +124,8 @@ fun Route.cozinhaRoutes() {
             patch("/{id}/status") {
                 val principal = call.requireRoles("cheff", "garcom", "gerente", "admin") ?: return@patch
                 val lojaUuid = UUID.fromString(principal.getLojaId())
+                val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+                val userNome = principal.getNome()
                 val orderUUID = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@patch call.respond(
                         HttpStatusCode.BadRequest,
@@ -138,51 +142,106 @@ fun Route.cozinhaRoutes() {
                         return@patch
                     }
 
-                    val updated = dbQuery {
+                    val outcome = dbQuery {
+                        val existing = Pedidos.selectAll()
+                            .where { (Pedidos.id eq orderUUID) and (Pedidos.lojaId eq lojaUuid) }
+                            .singleOrNull()
+                            ?: return@dbQuery Triple(HttpStatusCode.NotFound, "Pedido não encontrado", null as Pair<String, Int>?)
+
+                        if (existing[Pedidos.tipo] == "delivery" && request.status == "entregue") {
+                            return@dbQuery Triple(
+                                HttpStatusCode.Conflict,
+                                "Pedidos Delivery devem ser despachados e concluídos no módulo Delivery.",
+                                null
+                            )
+                        }
+
                         val now = Instant.now()
-                        val count = Pedidos.update({ (Pedidos.id eq orderUUID) and (Pedidos.lojaId eq lojaUuid) }) {
+                        Pedidos.update({ (Pedidos.id eq orderUUID) and (Pedidos.lojaId eq lojaUuid) }) {
                             it[status] = request.status
                             when (request.status) {
-                                "em_preparo" -> it[horaInicioPreparo] = now
-                                "pronto" -> it[horaPronto] = now
+                                "em_preparo" -> {
+                                    it[horaInicioPreparo] = now
+                                    it[cheffResponsavelId] = userUuid
+                                }
+                                "pronto" -> {
+                                    it[horaPronto] = now
+                                    it[cheffResponsavelId] = existing[Pedidos.cheffResponsavelId] ?: userUuid
+                                }
                                 "entregue" -> it[horaEntregue] = now
+                                "cancelado" -> it[canceladoPor] = userUuid
                             }
                         }
 
-                        if (count > 0) {
-                            ItensPedido.update({ ItensPedido.pedidoId eq orderUUID }) {
-                                it[statusItem] = request.status
-                            }
+                        ItensPedido.update({ ItensPedido.pedidoId eq orderUUID }) {
+                            it[statusItem] = request.status
                         }
-                        count > 0
+
+                        Triple(
+                            HttpStatusCode.OK,
+                            existing[Pedidos.clienteNome] ?: "Cliente",
+                            existing[Pedidos.tipo] to existing[Pedidos.numeroPedido]
+                        )
                     }
 
-                    if (updated) {
+                    val (httpStatus, clienteNome, orderInfo) = outcome
+                    if (httpStatus != HttpStatusCode.OK) {
+                        call.respond(
+                            httpStatus,
+                            ApiResponse<Map<String, String>>(success = false, error = clienteNome)
+                        )
+                        return@patch
+                    }
+
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(
+                            type = "order_status_updated",
+                            lojaId = lojaUuid.toString(),
+                            payload = mapOf(
+                                "pedidoId" to orderUUID.toString(),
+                                "status" to request.status
+                            )
+                        )
+                    )
+
+                    if (orderInfo?.first == "delivery") {
                         RealtimeHub.broadcast(
                             lojaId = lojaUuid.toString(),
                             event = RealtimeEvent(
-                                type = "order_status_updated",
+                                type = "delivery_updated",
                                 lojaId = lojaUuid.toString(),
                                 payload = mapOf(
                                     "pedidoId" to orderUUID.toString(),
                                     "status" to request.status
                                 )
+                            ),
+                            targetRoles = setOf("caixa", "gerente", "admin")
+                        )
+                        if (request.status == "pronto") {
+                            RealtimeHub.broadcast(
+                                lojaId = lojaUuid.toString(),
+                                event = RealtimeEvent(
+                                    type = "delivery_ready_for_pickup",
+                                    lojaId = lojaUuid.toString(),
+                                    payload = mapOf(
+                                        "pedidoId" to orderUUID.toString(),
+                                        "numeroPedido" to orderInfo.second.toString(),
+                                        "clienteNome" to clienteNome,
+                                        "cheffNome" to userNome
+                                    )
+                                )
                             )
-                        )
-
-                        call.respond(
-                            ApiResponse(
-                                success = true,
-                                data = mapOf("orderId" to orderUUID.toString(), "status" to request.status),
-                                message = "Status atualizado com sucesso"
-                            )
-                        )
-                    } else {
-                        call.respond(
-                            HttpStatusCode.NotFound,
-                            ApiResponse<Map<String, String>>(success = false, error = "Pedido não encontrado")
-                        )
+                        }
                     }
+
+                    call.respond(
+                        ApiResponse(
+                            success = true,
+                            data = mapOf("orderId" to orderUUID.toString(), "status" to request.status),
+                            message = "Status atualizado com sucesso"
+                        )
+                    )
                 } catch (e: Exception) {
                     call.application.log.error("Error updating order status", e)
                     call.respond(

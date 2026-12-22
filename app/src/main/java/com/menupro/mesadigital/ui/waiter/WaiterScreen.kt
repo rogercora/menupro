@@ -38,6 +38,7 @@ data class TableStatus(
 @Composable
 fun WaiterScreen(
     onNavigateBack: () -> Unit = {},
+    onNavigateToReservations: () -> Unit = {},
     onLogout: () -> Unit,
     onFazerPedido: (mesaNumero: Int, clienteNome: String?) -> Unit = { _, _ -> },
     viewModel: WaiterViewModel = hiltViewModel()
@@ -81,6 +82,17 @@ fun WaiterScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = onNavigateToReservations) {
+                        Icon(
+                            Icons.Default.EventSeat,
+                            contentDescription = null,
+                            tint = Color(0xFF90CAF9),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Reservas", color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
+                    }
+
                     // Filter for tables calling waiter
                     if (uiState.tables.any { it.chamandoGarcom }) {
                         Badge(

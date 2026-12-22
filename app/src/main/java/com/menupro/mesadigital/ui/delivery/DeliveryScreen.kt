@@ -1,0 +1,1952 @@
+package com.menupro.mesadigital.ui.delivery
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.data.model.Product
+import com.menupro.mesadigital.data.model.ProductVariation
+import com.menupro.mesadigital.data.model.SelectedVariation
+import com.menupro.mesadigital.data.model.VariationOption
+import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.CategoriaApi
+import com.menupro.mesadigital.network.ClienteDeliveryApi
+import com.menupro.mesadigital.network.CriarDeliveryPedidoBody
+import com.menupro.mesadigital.network.DeliveryItemRequestBody
+import com.menupro.mesadigital.network.DeliveryRotaApi
+import com.menupro.mesadigital.network.EnderecoEstruturadoBody
+import com.menupro.mesadigital.network.EntregadorApi
+import com.menupro.mesadigital.network.ProdutoApi
+import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.network.SalvarEntregadorBody
+import com.menupro.mesadigital.network.VariacaoRequest
+import com.menupro.mesadigital.printer.EscPosBuilder
+import com.menupro.mesadigital.printer.EscPosDocument
+import com.menupro.mesadigital.printer.PrintResult
+import com.menupro.mesadigital.printer.PrinterConfig
+import com.menupro.mesadigital.printer.ThermalPrinterManager
+import com.menupro.mesadigital.printer.TicketItemLine
+import com.menupro.mesadigital.ui.mesa.ProductCustomizationDialog
+import com.menupro.mesadigital.ui.printer.PrintPreviewDialog
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.text.Normalizer
+import java.text.NumberFormat
+import java.util.Locale
+import javax.inject.Inject
+
+data class DeliveryUiState(
+    val isLoading: Boolean = false,
+    val selectedFiltro: String = "ativas",
+    val rotas: List<DeliveryRotaApi> = emptyList(),
+    val entregadores: List<EntregadorApi> = emptyList(),
+    val categorias: List<CategoriaApi> = emptyList(),
+    val produtos: List<ProdutoApi> = emptyList(),
+    val customerSuggestions: List<ClienteDeliveryApi> = emptyList(),
+    val isSearchingCustomer: Boolean = false,
+    val showNewOrderDialog: Boolean = false,
+    val showCourierDialog: Boolean = false,
+    val editingCourier: EntregadorApi? = null,
+    val dispatchingRota: DeliveryRotaApi? = null,
+    val completingRota: DeliveryRotaApi? = null,
+    val printerConfig: PrinterConfig = PrinterConfig(),
+    val previewDocument: EscPosDocument? = null,
+    val isPrinting: Boolean = false,
+    val printStatusMessage: String? = null,
+    val successMessage: String? = null,
+    val error: String? = null
+)
+
+@HiltViewModel
+class DeliveryViewModel @Inject constructor(
+    private val apiClient: ApiClient,
+    private val realtimeClient: RealtimeClient,
+    private val printerManager: ThermalPrinterManager
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(DeliveryUiState())
+    val uiState: StateFlow<DeliveryUiState> = _uiState.asStateFlow()
+    private var customerSearchJob: Job? = null
+
+    init {
+        loadAll()
+        viewModelScope.launch {
+            printerManager.preferences.configFlow.collect { cfg ->
+                _uiState.value = _uiState.value.copy(printerConfig = cfg)
+            }
+        }
+        viewModelScope.launch {
+            realtimeClient.events.collect { event ->
+                when (event.type) {
+                    "delivery_ready_for_pickup" -> {
+                        val num = event.payload["numeroPedido"]
+                        val msg = if (!num.isNullOrBlank()) {
+                            "Pedido #$num pronto na Cozinha! Liberado para retirada/despacho."
+                        } else {
+                            "Pedido Delivery pronto na Cozinha! Liberado para retirada/despacho."
+                        }
+                        _uiState.value = _uiState.value.copy(successMessage = msg)
+                        loadAll()
+                    }
+                    "delivery_updated", "order_created", "order_status_updated", "payment_registered" -> {
+                        loadAll()
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadAll(filtro: String = _uiState.value.selectedFiltro) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, selectedFiltro = filtro, error = null)
+            val (rotasResp, couriersResp, catsResp, prodsResp) = coroutineScope {
+                val r = async { apiClient.getDeliveryRoutes(filtro) }
+                val c = async { apiClient.getCouriers() }
+                val k = async { apiClient.getCategories() }
+                val p = async { apiClient.getProducts() }
+                listOf(r.await(), c.await(), k.await(), p.await())
+            }
+            @Suppress("UNCHECKED_CAST")
+            val rData = rotasResp as com.menupro.mesadigital.network.ApiResponse<List<DeliveryRotaApi>>
+            @Suppress("UNCHECKED_CAST")
+            val cData = couriersResp as com.menupro.mesadigital.network.ApiResponse<List<EntregadorApi>>
+            @Suppress("UNCHECKED_CAST")
+            val kData = catsResp as com.menupro.mesadigital.network.ApiResponse<List<CategoriaApi>>
+            @Suppress("UNCHECKED_CAST")
+            val pData = prodsResp as com.menupro.mesadigital.network.ApiResponse<List<ProdutoApi>>
+
+            val sortedCats = kData.data.orEmpty()
+                .filter { it.ativa }
+                .sortedWith(compareBy<CategoriaApi> { it.ordemExibicao }.thenBy { it.nome.lowercase() })
+            val catOrderMap = sortedCats.mapIndexed { idx, cat -> cat.id to idx }.toMap()
+            val sortedProds = pData.data.orEmpty()
+                .filter { it.disponivel }
+                .sortedWith(
+                    compareBy<ProdutoApi> { catOrderMap[it.categoriaId] ?: Int.MAX_VALUE }
+                        .thenByDescending { it.destaque }
+                        .thenBy { it.nome.lowercase() }
+                )
+
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                rotas = rData.data.orEmpty(),
+                entregadores = cData.data.orEmpty(),
+                categorias = sortedCats,
+                produtos = sortedProds,
+                error = if (!rData.success) rData.error else null
+            )
+        }
+    }
+
+    fun searchCustomers(query: String) {
+        customerSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length < 3) {
+            _uiState.value = _uiState.value.copy(customerSuggestions = emptyList(), isSearchingCustomer = false)
+            return
+        }
+        customerSearchJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSearchingCustomer = true)
+            delay(250)
+            val resp = apiClient.searchDeliveryCustomers(trimmed)
+            _uiState.value = _uiState.value.copy(
+                customerSuggestions = if (resp.success) resp.data.orEmpty() else emptyList(),
+                isSearchingCustomer = false
+            )
+        }
+    }
+
+    fun clearCustomerSuggestions() {
+        customerSearchJob?.cancel()
+        _uiState.value = _uiState.value.copy(customerSuggestions = emptyList(), isSearchingCustomer = false)
+    }
+
+    fun createDeliveryOrder(body: CriarDeliveryPedidoBody) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            val resp = apiClient.createDeliveryOrder(body)
+            if (resp.success) {
+                clearCustomerSuggestions()
+                _uiState.value = _uiState.value.copy(showNewOrderDialog = false, successMessage = resp.message ?: "Pedido Delivery criado!")
+                loadAll()
+            } else {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao criar delivery")
+            }
+        }
+    }
+
+    fun saveCourier(editingId: String?, body: SalvarEntregadorBody) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            val resp = if (editingId == null) apiClient.createCourier(body) else apiClient.updateCourier(editingId, body)
+            if (resp.success) {
+                _uiState.value = _uiState.value.copy(showCourierDialog = false, editingCourier = null, successMessage = resp.message ?: "Entregador salvo!")
+                loadAll()
+            } else {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao salvar entregador")
+            }
+        }
+    }
+
+    fun toggleCourierAvailability(id: String, available: Boolean) {
+        viewModelScope.launch {
+            val resp = apiClient.toggleCourierAvailability(id, available)
+            if (resp.success) loadAll() else _uiState.value = _uiState.value.copy(error = resp.error ?: "Erro ao atualizar")
+        }
+    }
+
+    fun dispatch(rotaId: String, entregadorId: String?) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            val resp = apiClient.dispatchDeliveryRoute(rotaId, entregadorId)
+            if (resp.success) {
+                _uiState.value = _uiState.value.copy(dispatchingRota = null, successMessage = resp.message ?: "Despachado!")
+                loadAll()
+            } else {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao despachar")
+            }
+        }
+    }
+
+    fun complete(rotaId: String, confirmarPagamento: Boolean, formaReal: String?, gorjeta: Double) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            val resp = apiClient.completeDeliveryRoute(rotaId, confirmarPagamento, formaReal, gorjeta)
+            if (resp.success) {
+                _uiState.value = _uiState.value.copy(completingRota = null, successMessage = resp.message ?: "Entrega concluída!")
+                loadAll()
+            } else {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao concluir entrega")
+            }
+        }
+    }
+
+    fun cancel(rotaId: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            val resp = apiClient.cancelDeliveryRoute(rotaId)
+            if (resp.success) {
+                _uiState.value = _uiState.value.copy(successMessage = resp.message ?: "Cancelado!")
+                loadAll()
+            } else {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao cancelar")
+            }
+        }
+    }
+
+    fun openCourierLabelPreview(rota: DeliveryRotaApi) {
+        val doc = EscPosBuilder.buildDeliveryCourierTicket(
+            config = _uiState.value.printerConfig,
+            orderNumber = rota.numeroPedido,
+            originLabel = deliveryOriginLabel(rota.origem),
+            customerName = rota.clienteNome,
+            customerPhone = rota.clienteTelefone,
+            address = rota.enderecoEntrega,
+            courierName = rota.entregadorNome ?: if (rota.entregaExterna) "Entregador do App" else null,
+            items = rota.itens.map {
+                TicketItemLine(
+                    quantity = it.quantidade,
+                    name = it.nomeProduto,
+                    variations = it.variacoes.map { v -> "${v.nomeVariacao}: ${v.nomeOpcao}" },
+                    notes = it.observacao
+                )
+            },
+            subtotal = rota.subtotal,
+            deliveryFee = rota.taxaEntrega,
+            total = rota.total,
+            paymentInstruction = rota.instrucaoPagamento,
+            notes = rota.observacoes
+        )
+        _uiState.value = _uiState.value.copy(previewDocument = doc, printStatusMessage = null)
+    }
+
+    fun executePrint() {
+        val doc = _uiState.value.previewDocument ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isPrinting = true, printStatusMessage = null)
+            val msg = when (val res = printerManager.printDocument(doc)) {
+                is PrintResult.Success -> res.message
+                is PrintResult.PreviewOnly -> res.message
+                is PrintResult.Failure -> res.error
+            }
+            _uiState.value = _uiState.value.copy(isPrinting = false, printStatusMessage = msg)
+        }
+    }
+
+    fun setShowNewOrderDialog(show: Boolean) {
+        if (!show) clearCustomerSuggestions()
+        _uiState.value = _uiState.value.copy(showNewOrderDialog = show)
+    }
+    fun openCourierDialog(courier: EntregadorApi? = null) { _uiState.value = _uiState.value.copy(showCourierDialog = true, editingCourier = courier) }
+    fun closeCourierDialog() { _uiState.value = _uiState.value.copy(showCourierDialog = false, editingCourier = null) }
+    fun openDispatchDialog(rota: DeliveryRotaApi) { _uiState.value = _uiState.value.copy(dispatchingRota = rota) }
+    fun closeDispatchDialog() { _uiState.value = _uiState.value.copy(dispatchingRota = null) }
+    fun openCompleteDialog(rota: DeliveryRotaApi) { _uiState.value = _uiState.value.copy(completingRota = rota) }
+    fun closeCompleteDialog() { _uiState.value = _uiState.value.copy(completingRota = null) }
+    fun dismissPreview() { _uiState.value = _uiState.value.copy(previewDocument = null, printStatusMessage = null) }
+    fun clearMessages() { _uiState.value = _uiState.value.copy(successMessage = null, error = null) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DeliveryScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: DeliveryViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.error, uiState.successMessage) {
+        uiState.successMessage?.let { snackbarHostState.showSnackbar(it); viewModel.clearMessages() }
+        uiState.error?.let { snackbarHostState.showSnackbar(it); viewModel.clearMessages() }
+    }
+
+    if (uiState.showNewOrderDialog) {
+        NewDeliveryOrderFullScreen(
+            categorias = uiState.categorias,
+            produtos = uiState.produtos,
+            customerSuggestions = uiState.customerSuggestions,
+            isSearchingCustomer = uiState.isSearchingCustomer,
+            currencyFormat = currencyFormat,
+            isLoading = uiState.isLoading,
+            snackbarHostState = snackbarHostState,
+            onSearchCustomer = { viewModel.searchCustomers(it) },
+            onClearSuggestions = { viewModel.clearCustomerSuggestions() },
+            onDismiss = { if (!uiState.isLoading) viewModel.setShowNewOrderDialog(false) },
+            onConfirm = { viewModel.createDeliveryOrder(it) }
+        )
+        return
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Delivery & Entregadores", fontWeight = FontWeight.Bold)
+                        Text("Pagamento na entrega, maquininha, PIX e apps", fontSize = 12.sp, color = Color.Gray)
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.loadAll() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF1A1A1A),
+                    titleContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White
+                )
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { if (selectedTab == 0) viewModel.setShowNewOrderDialog(true) else viewModel.openCourierDialog(null) },
+                containerColor = Color(0xFFFF6B35),
+                contentColor = Color.White,
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text(if (selectedTab == 0) "Novo Delivery" else "Novo Entregador", fontWeight = FontWeight.Bold) }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xFF1A1A1A), Color(0xFF121212))))
+                .padding(padding)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = Color.White.copy(alpha = 0.06f),
+                contentColor = Color(0xFFFF6B35)
+            ) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Entregas (${uiState.rotas.size})") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Entregadores (${uiState.entregadores.size})") })
+            }
+
+            if (selectedTab == 0) {
+                var selectedCourierFilter by remember { mutableStateOf<String?>(null) }
+                val filtros = listOf(
+                    "ativas" to "Ativas",
+                    "prontos" to "Prontos",
+                    "aguardando" to "Aguardando",
+                    "saiu_para_entrega" to "Em Entrega",
+                    "concluida" to "Concluídas",
+                    "todas" to "Todas"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    filtros.forEach { (key, label) ->
+                        FilterChip(
+                            selected = uiState.selectedFiltro == key,
+                            onClick = { viewModel.loadAll(key) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                // Courier filter row to track orders per courier easily
+                val hasExternal = uiState.rotas.any { it.entregaExterna }
+                val courierChips = uiState.entregadores.filter { c -> c.ativo || uiState.rotas.any { it.entregadorId == c.id } }
+                if (courierChips.isNotEmpty() || hasExternal) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedCourierFilter == null,
+                            onClick = { selectedCourierFilter = null },
+                            label = { Text("Todos Entregadores (${uiState.rotas.size})", fontSize = 11.sp) }
+                        )
+                        if (hasExternal) {
+                            val extCount = uiState.rotas.count { it.entregaExterna }
+                            FilterChip(
+                                selected = selectedCourierFilter == "EXTERNO",
+                                onClick = { selectedCourierFilter = "EXTERNO" },
+                                label = { Text("App Externo ($extCount)", fontSize = 11.sp) }
+                            )
+                        }
+                        courierChips.forEach { c ->
+                            val cnt = uiState.rotas.count { it.entregadorId == c.id }
+                            FilterChip(
+                                selected = selectedCourierFilter == c.id,
+                                onClick = { selectedCourierFilter = c.id },
+                                label = { Text("${c.nome} ($cnt)", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+
+                val displayedRotas = remember(uiState.rotas, selectedCourierFilter) {
+                    when (selectedCourierFilter) {
+                        null -> uiState.rotas
+                        "EXTERNO" -> uiState.rotas.filter { it.entregaExterna }
+                        else -> uiState.rotas.filter { it.entregadorId == selectedCourierFilter }
+                    }
+                }
+
+                if (displayedRotas.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.DeliveryDining, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(56.dp))
+                            Text("Nenhuma entrega neste filtro.", color = Color.Gray)
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 84.dp)
+                    ) {
+                        items(displayedRotas, key = { it.id }) { rota ->
+                            DeliveryRouteCard(
+                                rota = rota,
+                                currencyFormat = currencyFormat,
+                                onPrintLabel = { viewModel.openCourierLabelPreview(rota) },
+                                onDispatch = { viewModel.openDispatchDialog(rota) },
+                                onComplete = { viewModel.openCompleteDialog(rota) },
+                                onCancel = { viewModel.cancel(rota.id) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (uiState.entregadores.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Nenhum entregador cadastrado.", color = Color.Gray)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 84.dp)
+                    ) {
+                        items(uiState.entregadores, key = { it.id }) { courier ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.08f)),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(courier.nome, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                            Surface(
+                                                color = if (courier.disponivel) Color(0xFF4CAF50).copy(alpha = 0.2f) else Color(0xFFFF9800).copy(alpha = 0.2f),
+                                                shape = RoundedCornerShape(4.dp)
+                                            ) {
+                                                Text(
+                                                    if (courier.disponivel) "DISPONÍVEL" else "EM ROTA",
+                                                    color = if (courier.disponivel) Color(0xFF81C784) else Color(0xFFFFCC80),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            buildString {
+                                                append("Tel: ${courier.telefone}")
+                                                if (!courier.tipoVeiculo.isNullOrBlank()) append(" • ${courier.tipoVeiculo}")
+                                                if (!courier.placaVeiculo.isNullOrBlank()) append(" (${courier.placaVeiculo})")
+                                            },
+                                            color = Color.LightGray,
+                                            fontSize = 12.sp
+                                        )
+                                        if (!courier.pixChave.isNullOrBlank()) {
+                                            Text("PIX: ${courier.pixChave}", color = Color(0xFF00BCD4), fontSize = 11.sp)
+                                        }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Switch(
+                                            checked = courier.disponivel,
+                                            onCheckedChange = { viewModel.toggleCourierAvailability(courier.id, it) }
+                                        )
+                                        IconButton(onClick = { viewModel.openCourierDialog(courier) }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Editar", tint = Color(0xFFFF6B35))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (uiState.showCourierDialog) {
+        CourierFormDialog(
+            editing = uiState.editingCourier,
+            isLoading = uiState.isLoading,
+            onDismiss = { if (!uiState.isLoading) viewModel.closeCourierDialog() },
+            onConfirm = { viewModel.saveCourier(uiState.editingCourier?.id, it) }
+        )
+    }
+
+    uiState.dispatchingRota?.let { rota ->
+        DispatchDeliveryDialog(
+            rota = rota,
+            couriers = uiState.entregadores.filter { it.ativo },
+            onDismiss = { viewModel.closeDispatchDialog() },
+            onConfirm = { courierId -> viewModel.dispatch(rota.id, courierId) }
+        )
+    }
+
+    uiState.completingRota?.let { rota ->
+        CompleteDeliveryDialog(
+            rota = rota,
+            currencyFormat = currencyFormat,
+            onDismiss = { viewModel.closeCompleteDialog() },
+            onConfirm = { confirmPay, method, tip -> viewModel.complete(rota.id, confirmPay, method, tip) }
+        )
+    }
+
+    uiState.previewDocument?.let { doc ->
+        PrintPreviewDialog(
+            document = doc,
+            config = uiState.printerConfig,
+            isPrinting = uiState.isPrinting,
+            statusMessage = uiState.printStatusMessage,
+            onPrint = { viewModel.executePrint() },
+            onDismiss = { viewModel.dismissPreview() }
+        )
+    }
+}
+
+@Composable
+private fun DeliveryRouteCard(
+    rota: DeliveryRotaApi,
+    currencyFormat: NumberFormat,
+    onPrintLabel: () -> Unit,
+    onDispatch: () -> Unit,
+    onComplete: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val payBannerColor = if (!rota.pagamentoNaEntrega || rota.statusPagamento == "pago") {
+        Color(0xFF4CAF50)
+    } else {
+        Color(0xFFFF9800)
+    }
+    val (stageLabel, statusColor) = when {
+        rota.statusRota == "aguardando" && rota.statusPedido == "pendente" -> "NA COZINHA" to Color(0xFFFFA000)
+        rota.statusRota == "aguardando" && rota.statusPedido == "em_preparo" -> "PREPARANDO" to Color(0xFF42A5F5)
+        rota.statusRota == "aguardando" && rota.statusPedido == "pronto" -> "PRONTO P/ RETIRADA" to Color(0xFF66BB6A)
+        rota.statusRota == "saiu_para_entrega" -> "EM ENTREGA" to Color(0xFF29B6F6)
+        rota.statusRota == "concluida" -> "ENTREGUE" to Color(0xFF4CAF50)
+        rota.statusRota == "cancelada" -> "CANCELADA" to Color(0xFFF44336)
+        else -> deliveryStatusLabel(rota.statusRota) to Color.Gray
+    }
+
+    val teamTrace = listOfNotNull(
+        rota.atendenteNome?.let { "Atendente: $it" },
+        rota.cheffNome?.let { "Cozinha: $it" },
+        rota.entregadorNome?.let { "Entregador: $it" }
+            ?: if (rota.entregaExterna) "Entregador: App Externo" else null
+    ).joinToString(" • ")
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.08f))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Pedido #${rota.numeroPedido}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Surface(color = Color(0xFFFF5722).copy(alpha = 0.25f), shape = RoundedCornerShape(6.dp)) {
+                        Text(deliveryOriginLabel(rota.origem), color = Color(0xFFFFAB91), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    Surface(color = statusColor.copy(alpha = 0.22f), shape = RoundedCornerShape(6.dp)) {
+                        Text(stageLabel, color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                }
+                Text(currencyFormat.format(rota.total), color = Color(0xFFFF6B35), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+
+            Text("${rota.clienteNome} • Tel: ${rota.clienteTelefone.orEmpty()}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text("End: ${rota.enderecoEntrega}", color = Color.LightGray, fontSize = 12.sp)
+            if (teamTrace.isNotBlank()) {
+                Text(teamTrace, color = Color(0xFF90CAF9), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            }
+            if (rota.itens.isNotEmpty()) {
+                Text(
+                    rota.itens.joinToString(" • ") { item ->
+                        val vars = item.variacoes.joinToString(", ") { it.nomeOpcao }
+                        val extras = listOfNotNull(
+                            vars.takeIf { it.isNotBlank() },
+                            item.observacao?.takeIf { it.isNotBlank() }
+                        ).joinToString(" - ")
+                        if (extras.isNotBlank()) "${item.quantidade}x ${item.nomeProduto} ($extras)"
+                        else "${item.quantidade}x ${item.nomeProduto}"
+                    },
+                    color = Color.Gray,
+                    fontSize = 12.sp
+                )
+            }
+
+            // Payment-on-delivery banner (highlights card machine / PIX / cash change)
+            Surface(
+                color = payBannerColor.copy(alpha = 0.18f),
+                border = BorderStroke(1.dp, payBannerColor.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(rota.instrucaoPagamento, color = payBannerColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(
+                        rota.entregadorNome ?: if (rota.entregaExterna) "Entregador do App" else "Sem entregador",
+                        color = Color.LightGray,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(onClick = onPrintLabel, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Etiqueta", fontSize = 12.sp)
+                }
+                if (rota.statusRota in setOf("aguardando", "saiu_para_entrega")) {
+                    TextButton(onClick = onCancel) { Text("Cancelar", color = Color(0xFFFF5252), fontSize = 12.sp) }
+                }
+                when {
+                    rota.statusRota == "aguardando" && rota.statusPedido != "pronto" -> {
+                        Surface(
+                            color = statusColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                if (rota.statusPedido == "em_preparo") "Cozinha preparando..." else "Aguardando Cozinha iniciar...",
+                                color = statusColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                    rota.statusRota == "aguardando" && rota.statusPedido == "pronto" -> {
+                        Button(onClick = onDispatch, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))) {
+                            Icon(Icons.Default.DeliveryDining, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Despachar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                    rota.statusRota == "saiu_para_entrega" -> {
+                        Button(onClick = onComplete, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))) {
+                            Text(if (rota.statusPagamento == "pendente") "Concluir & Receber" else "Concluir", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class DeliveryCartLine(
+    val key: String,
+    val produto: ProdutoApi,
+    val quantity: Int,
+    val notes: String? = null,
+    val variacoes: List<SelectedVariation> = emptyList()
+) {
+    val unitPrice: Double get() = (produto.precoPromocional ?: produto.preco) + variacoes.sumOf { it.additionalPrice }
+    val lineTotal: Double get() = unitPrice * quantity
+}
+
+private fun buildDeliveryLineKey(
+    produtoId: String,
+    variacoes: List<SelectedVariation>,
+    notes: String?
+): String {
+    val varKey = variacoes
+        .sortedBy { it.optionId ?: "${it.variationName}:${it.optionName}" }
+        .joinToString("|") { it.optionId ?: "${it.variationName}:${it.optionName}" }
+    return "$produtoId#$varKey#${notes?.trim().orEmpty()}"
+}
+
+private fun normalizeSearchText(input: String): String {
+    val normalized = Normalizer.normalize(input, Normalizer.Form.NFD)
+    return normalized.replace(Regex("\\p{M}+"), "").lowercase()
+}
+
+private fun ProdutoApi.toDomainProduct(): Product = Product(
+    id = id,
+    name = nome,
+    description = descricao.orEmpty(),
+    price = precoPromocional ?: preco,
+    category = categoriaNome.orEmpty(),
+    imageUrl = imagemUrl,
+    available = disponivel,
+    preparationTimeMinutes = tempoPreparoEstimado,
+    variations = variacoes.filter { it.ativa }.map { v ->
+        ProductVariation(
+            id = v.id,
+            productId = v.produtoId,
+            name = v.nomeVariacao,
+            type = v.tipo,
+            required = v.obrigatorio,
+            order = v.ordemExibicao,
+            options = v.opcoes.filter { it.disponivel }.map { o ->
+                VariationOption(
+                    id = o.id,
+                    variationId = o.variacaoId,
+                    name = o.nomeOpcao,
+                    description = o.descricao,
+                    additionalPrice = o.precoAdicional,
+                    order = o.ordemExibicao,
+                    available = o.disponivel
+                )
+            }
+        )
+    }
+)
+
+private fun ProdutoApi.hasAvailableVariations(): Boolean =
+    variacoes.any { v -> v.ativa && v.opcoes.any { it.disponivel } }
+
+@Composable
+private fun NewDeliveryOrderFullScreen(
+    categorias: List<CategoriaApi>,
+    produtos: List<ProdutoApi>,
+    customerSuggestions: List<ClienteDeliveryApi>,
+    isSearchingCustomer: Boolean,
+    currencyFormat: NumberFormat,
+    isLoading: Boolean,
+    snackbarHostState: SnackbarHostState,
+    onSearchCustomer: (String) -> Unit,
+    onClearSuggestions: () -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: (CriarDeliveryPedidoBody) -> Unit
+) {
+    var step by remember { mutableIntStateOf(0) } // 0 = Itens, 1 = Cliente/Endereço/Pagamento
+
+    // Catalog filter state
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategoryKey by remember { mutableStateOf("TODOS") } // TODOS | DESTAQUES | <catId or catName>
+    var customizingProduct by remember { mutableStateOf<ProdutoApi?>(null) }
+    var editingNoteLine by remember { mutableStateOf<DeliveryCartLine?>(null) }
+
+    // Cart state (stable keys)
+    val cartLines = remember { mutableStateListOf<DeliveryCartLine>() }
+
+    // Customer & Structured Address state
+    var telefone by remember { mutableStateOf("") }
+    var nome by remember { mutableStateOf("") }
+    var cep by remember { mutableStateOf("") }
+    var rua by remember { mutableStateOf("") }
+    var numero by remember { mutableStateOf("") }
+    var bairro by remember { mutableStateOf("") }
+    var complemento by remember { mutableStateOf("") }
+    var referencia by remember { mutableStateOf("") }
+
+    // Order metadata & payment state
+    var origem by remember { mutableStateOf("whatsapp") }
+    var taxaText by remember { mutableStateOf("7.00") }
+    var entregaExterna by remember { mutableStateOf(false) }
+    var pagNaEntrega by remember { mutableStateOf(true) }
+    var forma by remember { mutableStateOf("cartao_debito") }
+    var trocoParaText by remember { mutableStateOf("") }
+    var obsGerais by remember { mutableStateOf("") }
+
+    val totalItemCount = cartLines.sumOf { it.quantity }
+    val subtotal = cartLines.sumOf { it.lineTotal }
+    val taxa = taxaText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val displayTotal = if (cartLines.isEmpty()) 0.0 else subtotal + taxa
+    val trocoPara = trocoParaText.replace(',', '.').toDoubleOrNull()
+    val trocoPrevisto = if (pagNaEntrega && forma == "dinheiro" && trocoPara != null && trocoPara > displayTotal) {
+        trocoPara - displayTotal
+    } else 0.0
+
+    val categoryOptions = remember(categorias, produtos) {
+        val list = mutableListOf("TODOS" to "Todos")
+        if (produtos.any { it.destaque }) {
+            list += "DESTAQUES" to "★ Destaques"
+        }
+        val knownCatIds = mutableSetOf<String>()
+        categorias.forEach { cat ->
+            knownCatIds += cat.id
+            list += cat.id to cat.nome
+        }
+        produtos.mapNotNull { p ->
+            val name = p.categoriaNome?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            if (p.categoriaId != null && p.categoriaId in knownCatIds) return@mapNotNull null
+            "NAME:$name" to name
+        }.distinct().forEach { list += it }
+        list
+    }
+
+    val filteredProducts = remember(produtos, searchQuery, selectedCategoryKey) {
+        val q = normalizeSearchText(searchQuery.trim())
+        produtos.filter { prod ->
+            val catMatch = when {
+                selectedCategoryKey == "TODOS" -> true
+                selectedCategoryKey == "DESTAQUES" -> prod.destaque
+                selectedCategoryKey.startsWith("NAME:") -> prod.categoriaNome == selectedCategoryKey.removePrefix("NAME:")
+                else -> prod.categoriaId == selectedCategoryKey
+            }
+            if (!catMatch) return@filter false
+            if (q.isEmpty()) return@filter true
+            normalizeSearchText(prod.nome).contains(q) ||
+                normalizeSearchText(prod.categoriaNome.orEmpty()).contains(q) ||
+                normalizeSearchText(prod.descricao.orEmpty()).contains(q)
+        }
+    }
+
+    val qtyByProductId = remember(cartLines.toList()) {
+        cartLines.groupBy { it.produto.id }.mapValues { (_, lines) -> lines.sumOf { it.quantity } }
+    }
+
+    fun addOrMergeCartLine(produto: ProdutoApi, qtyToAdd: Int, notes: String?, variacoes: List<SelectedVariation>) {
+        val cleanNotes = notes?.trim()?.takeIf { it.isNotBlank() }
+        val key = buildDeliveryLineKey(produto.id, variacoes, cleanNotes)
+        val idx = cartLines.indexOfFirst { it.key == key }
+        if (idx >= 0) {
+            val current = cartLines[idx]
+            cartLines[idx] = current.copy(quantity = current.quantity + qtyToAdd)
+        } else {
+            cartLines += DeliveryCartLine(
+                key = key,
+                produto = produto,
+                quantity = qtyToAdd,
+                notes = cleanNotes,
+                variacoes = variacoes
+            )
+        }
+    }
+
+    fun decrementLine(lineKey: String) {
+        val idx = cartLines.indexOfFirst { it.key == lineKey }
+        if (idx < 0) return
+        val current = cartLines[idx]
+        if (current.quantity > 1) {
+            cartLines[idx] = current.copy(quantity = current.quantity - 1)
+        } else {
+            cartLines.removeAt(idx)
+        }
+    }
+
+    fun incrementLine(lineKey: String) {
+        val idx = cartLines.indexOfFirst { it.key == lineKey }
+        if (idx < 0) return
+        val current = cartLines[idx]
+        cartLines[idx] = current.copy(quantity = current.quantity + 1)
+    }
+
+    fun updateLineNote(lineKey: String, newNote: String?) {
+        val idx = cartLines.indexOfFirst { it.key == lineKey }
+        if (idx < 0) return
+        val current = cartLines[idx]
+        val cleanNote = newNote?.trim()?.takeIf { it.isNotBlank() }
+        val newKey = buildDeliveryLineKey(current.produto.id, current.variacoes, cleanNote)
+        val existingIdx = cartLines.indexOfFirst { it.key == newKey }
+        if (existingIdx >= 0 && existingIdx != idx) {
+            val existing = cartLines[existingIdx]
+            cartLines[existingIdx] = existing.copy(quantity = existing.quantity + current.quantity)
+            cartLines.removeAt(idx)
+        } else {
+            cartLines[idx] = current.copy(key = newKey, notes = cleanNote)
+        }
+    }
+
+    BackHandler(enabled = !isLoading) {
+        if (step == 1) step = 0 else onDismiss()
+    }
+
+    val missingFields = buildList {
+        if (telefone.isBlank()) add("Telefone")
+        if (nome.isBlank()) add("Nome")
+        if (rua.isBlank()) add("Rua")
+        if (numero.isBlank()) add("Número")
+        if (cartLines.isEmpty()) add("Itens")
+    }
+
+    val submitOrder: () -> Unit = {
+        val structured = EnderecoEstruturadoBody(
+            cep = cep.trim().takeIf { it.isNotBlank() },
+            rua = rua.trim(),
+            numero = numero.trim(),
+            bairro = bairro.trim().takeIf { it.isNotBlank() },
+            complemento = complemento.trim().takeIf { it.isNotBlank() },
+            referencia = referencia.trim().takeIf { it.isNotBlank() }
+        )
+        onConfirm(
+            CriarDeliveryPedidoBody(
+                clienteNome = nome.trim(),
+                clienteTelefone = telefone.trim(),
+                enderecoEstruturado = structured,
+                origem = origem,
+                taxaEntrega = taxa,
+                pagamentoNaEntrega = pagNaEntrega,
+                formaPagamento = forma,
+                trocoPara = trocoPara,
+                entregaExterna = entregaExterna,
+                observacoes = obsGerais.trim().takeIf { it.isNotBlank() },
+                itens = cartLines.map { line ->
+                    DeliveryItemRequestBody(
+                        produtoId = line.produto.id,
+                        quantidade = line.quantity,
+                        observacao = line.notes,
+                        variacoes = line.variacoes.map { v ->
+                            VariacaoRequest(
+                                opcaoId = v.optionId,
+                                nomeVariacao = v.variationName,
+                                nomeOpcao = v.optionName,
+                                precoAdicional = v.additionalPrice
+                            )
+                        }
+                    )
+                }
+            )
+        )
+    }
+
+    Scaffold(
+        containerColor = Color(0xFF161616),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            Surface(color = Color(0xFF1E1E1E), shadowElevation = 4.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Fechar", tint = Color.White)
+                    }
+                    Text(
+                        "Novo Pedido Delivery",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(
+                        selected = step == 0,
+                        onClick = { step = 0 },
+                        leadingIcon = { Icon(Icons.Default.RestaurantMenu, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("1. Itens ($totalItemCount)", fontWeight = FontWeight.SemiBold) }
+                    )
+                    FilterChip(
+                        selected = step == 1,
+                        onClick = { step = 1 },
+                        leadingIcon = { Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("2. Cliente, Endereço & Pagamento", fontWeight = FontWeight.SemiBold) }
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("$totalItemCount itens", color = Color.LightGray, fontSize = 11.sp)
+                        Text(
+                            currencyFormat.format(displayTotal),
+                            color = Color(0xFF4CAF50),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            Surface(color = Color(0xFF1E1E1E), shadowElevation = 8.dp) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (step == 0) {
+                            Column {
+                                Text(
+                                    "Subtotal ($totalItemCount itens): ${currencyFormat.format(subtotal)}  •  Taxa: ${currencyFormat.format(if (cartLines.isEmpty()) 0.0 else taxa)}",
+                                    color = Color.LightGray,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "TOTAL: ${currencyFormat.format(displayTotal)}",
+                                    color = Color(0xFF4CAF50),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp
+                                )
+                            }
+                            Button(
+                                onClick = { step = 1 },
+                                enabled = cartLines.isNotEmpty(),
+                                modifier = Modifier.height(48.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
+                            ) {
+                                Text(
+                                    "Continuar: Entrega & Pagamento →",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { step = 0 },
+                                    modifier = Modifier.height(46.dp)
+                                ) {
+                                    Text("← Voltar aos Itens", color = Color.White, fontWeight = FontWeight.Medium)
+                                }
+                                Column {
+                                    Text(
+                                        "Subtotal ($totalItemCount itens): ${currencyFormat.format(subtotal)}  •  Taxa: ${currencyFormat.format(if (cartLines.isEmpty()) 0.0 else taxa)}",
+                                        color = Color.LightGray,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        "TOTAL: ${currencyFormat.format(displayTotal)}",
+                                        color = Color(0xFF4CAF50),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 18.sp
+                                    )
+                                    if (missingFields.isNotEmpty()) {
+                                        Text(
+                                            "Preencha: ${missingFields.joinToString(", ")}",
+                                            color = Color(0xFFFFCC80),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = submitOrder,
+                                enabled = missingFields.isEmpty() && !isLoading,
+                                modifier = Modifier.height(48.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(
+                                    "Enviar para Cozinha & Delivery",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            if (step == 0) {
+                // STEP 0 — Scalable Catalog (left) + Selected Items Comanda (right)
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                        // LEFT: Instant Search + Category Filter + Virtualized Grid
+                        Column(
+                            modifier = Modifier.weight(1.45f).fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Buscar produto por nome ou categoria...") },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFFFF6B35)) },
+                                trailingIcon = {
+                                    if (searchQuery.isNotBlank()) {
+                                        IconButton(onClick = { searchQuery = "" }) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Limpar busca", tint = Color.LightGray)
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(categoryOptions, key = { it.first }) { (key, label) ->
+                                    FilterChip(
+                                        selected = selectedCategoryKey == key,
+                                        onClick = { selectedCategoryKey = key },
+                                        label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                                    )
+                                }
+                            }
+
+                            if (filteredProducts.isEmpty()) {
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Default.SearchOff, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(44.dp))
+                                        Text("Nenhum produto encontrado.", color = Color.Gray, fontSize = 14.sp)
+                                    }
+                                }
+                            } else {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(minSize = 190.dp),
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(bottom = 16.dp)
+                                ) {
+                                    items(filteredProducts, key = { it.id }) { prod ->
+                                        val price = prod.precoPromocional ?: prod.preco
+                                        val qtyInCart = qtyByProductId[prod.id] ?: 0
+                                        val hasVars = prod.hasAvailableVariations()
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    if (hasVars) {
+                                                        customizingProduct = prod
+                                                    } else {
+                                                        addOrMergeCartLine(prod, 1, null, emptyList())
+                                                    }
+                                                },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (qtyInCart > 0) Color(0xFFFF6B35).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.07f),
+                                            border = if (qtyInCart > 0) BorderStroke(1.5.dp, Color(0xFFFF6B35)) else BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.Top
+                                                ) {
+                                                    Text(
+                                                        prod.nome,
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.sp,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    if (qtyInCart > 0) {
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Surface(
+                                                            color = Color(0xFFFF6B35),
+                                                            shape = RoundedCornerShape(6.dp)
+                                                        ) {
+                                                            Text(
+                                                                "${qtyInCart}x",
+                                                                color = Color.White,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    prod.categoriaNome ?: "Cardápio",
+                                                    color = Color.LightGray,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        currencyFormat.format(price),
+                                                        color = Color(0xFF81C784),
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 15.sp
+                                                    )
+                                                    if (hasVars) {
+                                                        Surface(
+                                                            color = Color(0xFF2196F3).copy(alpha = 0.22f),
+                                                            shape = RoundedCornerShape(6.dp)
+                                                        ) {
+                                                            Text(
+                                                                "+ Opções",
+                                                                color = Color(0xFF90CAF9),
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // RIGHT: Comanda (ONLY selected items)
+                        Surface(
+                            modifier = Modifier.weight(1.0f).fillMaxHeight(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF202020),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Comanda ($totalItemCount itens)",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp
+                                    )
+                                    if (cartLines.isNotEmpty()) {
+                                        TextButton(onClick = { cartLines.clear() }) {
+                                            Text("Limpar", color = Color(0xFFFFAB91), fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+
+                                if (cartLines.isEmpty()) {
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Icon(Icons.Default.ShoppingCart, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(44.dp))
+                                            Text("Toque nos produtos ao lado para montar o pedido.", color = Color.Gray, fontSize = 13.sp)
+                                        }
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        contentPadding = PaddingValues(bottom = 16.dp)
+                                    ) {
+                                        items(cartLines, key = { it.key }) { line ->
+                                            Surface(
+                                                color = Color.White.copy(alpha = 0.06f),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            line.produto.nome,
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 14.sp,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Text(
+                                                            currencyFormat.format(line.lineTotal),
+                                                            color = Color(0xFFFF6B35),
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 14.sp
+                                                        )
+                                                    }
+                                                    if (line.variacoes.isNotEmpty()) {
+                                                        Text(
+                                                            line.variacoes.joinToString(" • ") {
+                                                                if (it.additionalPrice > 0) "${it.optionName} (+${currencyFormat.format(it.additionalPrice)})"
+                                                                else it.optionName
+                                                            },
+                                                            color = Color(0xFF90CAF9),
+                                                            fontSize = 11.sp
+                                                        )
+                                                    }
+                                                    if (!line.notes.isNullOrBlank()) {
+                                                        Text(
+                                                            "Obs: ${line.notes}",
+                                                            color = Color(0xFFFFCC80),
+                                                            fontSize = 11.sp
+                                                        )
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            IconButton(
+                                                                onClick = { editingNoteLine = line },
+                                                                modifier = Modifier.size(32.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.EditNote, contentDescription = "Observação", tint = Color.LightGray, modifier = Modifier.size(18.dp))
+                                                            }
+                                                            IconButton(
+                                                                onClick = { cartLines.remove(line) },
+                                                                modifier = Modifier.size(32.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Delete, contentDescription = "Remover", tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp))
+                                                            }
+                                                        }
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            FilledTonalIconButton(
+                                                                onClick = { decrementLine(line.key) },
+                                                                enabled = line.quantity > 0,
+                                                                modifier = Modifier.size(30.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Remove, contentDescription = "Diminuir", modifier = Modifier.size(16.dp))
+                                                            }
+                                                            Text("${line.quantity}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                                            FilledIconButton(
+                                                                onClick = { incrementLine(line.key) },
+                                                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFFF6B35), contentColor = Color.White),
+                                                                modifier = Modifier.size(30.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Add, contentDescription = "Aumentar", modifier = Modifier.size(16.dp))
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // STEP 1 — Customer & Structured Address (left) + Fee, Payment & Confirm (right)
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // LEFT: Customer + Autofill + Structured Address + Origin
+                        Column(
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("Cliente", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = telefone,
+                                    onValueChange = {
+                                        telefone = it
+                                        onSearchCustomer(it)
+                                    },
+                                    label = { Text("Telefone / WhatsApp *") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    trailingIcon = {
+                                        if (isSearchingCustomer) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFFFF6B35))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(0.95f)
+                                )
+                                OutlinedTextField(
+                                    value = nome,
+                                    onValueChange = { nome = it },
+                                    label = { Text("Nome do Cliente *") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.05f)
+                                )
+                            }
+
+                            if (customerSuggestions.isNotEmpty()) {
+                                Surface(
+                                    color = Color(0xFF1E3A5F).copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, Color(0xFF2196F3).copy(alpha = 0.6f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "Cliente encontrado — toque para preencher:",
+                                                color = Color(0xFF90CAF9),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            IconButton(onClick = onClearSuggestions, modifier = Modifier.size(22.dp)) {
+                                                Icon(Icons.Default.Close, contentDescription = "Dispensar", tint = Color.LightGray, modifier = Modifier.size(14.dp))
+                                            }
+                                        }
+                                        customerSuggestions.take(3).forEach { cust ->
+                                            Surface(
+                                                color = Color.White.copy(alpha = 0.08f),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            "${cust.nome} • ${cust.telefone} (${cust.totalPedidos} ${if (cust.totalPedidos == 1) "pedido" else "pedidos"})",
+                                                            color = Color.White,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                        Text(
+                                                            buildString {
+                                                                append("${cust.rua}, ${cust.numero}")
+                                                                if (!cust.bairro.isNullOrBlank()) append(" - ${cust.bairro}")
+                                                                if (!cust.cep.isNullOrBlank()) append(" • ${cust.cep}")
+                                                            },
+                                                            color = Color.LightGray,
+                                                            fontSize = 11.sp
+                                                        )
+                                                    }
+                                                    Button(
+                                                        onClick = {
+                                                            nome = cust.nome
+                                                            telefone = cust.telefone
+                                                            cep = cust.cep.orEmpty()
+                                                            rua = cust.rua
+                                                            numero = cust.numero
+                                                            bairro = cust.bairro.orEmpty()
+                                                            complemento = cust.complemento.orEmpty()
+                                                            referencia = cust.referencia.orEmpty()
+                                                            onClearSuggestions()
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
+                                                    ) {
+                                                        Text("Usar dados", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            Text("Endereço de Entrega", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = rua,
+                                    onValueChange = { rua = it },
+                                    label = { Text("Rua / Logradouro *") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.72f)
+                                )
+                                OutlinedTextField(
+                                    value = numero,
+                                    onValueChange = { numero = it },
+                                    label = { Text("Número *") },
+                                    placeholder = { Text("123 ou S/N") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.28f)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = bairro,
+                                    onValueChange = { bairro = it },
+                                    label = { Text("Bairro") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.5f)
+                                )
+                                OutlinedTextField(
+                                    value = complemento,
+                                    onValueChange = { complemento = it },
+                                    label = { Text("Complemento") },
+                                    placeholder = { Text("Apto, Bloco, Casa") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.5f)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = cep,
+                                    onValueChange = { cep = it },
+                                    label = { Text("CEP / Código Postal") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.38f)
+                                )
+                                OutlinedTextField(
+                                    value = referencia,
+                                    onValueChange = { referencia = it },
+                                    label = { Text("Ponto de Referência") },
+                                    placeholder = { Text("Ex: portão azul, perto da padaria") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.62f)
+                                )
+                            }
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            Text("Origem do Pedido", color = Color.LightGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("whatsapp" to "WhatsApp", "telefone" to "Telefone", "balcao" to "Balcão", "site_proprio" to "Site", "ifood" to "iFood", "uber_eats" to "Uber Eats").forEach { (k, label) ->
+                                    FilterChip(selected = origem == k, onClick = { origem = k }, label = { Text(label, fontSize = 12.sp) })
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+
+                        // RIGHT: Delivery Fee, Logistics, Payment on Delivery & Confirm
+                        Surface(
+                            modifier = Modifier.weight(0.95f).fillMaxHeight(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF202020),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(14.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("Taxa de Entrega", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf("0.00" to "Grátis", "5.00" to "R$ 5", "7.00" to "R$ 7", "10.00" to "R$ 10").forEach { (valStr, label) ->
+                                        FilterChip(
+                                            selected = taxaText.replace(',', '.') == valStr,
+                                            onClick = { taxaText = valStr },
+                                            label = { Text(label, fontSize = 12.sp) }
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = taxaText,
+                                    onValueChange = { taxaText = it },
+                                    label = { Text("Valor da taxa (R$)") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected = !entregaExterna, onClick = { entregaExterna = false }, label = { Text("Entrega Própria", fontSize = 12.sp) })
+                                    FilterChip(selected = entregaExterna, onClick = { entregaExterna = true }, label = { Text("App Externo", fontSize = 12.sp) })
+                                }
+
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                Text("Pagamento", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected = pagNaEntrega, onClick = { pagNaEntrega = true }, label = { Text("Pagar na Entrega") })
+                                    FilterChip(selected = !pagNaEntrega, onClick = { pagNaEntrega = false }, label = { Text("Já Pago Online") })
+                                }
+                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("cartao_debito" to "Débito", "cartao_credito" to "Crédito", "pix" to "PIX", "dinheiro" to "Dinheiro").forEach { (k, label) ->
+                                        FilterChip(selected = forma == k, onClick = { forma = k }, label = { Text(label, fontSize = 12.sp) })
+                                    }
+                                }
+                                if (pagNaEntrega && forma == "dinheiro") {
+                                    OutlinedTextField(
+                                        value = trocoParaText,
+                                        onValueChange = { trocoParaText = it },
+                                        label = { Text("Troco para (R$)") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (trocoPrevisto > 0.0) {
+                                        Surface(
+                                            color = Color(0xFFFF9800).copy(alpha = 0.2f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                "Levar troco: ${currencyFormat.format(trocoPrevisto)}",
+                                                color = Color(0xFFFFCC80),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                modifier = Modifier.padding(10.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = obsGerais,
+                                    onValueChange = { obsGerais = it },
+                                    label = { Text("Observações Gerais do Pedido") },
+                                    placeholder = { Text("Ex: enviar talheres, campainha quebrada...") },
+                                    maxLines = 2,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Spacer(Modifier.height(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    customizingProduct?.let { prod ->
+        ProductCustomizationDialog(
+            product = prod.toDomainProduct(),
+            onDismiss = { customizingProduct = null },
+            onConfirm = { qty, notes, selectedVars ->
+                addOrMergeCartLine(prod, qty, notes, selectedVars)
+                customizingProduct = null
+            }
+        )
+    }
+
+    editingNoteLine?.let { line ->
+        var draftNote by remember(line.key) { mutableStateOf(line.notes.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { editingNoteLine = null },
+            title = { Text("Observação — ${line.produto.nome}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                OutlinedTextField(
+                    value = draftNote,
+                    onValueChange = { draftNote = it },
+                    label = { Text("Observação do item") },
+                    placeholder = { Text("Ex: Sem cebola, sem gelo, bem passado...") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        updateLineNote(line.key, draftNote)
+                        editingNoteLine = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
+                ) {
+                    Text("Salvar", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingNoteLine = null }) {
+                    Text("Cancelar", color = Color.Gray)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DispatchDeliveryDialog(
+    rota: DeliveryRotaApi,
+    couriers: List<EntregadorApi>,
+    onDismiss: () -> Unit,
+    onConfirm: (entregadorId: String?) -> Unit
+) {
+    var selectedId by remember { mutableStateOf(couriers.firstOrNull { it.disponivel }?.id ?: couriers.firstOrNull()?.id) }
+    val canConfirm = rota.entregaExterna || selectedId != null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Despachar Pedido #${rota.numeroPedido}", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(rota.instrucaoPagamento, color = Color(0xFFFFCC80), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                if (rota.entregaExterna) {
+                    Text("Pedido marcado como Entregador do App (externo). Pode despachar sem selecionar entregador interno.", color = Color.LightGray, fontSize = 12.sp)
+                } else if (couriers.isEmpty()) {
+                    Surface(
+                        color = Color(0xFFFF9800).copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, Color(0xFFFF9800).copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            "Cadastre um entregador ativo na aba 'Entregadores' antes de despachar pedidos de entrega própria.",
+                            color = Color(0xFFFFCC80),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                } else {
+                    Text("Selecione o entregador responsável (obrigatório):", color = Color.LightGray, fontSize = 12.sp)
+                    couriers.forEach { c ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable { selectedId = c.id },
+                            shape = RoundedCornerShape(8.dp),
+                            border = if (selectedId == c.id) BorderStroke(1.dp, Color(0xFF2196F3)) else null,
+                            color = if (selectedId == c.id) Color(0xFF2196F3).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("${c.nome} (${c.tipoVeiculo ?: "Moto"})", color = Color.White, fontSize = 13.sp, fontWeight = if (selectedId == c.id) FontWeight.Bold else FontWeight.Normal)
+                                Text(if (c.disponivel) "Disponível" else "Em rota", color = if (c.disponivel) Color(0xFF81C784) else Color(0xFFFFB74D), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(if (rota.entregaExterna) null else selectedId) },
+                enabled = canConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
+            ) {
+                Text("Saiu para Entrega", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.Gray) } }
+    )
+}
+
+@Composable
+private fun CompleteDeliveryDialog(
+    rota: DeliveryRotaApi,
+    currencyFormat: NumberFormat,
+    onDismiss: () -> Unit,
+    onConfirm: (confirmarPagamento: Boolean, formaReal: String?, gorjeta: Double) -> Unit
+) {
+    val needsPay = rota.statusPagamento == "pendente"
+    var confirmPay by remember { mutableStateOf(needsPay) }
+    var formaReal by remember { mutableStateOf(rota.formaPagamento) }
+    var tipText by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Concluir Pedido #${rota.numeroPedido}", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Total: ${currencyFormat.format(rota.total)}", color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                if (needsPay) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmPay, onCheckedChange = { confirmPay = it })
+                        Text("Confirmar recebimento no acerto da entrega", color = Color.White, fontSize = 13.sp)
+                    }
+                    if (confirmPay) {
+                        Text("Forma efetivamente paga na entrega:", color = Color.LightGray, fontSize = 12.sp)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("cartao_debito" to "Débito", "cartao_credito" to "Crédito", "pix" to "PIX", "dinheiro" to "Dinheiro").forEach { (k, label) ->
+                                FilterChip(selected = formaReal == k, onClick = { formaReal = k }, label = { Text(label, fontSize = 11.sp) })
+                            }
+                        }
+                        OutlinedTextField(
+                            value = tipText,
+                            onValueChange = { tipText = it },
+                            label = { Text("Gorjeta opcional (R$)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    Text("Este pedido já está pago. Confirmar conclusão da entrega?", color = Color.LightGray, fontSize = 13.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(confirmPay, if (confirmPay) formaReal else null, tipText.replace(',', '.').toDoubleOrNull() ?: 0.0) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
+            ) {
+                Text(if (needsPay && confirmPay) "Concluir & Receber" else "Concluir", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.Gray) } }
+    )
+}
+
+@Composable
+private fun CourierFormDialog(
+    editing: EntregadorApi?,
+    isLoading: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (SalvarEntregadorBody) -> Unit
+) {
+    var nome by remember(editing) { mutableStateOf(editing?.nome.orEmpty()) }
+    var telefone by remember(editing) { mutableStateOf(editing?.telefone.orEmpty()) }
+    var veiculo by remember(editing) { mutableStateOf(editing?.tipoVeiculo ?: "Moto") }
+    var placa by remember(editing) { mutableStateOf(editing?.placaVeiculo.orEmpty()) }
+    var pix by remember(editing) { mutableStateOf(editing?.pixChave.orEmpty()) }
+    var ativo by remember(editing) { mutableStateOf(editing?.ativo ?: true) }
+    var disponivel by remember(editing) { mutableStateOf(editing?.disponivel ?: true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (editing == null) "Novo Entregador" else "Editar Entregador", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = nome, onValueChange = { nome = it }, label = { Text("Nome *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = telefone, onValueChange = { telefone = it }, label = { Text("Telefone *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Moto", "Bicicleta", "Carro").forEach { v ->
+                        FilterChip(selected = veiculo == v, onClick = { veiculo = v }, label = { Text(v, fontSize = 12.sp) })
+                    }
+                }
+                OutlinedTextField(value = placa, onValueChange = { placa = it }, label = { Text("Placa (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = pix, onValueChange = { pix = it }, label = { Text("Chave PIX (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ativo", color = Color.White)
+                        Spacer(Modifier.width(6.dp))
+                        Switch(checked = ativo, onCheckedChange = { ativo = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Disponível", color = Color.White)
+                        Spacer(Modifier.width(6.dp))
+                        Switch(checked = disponivel, onCheckedChange = { disponivel = it })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(SalvarEntregadorBody(nome.trim(), telefone.trim(), veiculo, placa.trim().takeIf { it.isNotBlank() }, null, pix.trim().takeIf { it.isNotBlank() }, ativo, disponivel)) },
+                enabled = nome.isNotBlank() && telefone.isNotBlank() && !isLoading,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
+            ) { Text("Salvar", color = Color.White, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.Gray) } }
+    )
+}
+
+private fun deliveryOriginLabel(origin: String): String = when (origin) {
+    "whatsapp" -> "WhatsApp"
+    "telefone" -> "Telefone"
+    "balcao" -> "Balcão"
+    "site_proprio" -> "Site"
+    "ifood" -> "iFood"
+    "uber_eats" -> "Uber Eats"
+    else -> origin.uppercase()
+}
+
+private fun deliveryStatusLabel(status: String): String = when (status) {
+    "aguardando" -> "AGUARDANDO"
+    "saiu_para_entrega" -> "EM ENTREGA"
+    "concluida" -> "CONCLUÍDA"
+    "cancelada" -> "CANCELADA"
+    else -> status.uppercase()
+}
+

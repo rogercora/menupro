@@ -3,6 +3,7 @@ package com.menupro.server.plugins
 import com.menupro.server.routes.authRoutes
 import com.menupro.server.routes.caixaRoutes
 import com.menupro.server.routes.cozinhaRoutes
+import com.menupro.server.routes.deliveryRoutes
 import com.menupro.server.routes.expedientesRoutes
 import com.menupro.server.routes.feedbackRoutes
 import com.menupro.server.routes.gorjetasRoutes
@@ -10,6 +11,7 @@ import com.menupro.server.routes.mesasExtrasRoutes
 import com.menupro.server.routes.mesasRoutes
 import com.menupro.server.routes.pedidosRoutes
 import com.menupro.server.routes.produtosRoutes
+import com.menupro.server.routes.reservasRoutes
 import com.menupro.server.routes.segurancaRoutes
 import com.menupro.server.routes.usuariosRoutes
 import com.menupro.server.routes.variacoesRoutes
@@ -45,5 +47,7 @@ fun Application.configureRouting() {
         feedbackRoutes()    // Feedback pós-pagamento (JWT + resumo gerente/admin)
         expedientesRoutes() // Fechamento de dia / turno e alertas de pendência
         segurancaRoutes()   // Alertas Kiosk + saída híbrida (PIN equipe / Gerente)
+        reservasRoutes()    // Módulo de Reservas (garcom/caixa/gerente/admin)
+        deliveryRoutes()    // Módulo de Delivery e Entregadores (caixa/gerente/admin)
     }
 }

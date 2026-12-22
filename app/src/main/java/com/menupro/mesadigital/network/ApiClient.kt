@@ -1052,6 +1052,195 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = e.message)
         }
     }
+
+    // ==================== RESERVATIONS ENDPOINTS ====================
+
+    suspend fun getReservations(
+        filtro: String = "hoje",
+        status: String? = null,
+        busca: String? = null
+    ): ApiResponse<List<ReservaApi>> {
+        return try {
+            client.get("$baseUrl/api/reservas") {
+                addAuthHeader()
+                url {
+                    parameters.append("filtro", filtro)
+                    if (!status.isNullOrBlank()) parameters.append("status", status)
+                    if (!busca.isNullOrBlank()) parameters.append("busca", busca)
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun createReservation(body: CriarReservaBody): ApiResponse<ReservaApi> {
+        return try {
+            client.post("$baseUrl/api/reservas") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateReservation(id: String, body: CriarReservaBody): ApiResponse<ReservaApi> {
+        return try {
+            client.put("$baseUrl/api/reservas/$id") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateReservationStatus(
+        id: String,
+        status: String,
+        mesaId: String? = null,
+        motivo: String? = null
+    ): ApiResponse<ReservaApi> {
+        return try {
+            client.patch("$baseUrl/api/reservas/$id/status") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(AtualizarStatusReservaBody(status = status, mesaId = mesaId, motivo = motivo))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    // ==================== DELIVERY & COURIERS ENDPOINTS ====================
+
+    suspend fun getCouriers(): ApiResponse<List<EntregadorApi>> {
+        return try {
+            client.get("$baseUrl/api/entregadores") { addAuthHeader() }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun createCourier(body: SalvarEntregadorBody): ApiResponse<EntregadorApi> {
+        return try {
+            client.post("$baseUrl/api/entregadores") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateCourier(id: String, body: SalvarEntregadorBody): ApiResponse<EntregadorApi> {
+        return try {
+            client.put("$baseUrl/api/entregadores/$id") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun toggleCourierAvailability(id: String, disponivel: Boolean): ApiResponse<Map<String, String>> {
+        return try {
+            client.patch("$baseUrl/api/entregadores/$id/disponibilidade") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("disponivel" to disponivel))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun searchDeliveryCustomers(query: String): ApiResponse<List<ClienteDeliveryApi>> {
+        return try {
+            client.get("$baseUrl/api/delivery/clientes/buscar") {
+                addAuthHeader()
+                url { parameters.append("q", query) }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun getDeliveryRoutes(filtro: String = "ativas"): ApiResponse<List<DeliveryRotaApi>> {
+        return try {
+            client.get("$baseUrl/api/delivery/rotas") {
+                addAuthHeader()
+                url { parameters.append("filtro", filtro) }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun createDeliveryOrder(body: CriarDeliveryPedidoBody): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/delivery/pedidos") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun dispatchDeliveryRoute(rotaId: String, entregadorId: String?): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/delivery/rotas/$rotaId/despachar") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(DespacharEntregaBody(entregadorId = entregadorId))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun completeDeliveryRoute(
+        rotaId: String,
+        confirmarPagamento: Boolean,
+        formaPagamentoReal: String?,
+        gorjetaIncluida: Double = 0.0
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/delivery/rotas/$rotaId/concluir") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(
+                    ConcluirEntregaBody(
+                        confirmarPagamento = confirmarPagamento,
+                        formaPagamentoReal = formaPagamentoReal,
+                        gorjetaIncluida = gorjetaIncluida
+                    )
+                )
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun cancelDeliveryRoute(rotaId: String, motivo: String = "Cancelado no delivery"): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/delivery/rotas/$rotaId/cancelar") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(mapOf("motivo" to motivo))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
 }
 
 // API Response DTOs
@@ -1674,4 +1863,172 @@ data class DistribuirGorjetasCustomBody(
 @Serializable
 data class AtualizarGorjetaConfigBody(
     val gorjetaPadraoSugerida: Int
+)
+
+@Serializable
+data class ReservaApi(
+    val id: String,
+    val mesaId: String? = null,
+    val mesaNumero: Int? = null,
+    val nomeCliente: String,
+    val telefone: String,
+    val email: String? = null,
+    val dataHora: String,
+    val dataHoraIso: String,
+    val quantidadePessoas: Int,
+    val ocasiao: String? = null,
+    val observacoes: String? = null,
+    val status: String = "confirmada",
+    val horaChegada: String? = null,
+    val horaSaida: String? = null,
+    val motivoCancelamento: String? = null
+)
+
+@Serializable
+data class CriarReservaBody(
+    val mesaId: String? = null,
+    val nomeCliente: String,
+    val telefone: String,
+    val email: String? = null,
+    val dataHoraIso: String,
+    val quantidadePessoas: Int,
+    val ocasiao: String? = null,
+    val observacoes: String? = null
+)
+
+@Serializable
+data class AtualizarStatusReservaBody(
+    val status: String,
+    val mesaId: String? = null,
+    val motivo: String? = null
+)
+
+@Serializable
+data class EntregadorApi(
+    val id: String,
+    val nome: String,
+    val telefone: String,
+    val tipoVeiculo: String? = null,
+    val placaVeiculo: String? = null,
+    val corVeiculo: String? = null,
+    val pixChave: String? = null,
+    val ativo: Boolean = true,
+    val disponivel: Boolean = true
+)
+
+@Serializable
+data class SalvarEntregadorBody(
+    val nome: String,
+    val telefone: String,
+    val tipoVeiculo: String? = null,
+    val placaVeiculo: String? = null,
+    val corVeiculo: String? = null,
+    val pixChave: String? = null,
+    val ativo: Boolean = true,
+    val disponivel: Boolean = true
+)
+
+@Serializable
+data class EnderecoEstruturadoBody(
+    val cep: String? = null,
+    val rua: String,
+    val numero: String,
+    val bairro: String? = null,
+    val complemento: String? = null,
+    val referencia: String? = null
+)
+
+@Serializable
+data class ClienteDeliveryApi(
+    val id: String,
+    val nome: String,
+    val telefone: String,
+    val cep: String? = null,
+    val rua: String,
+    val numero: String,
+    val bairro: String? = null,
+    val complemento: String? = null,
+    val referencia: String? = null,
+    val totalPedidos: Int = 0
+)
+
+@Serializable
+data class DeliveryItemApi(
+    val produtoId: String,
+    val nomeProduto: String,
+    val quantidade: Int,
+    val precoTotal: Double = 0.0,
+    val observacao: String? = null,
+    val variacoes: List<PedidoItemVariacaoApi> = emptyList()
+)
+
+@Serializable
+data class DeliveryRotaApi(
+    val id: String,
+    val pedidoId: String,
+    val numeroPedido: Int,
+    val origem: String = "whatsapp",
+    val clienteNome: String,
+    val clienteTelefone: String? = null,
+    val enderecoEntrega: String = "",
+    val statusRota: String = "aguardando",
+    val statusPedido: String = "pendente",
+    val statusPagamento: String = "pendente",
+    val entregaExterna: Boolean = false,
+    val entregadorId: String? = null,
+    val entregadorNome: String? = null,
+    val atendenteNome: String? = null,
+    val cheffNome: String? = null,
+    val pagamentoNaEntrega: Boolean = true,
+    val formaPagamento: String = "dinheiro",
+    val trocoPara: Double? = null,
+    val trocoLevar: Double? = null,
+    val instrucaoPagamento: String = "",
+    val subtotal: Double = 0.0,
+    val taxaEntrega: Double = 0.0,
+    val total: Double = 0.0,
+    val tempoEstimadoMinutos: Int? = null,
+    val observacoes: String? = null,
+    val horaPedido: String = "",
+    val horaSaida: String? = null,
+    val horaConclusao: String? = null,
+    val itens: List<DeliveryItemApi> = emptyList()
+)
+
+@Serializable
+data class DeliveryItemRequestBody(
+    val produtoId: String,
+    val quantidade: Int,
+    val observacao: String? = null,
+    val variacoes: List<VariacaoRequest> = emptyList()
+)
+
+@Serializable
+data class CriarDeliveryPedidoBody(
+    val clienteNome: String,
+    val clienteTelefone: String,
+    val enderecoEntrega: String = "",
+    val enderecoEstruturado: EnderecoEstruturadoBody? = null,
+    val origem: String = "whatsapp",
+    val taxaEntrega: Double = 0.0,
+    val tempoEstimadoMinutos: Int? = 40,
+    val pagamentoNaEntrega: Boolean = true,
+    val formaPagamento: String = "dinheiro",
+    val trocoPara: Double? = null,
+    val entregaExterna: Boolean = false,
+    val observacoes: String? = null,
+    val itens: List<DeliveryItemRequestBody>
+)
+
+@Serializable
+data class DespacharEntregaBody(
+    val entregadorId: String? = null
+)
+
+@Serializable
+data class ConcluirEntregaBody(
+    val confirmarPagamento: Boolean = true,
+    val formaPagamentoReal: String? = null,
+    val gorjetaIncluida: Double = 0.0,
+    val observacao: String? = null
 )

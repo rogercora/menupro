@@ -43,6 +43,8 @@ fun ManagerScreen(
     onNavigateToWaiter: () -> Unit,
     onNavigateToCashier: () -> Unit,
     onNavigateToTransactions: () -> Unit = {},
+    onNavigateToReservations: () -> Unit = {},
+    onNavigateToDelivery: () -> Unit = {},
     onNavigateToTables: () -> Unit,
     onNavigateToProducts: () -> Unit,
     onNavigateToOrders: () -> Unit,
@@ -102,6 +104,20 @@ fun ManagerScreen(
             Icons.Default.ReceiptLong,
             "transactions",
             Color(0xFF00BCD4)
+        ),
+        ManagerMenuItem(
+            "Reservas",
+            "Agenda de mesas",
+            Icons.Default.EventSeat,
+            "reservations",
+            Color(0xFF3F51B5)
+        ),
+        ManagerMenuItem(
+            "Delivery",
+            "Entregas e entregadores",
+            Icons.Default.DeliveryDining,
+            "delivery",
+            Color(0xFFFF5722)
         ),
         ManagerMenuItem(
             "Mesas", 
@@ -313,6 +329,8 @@ fun ManagerScreen(
                                     "waiter" -> onNavigateToWaiter()
                                     "cashier" -> onNavigateToCashier()
                                     "transactions" -> onNavigateToTransactions()
+                                    "reservations" -> onNavigateToReservations()
+                                    "delivery" -> onNavigateToDelivery()
                                     "tables" -> onNavigateToTables()
                                     "products" -> onNavigateToProducts()
                                     "orders" -> onNavigateToOrders()

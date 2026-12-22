@@ -138,6 +138,8 @@ fun AdminScreen(
     onNavigateToWaiter: () -> Unit = {},
     onNavigateToCashier: () -> Unit = {},
     onNavigateToTransactions: () -> Unit = {},
+    onNavigateToReservations: () -> Unit = {},
+    onNavigateToDelivery: () -> Unit = {},
     onNavigateToMesaPreview: () -> Unit = {},
     onNavigateToManager: () -> Unit = {},
     onLogout: () -> Unit,
@@ -168,6 +170,8 @@ fun AdminScreen(
         AdminMenuItem("Garçom", "Visão das mesas", Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
         AdminMenuItem("Caixa", "Pagamentos", Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),
         AdminMenuItem("Transações", "Histórico e 2ª via", Icons.Default.ReceiptLong, "transactions", Color(0xFF00BCD4)),
+        AdminMenuItem("Reservas", "Agenda de mesas", Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
+        AdminMenuItem("Delivery", "Entregas e entregadores", Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
         AdminMenuItem("Gerente", "Painel operacional", Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
     )
     
@@ -290,6 +294,8 @@ fun AdminScreen(
                                 "waiter" -> onNavigateToWaiter()
                                 "cashier" -> onNavigateToCashier()
                                 "transactions" -> onNavigateToTransactions()
+                                "reservations" -> onNavigateToReservations()
+                                "delivery" -> onNavigateToDelivery()
                                 "manager" -> onNavigateToManager()
                             }
                         }

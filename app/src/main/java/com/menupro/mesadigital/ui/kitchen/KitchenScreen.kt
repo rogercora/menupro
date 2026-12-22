@@ -434,16 +434,45 @@ private fun OrderCard(
                     }
                 }
                 OrderStatus.PRONTO -> {
-                    Button(
-                        onClick = { onMarkDelivered?.invoke(order.id) },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF9E9E9E)
-                        )
-                    ) {
-                        Icon(Icons.Default.Done, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Entregue")
+                    if (order.tipo == OrderType.DELIVERY) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF4CAF50).copy(alpha = 0.2f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF66BB6A))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF81C784),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    "Pronto — Aguardando Retirada / Delivery",
+                                    color = Color(0xFF81C784),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = { onMarkDelivered?.invoke(order.id) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF9E9E9E)
+                            )
+                        ) {
+                            Icon(Icons.Default.Done, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Entregue")
+                        }
                     }
                 }
             }

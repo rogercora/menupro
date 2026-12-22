@@ -74,6 +74,11 @@ fun Route.produtosRoutes() {
                         val rows = Produtos.join(Categorias, JoinType.LEFT, Produtos.categoriaId, Categorias.id)
                             .selectAll()
                             .where { (Produtos.lojaId eq lojaUuid) and (Produtos.ativo eq true) }
+                            .orderBy(
+                                Categorias.ordemExibicao to SortOrder.ASC,
+                                Produtos.destaque to SortOrder.DESC,
+                                Produtos.nome to SortOrder.ASC
+                            )
                             .toList()
                         val variacoesMap = loadVariacoesByProduto(rows.map { it[Produtos.id].value })
                         rows.map { row ->
@@ -123,6 +128,11 @@ fun Route.produtosRoutes() {
                                     (Produtos.categoriaId eq categoriaUuid) and
                                     (Produtos.ativo eq true)
                             }
+                            .orderBy(
+                                Categorias.ordemExibicao to SortOrder.ASC,
+                                Produtos.destaque to SortOrder.DESC,
+                                Produtos.nome to SortOrder.ASC
+                            )
                             .toList()
                         val variacoesMap = loadVariacoesByProduto(rows.map { it[Produtos.id].value })
                         rows.map { row ->

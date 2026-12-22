@@ -114,26 +114,34 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 - [x] **Gestão de Gorjetas (Admin & Gerente):** endpoints `GET /api/gorjetas/relatorio`, `PUT /api/gorjetas/config`, `PUT /api/gorjetas/participantes` (lista fixa salva em `configuracoes_sistema.integracoes_json["gorjeta_participantes_ids"]` e sincronizada com `GET`/`POST`/`PUT /api/usuarios` via `recebeGorjeta`) e `POST /api/gorjetas/distribuir` evoluído (rateio automático 1-clique pela equipe fixa ou edição manual auditada); tela `TipsManagementScreen` com abas **Equipe & Ganhos** (switches **Recebe / Não recebe** + valor recebido e previsto), **Por Dia** (**`Distribuir Agora`** em 1 toque) e **Entradas** + switch **`Gorjeta`** no cadastro/edição de **Usuários**.
 - [x] Ajustes de UX pós-teste: botão **`Limpar`** branco no Carrinho, recibo apenas após pagamento (**`Imprimir Recibo`** largo em `Pagos Hoje`), ícone da impressora ampliado na Cozinha (`40dp`), pré-visualização limpa sem termos técnicos (`Papel 80mm` / `Fechar` ou `Imprimir Agora`).
 
-### Parte 5B — Módulos Operacionais (Próxima entrega)
-- [ ] Módulo de Reservas (`reservas`).
-- [ ] Módulo de Delivery (`entregadores`, `rotas_entrega`).
-- [ ] Programa de Fidelidade (`config_fidelidade`, `pontos_cliente`, `resgates_fidelidade`).
+### Parte 5B — Módulos Operacionais (em partes)
+- [x] **5B-1 — Módulo de Reservas (`reservas`):** backend completo (`GET`/`POST`/`PUT`/`PATCH status` com trava de conflito ±90 min, check-in automático ocupando mesa, cancelamento/conclusão liberando mesa ociosa e auditoria) + tela `ReservationsScreen` acessível no **Admin**, **Gerente**, **Garçom** e **Caixa**.
+- [x] **5B-2 — Módulo de Delivery (`entregadores`, `rotas_entrega`, `clientes_delivery`):** backend completo (`DeliveryRoutes.kt` com CRUD de entregadores, criação de pedido delivery com recálculo real e entrada na Cozinha, **pagamento na entrega** — maquininha Crédito/Débito, PIX, Dinheiro com troco automático —, preparo para apps via `origem` e `entregaExterna`, despacho, conclusão/acerto gerando pagamento em `Transações` e etiqueta ESC/POS) + **Novo Pedido Delivery em Tela Cheia 2 passos** (busca instantânea sem acentos e abas de categorias para 1.000+ itens, grade virtualizada `LazyVerticalGrid`, variações/adicionais e observações por item, endereço estruturado com `CEP`/`Rua`/`Número`/`Bairro`/`Complemento`/`Ponto de Referência`, cadastro e autopreenchimento por telefone via `clientes_delivery`, correção de ordenação fixa de produtos e total `R$ 0,00` quando vazio) + **trava de fluxo Cozinha → Delivery → Entregador** (`Pendente → Em Preparo → Pronto → Em Entrega → Entregue` validada no servidor e na UI, seleção obrigatória de entregador ativo para entrega própria, filtro por entregador e aba `Prontos`, rastreabilidade de equipe `Atendente / Cozinha / Entregador / cancelado_por` e alerta em tempo real `delivery_ready_for_pickup` quando a Cozinha finaliza) + tela `DeliveryScreen` no **Admin**, **Gerente** e **Caixa**.
+- [ ] **5B-2B — Modo Entregador Mobile & Testes em 4G/5G (custo zero):**
+  - [ ] Novo perfil `entregador` no banco (`perfil_usuario`) e tela mobile retrato dedicada no app Android (lista somente entregas atribuídas ao entregador logado).
+  - [ ] Ações em 1 toque: abrir endereço no Google Maps / Waze, Ligar ou abrir WhatsApp pré-preenchido (*"Cheguei na porta"*), banner grande de pagamento (maquininha Crédito/Débito, PIX, Dinheiro com troco a levar, ou Já Pago), e confirmação de entrega com acerto pendente/conferido no caixa.
+  - [ ] Teste real no celular na rua via **4G/5G sem custo de nuvem** usando túnel HTTPS gratuito (`cloudflared` ou `ngrok`) apontando para o servidor Ktor local (`localhost:8080`).
+- [ ] **5B-3 — Programa de Fidelidade (`config_fidelidade`, `pontos_cliente`, `resgates_fidelidade`).**
 
 ---
 
-## Etapa 6 — Nuvem, Relatórios, Testes & Release
+## Etapa 6 — Nuvem, Relatórios, Distribuição & Release
 
+- [ ] Deploy do servidor Ktor na nuvem (Docker — Render / Railway / Fly.io / Oracle Cloud Free) para operação 24h fora do Wi-Fi local (incluindo entregadores no 4G/5G sem túnel manual).
 - [ ] Upload de fotos reais de produtos via **Supabase Storage** (e estratégia de backup na nuvem).
 - [ ] Telas reais de **Relatórios** e **Configurações** no Admin (`configuracoes_sistema`).
 - [ ] Testes automatizados (Ktor server + ViewModels Android).
-- [ ] Regras ProGuard (`kotlinx.serialization`), limpeza de warnings Material 3 e build Release (`assembleRelease`).
+- [ ] Regras ProGuard (`kotlinx.serialization`), limpeza de warnings Material 3 e build Release (`assembleRelease` / `.aab`).
+- [ ] Publicação oficial na **Google Play Store** + **PWA Web Mobile** leve (ex.: Vercel) para entregadores no **iPhone (iOS)** e acompanhamento web de pedidos pelo cliente.
 
 ---
 
-## Etapa 7 — Internacionalização (i18n), Fuso Horário & Multi-Moeda (Venda Global)
+## Etapa 7 — SaaS Multi-Tenant, Internacionalização (i18n) & Venda Global
 
-- [ ] Fuso horário dinâmico por loja (`lojas.fuso_horario` / `ZoneId` configurável) substituindo `America/Sao_Paulo` fixo no backend (`ExpedientesRoutes.kt`, `CaixaRoutes.kt`, `PedidosRoutes.kt`) e enviando timestamps ISO-8601/UTC para o app formatar no fuso local.
+- [ ] **Painel Super-Admin Multi-Tenant (SaaS):** novo perfil `super_admin` gerenciando múltiplas lojas (Restaurante, Cafeteria, Mercado, Bar) no mesmo banco e servidor (já isolado por `loja_id`) com **Feature Flags / Planos** (`configuracoes_sistema.integracoes_json["modulos_ativos"]`) para ligar/desligar módulos por cliente (ex.: Mesas, Cozinha, Garçom, Reservas, Delivery, Kiosk, Fidelidade, Gorjetas).
+- [ ] Fuso horário dinâmico por loja (`lojas.fuso_horario` / `ZoneId` configurável) substituindo `America/Sao_Paulo` fixo no backend (`ExpedientesRoutes.kt`, `CaixaRoutes.kt`, `PedidosRoutes.kt`, `DeliveryRoutes.kt`) e enviando timestamps ISO-8601/UTC para o app formatar no fuso local.
 - [ ] Formatação dinâmica de data/hora e moeda (`BRL`, `USD`, `EUR`, etc.) substituindo `Locale("pt", "BR")`, `R$` e `dd/MM HH:mm` fixos por configuração de moeda/locale da loja.
 - [ ] Tradução completa do app Android para inglês (`res/values/strings.xml` + `res/values-en/strings.xml`), extraindo todas as strings hardcoded das telas Compose.
 - [ ] Mensagens da API e erros localizáveis (códigos de erro ou suporte a `Accept-Language` no servidor Ktor).
 - [ ] Meios de pagamento, impostos e regras de gorjeta configuráveis por país/loja (ex.: PIX opcional no Brasil, cartão/dinheiro/voucher/Apple Pay/Google Pay globalmente).
+- [ ] Integração oficial de Marketplaces via Webhooks / Hub Agregador (iFood no Brasil; Deliveroo, Uber Eats e Just Eat no UK/Europa via Deliverect/Otter), aproveitando os campos `origem` e `entregaExterna` já preparados na 5B-2.

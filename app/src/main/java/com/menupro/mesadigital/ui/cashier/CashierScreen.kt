@@ -56,6 +56,8 @@ data class CashierOrder(
 fun CashierScreen(
     onNavigateBack: () -> Unit = {},
     onNavigateToTransactions: () -> Unit = {},
+    onNavigateToReservations: () -> Unit = {},
+    onNavigateToDelivery: () -> Unit = {},
     onLogout: () -> Unit,
     viewModel: CashierViewModel = hiltViewModel()
 ) {
@@ -105,6 +107,28 @@ fun CashierScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = onNavigateToDelivery) {
+                        Icon(
+                            Icons.Default.DeliveryDining,
+                            contentDescription = null,
+                            tint = Color(0xFFFF8A65),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Delivery", color = Color(0xFFFF8A65), fontWeight = FontWeight.SemiBold)
+                    }
+
+                    TextButton(onClick = onNavigateToReservations) {
+                        Icon(
+                            Icons.Default.EventSeat,
+                            contentDescription = null,
+                            tint = Color(0xFF90CAF9),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Reservas", color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
+                    }
+
                     TextButton(onClick = onNavigateToTransactions) {
                         Icon(
                             Icons.Default.ReceiptLong,
