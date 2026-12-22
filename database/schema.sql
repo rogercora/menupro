@@ -29,7 +29,7 @@ CREATE TABLE lojas (
 CREATE INDEX idx_lojas_ativa ON lojas(ativa);
 
 -- =====================================================
--- 2. TABELA: USUÁRIOS (6 perfis de acesso)
+-- 2. TABELA: USUÁRIOS (7 perfis de acesso)
 -- =====================================================
 CREATE TYPE perfil_usuario AS ENUM (
     'cliente_mesa',
@@ -37,7 +37,8 @@ CREATE TYPE perfil_usuario AS ENUM (
     'cheff',
     'caixa',
     'gerente',
-    'admin'
+    'admin',
+    'entregador'
 );
 
 CREATE TABLE usuarios (
@@ -374,6 +375,7 @@ CREATE INDEX idx_gorjetas_loja_data ON gorjetas(loja_id, data_referencia);
 CREATE TABLE entregadores (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+    usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
     nome VARCHAR(255) NOT NULL,
     telefone VARCHAR(20) NOT NULL,
     email VARCHAR(255),
@@ -386,6 +388,8 @@ CREATE TABLE entregadores (
     documento_url TEXT,
     ativo BOOLEAN DEFAULT true,
     disponivel BOOLEAN DEFAULT true,
+    disponivel_desde TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    max_pedidos_simultaneos INTEGER NOT NULL DEFAULT 3,
     banco VARCHAR(100),
     agencia VARCHAR(10),
     conta VARCHAR(20),

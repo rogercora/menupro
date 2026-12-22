@@ -1,6 +1,7 @@
 package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
+import com.menupro.server.database.tables.Entregadores
 import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.plugins.VALID_PERFIS
 import com.menupro.server.plugins.getLojaId
@@ -227,6 +228,27 @@ fun Route.usuariosRoutes() {
                             it[createdAt] = now
                             it[updatedAt] = now
                         }
+                        if (request.perfil == "entregador") {
+                            val hasCourier = Entregadores.selectAll()
+                                .where { (Entregadores.lojaId eq lojaUuid) and (Entregadores.usuarioId eq userId) }
+                                .count() > 0
+                            if (!hasCourier) {
+                                Entregadores.insert {
+                                    it[lojaId] = lojaUuid
+                                    it[usuarioId] = userId
+                                    it[nome] = request.nome.trim()
+                                    it[email] = emailNormalized
+                                    it[telefone] = "A definir"
+                                    it[tipoVeiculo] = "Moto"
+                                    it[ativo] = true
+                                    it[disponivel] = true
+                                    it[disponivelDesde] = now
+                                    it[maxPedidosSimultaneos] = 3
+                                    it[createdAt] = now
+                                    it[updatedAt] = now
+                                }
+                            }
+                        }
                         val shouldReceiveTips = request.recebeGorjeta ?: (request.perfil == "garcom")
                         if (request.recebeGorjeta != null || shouldReceiveTips) {
                             setUserTipEligibility(
@@ -305,6 +327,28 @@ fun Route.usuariosRoutes() {
                             it[perfil] = request.perfil
                             it[ativo] = request.ativo
                             it[updatedAt] = Instant.now()
+                        }
+                        if (request.perfil == "entregador") {
+                            val now = Instant.now()
+                            val hasCourier = Entregadores.selectAll()
+                                .where { (Entregadores.lojaId eq lojaUuid) and (Entregadores.usuarioId eq userUuid) }
+                                .count() > 0
+                            if (!hasCourier) {
+                                Entregadores.insert {
+                                    it[lojaId] = lojaUuid
+                                    it[usuarioId] = userUuid
+                                    it[nome] = request.nome.trim()
+                                    it[email] = emailNormalized
+                                    it[telefone] = "A definir"
+                                    it[tipoVeiculo] = "Moto"
+                                    it[ativo] = true
+                                    it[disponivel] = true
+                                    it[disponivelDesde] = now
+                                    it[maxPedidosSimultaneos] = 3
+                                    it[createdAt] = now
+                                    it[updatedAt] = now
+                                }
+                            }
                         }
                         if (request.recebeGorjeta != null) {
                             setUserTipEligibility(

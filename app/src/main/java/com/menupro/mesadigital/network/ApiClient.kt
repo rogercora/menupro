@@ -1207,6 +1207,88 @@ class ApiClient @Inject constructor(
         }
     }
 
+    suspend fun dispatchDeliveryBatch(rotaIds: List<String>, entregadorId: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/delivery/rotas/despachar-lote") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(DespacharLoteBody(rotaIds = rotaIds, entregadorId = entregadorId))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun getCourierDashboard(entregadorId: String? = null): ApiResponse<CourierDashboardApi> {
+        return try {
+            client.get("$baseUrl/api/delivery/entregador/painel") {
+                addAuthHeader()
+                if (!entregadorId.isNullOrBlank()) {
+                    parameter("entregadorId", entregadorId)
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun toggleMyCourierAvailability(disponivel: Boolean, entregadorId: String? = null): ApiResponse<Map<String, String>> {
+        return try {
+            client.patch("$baseUrl/api/delivery/entregador/disponibilidade") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                if (!entregadorId.isNullOrBlank()) {
+                    parameter("entregadorId", entregadorId)
+                }
+                setBody(mapOf("disponivel" to disponivel))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun pickupDeliveryRoute(rotaId: String, entregadorId: String? = null): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/delivery/entregador/rotas/$rotaId/retirar") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                if (!entregadorId.isNullOrBlank()) {
+                    parameter("entregadorId", entregadorId)
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun markCourierArrived(rotaId: String, entregadorId: String? = null): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/delivery/entregador/rotas/$rotaId/cheguei") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                if (!entregadorId.isNullOrBlank()) {
+                    parameter("entregadorId", entregadorId)
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun markCourierDelivered(rotaId: String, entregadorId: String? = null): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/delivery/entregador/rotas/$rotaId/entregar") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                if (!entregadorId.isNullOrBlank()) {
+                    parameter("entregadorId", entregadorId)
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
     suspend fun completeDeliveryRoute(
         rotaId: String,
         confirmarPagamento: Boolean,
@@ -1906,6 +1988,7 @@ data class AtualizarStatusReservaBody(
 @Serializable
 data class EntregadorApi(
     val id: String,
+    val usuarioId: String? = null,
     val nome: String,
     val telefone: String,
     val tipoVeiculo: String? = null,
@@ -1913,11 +1996,18 @@ data class EntregadorApi(
     val corVeiculo: String? = null,
     val pixChave: String? = null,
     val ativo: Boolean = true,
-    val disponivel: Boolean = true
+    val disponivel: Boolean = true,
+    val disponivelDesde: String? = null,
+    val maxPedidosSimultaneos: Int = 3,
+    val entregasAtivas: Int = 0,
+    val acertosPendentes: Int = 0,
+    val posicaoFila: Int? = null,
+    val minutosNaFila: Long? = null
 )
 
 @Serializable
 data class SalvarEntregadorBody(
+    val usuarioId: String? = null,
     val nome: String,
     val telefone: String,
     val tipoVeiculo: String? = null,
@@ -1925,7 +2015,8 @@ data class SalvarEntregadorBody(
     val corVeiculo: String? = null,
     val pixChave: String? = null,
     val ativo: Boolean = true,
-    val disponivel: Boolean = true
+    val disponivel: Boolean = true,
+    val maxPedidosSimultaneos: Int = 3
 )
 
 @Serializable
@@ -1991,8 +2082,29 @@ data class DeliveryRotaApi(
     val observacoes: String? = null,
     val horaPedido: String = "",
     val horaSaida: String? = null,
+    val horaChegadaDestino: String? = null,
+    val horaRetorno: String? = null,
     val horaConclusao: String? = null,
+    val sugeridoEntregadorId: String? = null,
+    val sugeridoEntregadorNome: String? = null,
     val itens: List<DeliveryItemApi> = emptyList()
+)
+
+@Serializable
+data class DespacharLoteBody(
+    val rotaIds: List<String>,
+    val entregadorId: String
+)
+
+@Serializable
+data class CourierDashboardApi(
+    val entregador: EntregadorApi? = null,
+    val todosEntregadores: List<EntregadorApi> = emptyList(),
+    val filaEntregadores: List<EntregadorApi> = emptyList(),
+    val pedidosProntos: List<DeliveryRotaApi> = emptyList(),
+    val minhasEntregas: List<DeliveryRotaApi> = emptyList(),
+    val aguardandoAcerto: List<DeliveryRotaApi> = emptyList(),
+    val concluidasHoje: Int = 0
 )
 
 @Serializable

@@ -216,7 +216,7 @@ fun Route.cozinhaRoutes() {
                                     "status" to request.status
                                 )
                             ),
-                            targetRoles = setOf("caixa", "gerente", "admin")
+                            targetRoles = setOf("caixa", "gerente", "admin", "entregador")
                         )
                         if (request.status == "pronto") {
                             RealtimeHub.broadcast(

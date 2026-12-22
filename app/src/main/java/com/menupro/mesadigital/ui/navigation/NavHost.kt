@@ -60,6 +60,7 @@ import com.menupro.mesadigital.ui.cart.CartScreen
 import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.cashier.CashierScreen
 import com.menupro.mesadigital.ui.cashier.TransactionsScreen
+import com.menupro.mesadigital.ui.delivery.CourierMobileScreen
 import com.menupro.mesadigital.ui.delivery.DeliveryScreen
 import com.menupro.mesadigital.ui.kitchen.KitchenScreen
 import com.menupro.mesadigital.ui.manager.ManagerScreen
@@ -95,6 +96,7 @@ object Routes {
     const val TRANSACTIONS = "transactions"
     const val RESERVATIONS = "reservations"
     const val DELIVERY = "delivery"
+    const val COURIER = "courier"
     const val MANAGER = "manager"
     const val ADMIN = "admin"
     
@@ -111,6 +113,7 @@ object Routes {
     const val ADMIN_KIOSK = "admin/kiosk"
     const val ADMIN_PRINTER = "admin/printer"
     const val ADMIN_MESA_PREVIEW = "admin/mesa_preview"
+    const val ADMIN_COURIER_PREVIEW = "admin/courier_preview"
 }
 
 @Composable
@@ -164,6 +167,7 @@ fun MesaDigitalNavHost(
                         UserProfile.COZINHA -> Routes.KITCHEN
                         UserProfile.GARCOM -> Routes.WAITER
                         UserProfile.CAIXA -> Routes.CASHIER
+                        UserProfile.ENTREGADOR -> Routes.COURIER
                         UserProfile.GERENTE -> Routes.MANAGER
                         UserProfile.ADMIN -> Routes.ADMIN
                         else -> Routes.WELCOME // Default for MESA profile
@@ -397,6 +401,13 @@ fun MesaDigitalNavHost(
                 }
             )
         }
+
+        composable(Routes.COURIER) {
+            CourierMobileScreen(
+                isPreviewMode = false,
+                onLogout = performLogout
+            )
+        }
         
         // Admin Panel
         composable(Routes.ADMIN) {
@@ -418,9 +429,17 @@ fun MesaDigitalNavHost(
                 onNavigateToTransactions = { navController.navigate(Routes.TRANSACTIONS) },
                 onNavigateToReservations = { navController.navigate(Routes.RESERVATIONS) },
                 onNavigateToDelivery = { navController.navigate(Routes.DELIVERY) },
+                onNavigateToCourierPreview = { navController.navigate(Routes.ADMIN_COURIER_PREVIEW) },
                 onNavigateToMesaPreview = { navController.navigate(Routes.ADMIN_MESA_PREVIEW) },
                 onNavigateToManager = { navController.navigate(Routes.MANAGER) },
                 onLogout = performLogout
+            )
+        }
+
+        composable(Routes.ADMIN_COURIER_PREVIEW) {
+            CourierMobileScreen(
+                isPreviewMode = true,
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 

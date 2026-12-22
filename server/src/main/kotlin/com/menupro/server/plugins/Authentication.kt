@@ -12,7 +12,7 @@ import io.ktor.server.auth.jwt.*
 import io.ktor.server.response.*
 import java.util.*
 
-val VALID_PERFIS = setOf("cliente_mesa", "garcom", "cheff", "caixa", "gerente", "admin")
+val VALID_PERFIS = setOf("cliente_mesa", "garcom", "cheff", "caixa", "gerente", "admin", "entregador")
 
 // JWT Configuration
 object JWTConfig {

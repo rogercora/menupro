@@ -48,6 +48,7 @@ import com.menupro.mesadigital.network.EntregadorApi
 import com.menupro.mesadigital.network.ProdutoApi
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.network.SalvarEntregadorBody
+import com.menupro.mesadigital.network.UserApi
 import com.menupro.mesadigital.network.VariacaoRequest
 import com.menupro.mesadigital.printer.EscPosBuilder
 import com.menupro.mesadigital.printer.EscPosDocument
@@ -76,6 +77,7 @@ data class DeliveryUiState(
     val selectedFiltro: String = "ativas",
     val rotas: List<DeliveryRotaApi> = emptyList(),
     val entregadores: List<EntregadorApi> = emptyList(),
+    val usuariosEntregadores: List<UserApi> = emptyList(),
     val categorias: List<CategoriaApi> = emptyList(),
     val produtos: List<ProdutoApi> = emptyList(),
     val customerSuggestions: List<ClienteDeliveryApi> = emptyList(),
@@ -84,6 +86,7 @@ data class DeliveryUiState(
     val showCourierDialog: Boolean = false,
     val editingCourier: EntregadorApi? = null,
     val dispatchingRota: DeliveryRotaApi? = null,
+    val batchDispatchRotas: List<DeliveryRotaApi> = emptyList(),
     val completingRota: DeliveryRotaApi? = null,
     val printerConfig: PrinterConfig = PrinterConfig(),
     val previewDocument: EscPosDocument? = null,
@@ -124,7 +127,17 @@ class DeliveryViewModel @Inject constructor(
                         _uiState.value = _uiState.value.copy(successMessage = msg)
                         loadAll()
                     }
-                    "delivery_updated", "order_created", "order_status_updated", "payment_registered" -> {
+                    "delivery_settlement_pending" -> {
+                        val num = event.payload["numeroPedido"]
+                        val msg = if (!num.isNullOrBlank()) {
+                            "Pedido #$num entregue! Aguardando acerto no Caixa."
+                        } else {
+                            "Entrega concluída pelo entregador! Aguardando acerto no Caixa."
+                        }
+                        _uiState.value = _uiState.value.copy(successMessage = msg)
+                        loadAll()
+                    }
+                    "delivery_updated", "delivery_assigned", "order_created", "order_status_updated", "payment_registered" -> {
                         loadAll()
                     }
                 }
@@ -135,27 +148,31 @@ class DeliveryViewModel @Inject constructor(
     fun loadAll(filtro: String = _uiState.value.selectedFiltro) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, selectedFiltro = filtro, error = null)
-            val (rotasResp, couriersResp, catsResp, prodsResp) = coroutineScope {
+            var rData: com.menupro.mesadigital.network.ApiResponse<List<DeliveryRotaApi>>? = null
+            var cData: com.menupro.mesadigital.network.ApiResponse<List<EntregadorApi>>? = null
+            var kData: com.menupro.mesadigital.network.ApiResponse<List<CategoriaApi>>? = null
+            var pData: com.menupro.mesadigital.network.ApiResponse<List<ProdutoApi>>? = null
+            var uData: com.menupro.mesadigital.network.ApiResponse<List<UserApi>>? = null
+            coroutineScope {
                 val r = async { apiClient.getDeliveryRoutes(filtro) }
                 val c = async { apiClient.getCouriers() }
                 val k = async { apiClient.getCategories() }
                 val p = async { apiClient.getProducts() }
-                listOf(r.await(), c.await(), k.await(), p.await())
+                val u = async { runCatching { apiClient.getUsers() }.getOrNull() }
+                rData = r.await()
+                cData = c.await()
+                kData = k.await()
+                pData = p.await()
+                uData = u.await()
             }
-            @Suppress("UNCHECKED_CAST")
-            val rData = rotasResp as com.menupro.mesadigital.network.ApiResponse<List<DeliveryRotaApi>>
-            @Suppress("UNCHECKED_CAST")
-            val cData = couriersResp as com.menupro.mesadigital.network.ApiResponse<List<EntregadorApi>>
-            @Suppress("UNCHECKED_CAST")
-            val kData = catsResp as com.menupro.mesadigital.network.ApiResponse<List<CategoriaApi>>
-            @Suppress("UNCHECKED_CAST")
-            val pData = prodsResp as com.menupro.mesadigital.network.ApiResponse<List<ProdutoApi>>
+            val uList = uData?.data.orEmpty()
+                .filter { it.ativo && it.perfil == "entregador" }
 
-            val sortedCats = kData.data.orEmpty()
+            val sortedCats = kData?.data.orEmpty()
                 .filter { it.ativa }
                 .sortedWith(compareBy<CategoriaApi> { it.ordemExibicao }.thenBy { it.nome.lowercase() })
             val catOrderMap = sortedCats.mapIndexed { idx, cat -> cat.id to idx }.toMap()
-            val sortedProds = pData.data.orEmpty()
+            val sortedProds = pData?.data.orEmpty()
                 .filter { it.disponivel }
                 .sortedWith(
                     compareBy<ProdutoApi> { catOrderMap[it.categoriaId] ?: Int.MAX_VALUE }
@@ -165,11 +182,12 @@ class DeliveryViewModel @Inject constructor(
 
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
-                rotas = rData.data.orEmpty(),
-                entregadores = cData.data.orEmpty(),
+                rotas = rData?.data.orEmpty(),
+                entregadores = cData?.data.orEmpty(),
+                usuariosEntregadores = uList,
                 categorias = sortedCats,
                 produtos = sortedProds,
-                error = if (!rData.success) rData.error else null
+                error = if (rData?.success == false) rData?.error else null
             )
         }
     }
@@ -240,6 +258,23 @@ class DeliveryViewModel @Inject constructor(
                 loadAll()
             } else {
                 _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao despachar")
+            }
+        }
+    }
+
+    fun dispatchBatch(rotaIds: List<String>, entregadorId: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            val resp = apiClient.dispatchDeliveryBatch(rotaIds, entregadorId)
+            if (resp.success) {
+                _uiState.value = _uiState.value.copy(
+                    batchDispatchRotas = emptyList(),
+                    successMessage = resp.message ?: "Lote despachado!"
+                )
+                onSuccess()
+                loadAll()
+            } else {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = resp.error ?: "Erro ao despachar lote")
             }
         }
     }
@@ -317,6 +352,8 @@ class DeliveryViewModel @Inject constructor(
     fun closeCourierDialog() { _uiState.value = _uiState.value.copy(showCourierDialog = false, editingCourier = null) }
     fun openDispatchDialog(rota: DeliveryRotaApi) { _uiState.value = _uiState.value.copy(dispatchingRota = rota) }
     fun closeDispatchDialog() { _uiState.value = _uiState.value.copy(dispatchingRota = null) }
+    fun openBatchDispatchDialog(rotas: List<DeliveryRotaApi>) { _uiState.value = _uiState.value.copy(batchDispatchRotas = rotas) }
+    fun closeBatchDispatchDialog() { _uiState.value = _uiState.value.copy(batchDispatchRotas = emptyList()) }
     fun openCompleteDialog(rota: DeliveryRotaApi) { _uiState.value = _uiState.value.copy(completingRota = rota) }
     fun closeCompleteDialog() { _uiState.value = _uiState.value.copy(completingRota = null) }
     fun dismissPreview() { _uiState.value = _uiState.value.copy(previewDocument = null, printStatusMessage = null) }
@@ -332,7 +369,16 @@ fun DeliveryScreen(
     val uiState by viewModel.uiState.collectAsState()
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.rotas) {
+        val validReadyIds = uiState.rotas
+            .filter { it.statusRota == "aguardando" && it.statusPedido == "pronto" && !it.entregaExterna }
+            .map { it.id }
+            .toSet()
+        selectedBatchIds = selectedBatchIds.intersect(validReadyIds)
+    }
 
     LaunchedEffect(uiState.error, uiState.successMessage) {
         uiState.successMessage?.let { snackbarHostState.showSnackbar(it); viewModel.clearMessages() }
@@ -418,6 +464,7 @@ fun DeliveryScreen(
                     "prontos" to "Prontos",
                     "aguardando" to "Aguardando",
                     "saiu_para_entrega" to "Em Entrega",
+                    "acerto_pendente" to "Acerto Caixa",
                     "concluida" to "Concluídas",
                     "todas" to "Todas"
                 )
@@ -474,6 +521,47 @@ fun DeliveryScreen(
                     }
                 }
 
+                if (selectedBatchIds.isNotEmpty()) {
+                    Surface(
+                        color = Color(0xFF1565C0).copy(alpha = 0.25f),
+                        border = BorderStroke(1.dp, Color(0xFF42A5F5)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.Layers, contentDescription = null, tint = Color(0xFF90CAF9), modifier = Modifier.size(18.dp))
+                                Text(
+                                    "${selectedBatchIds.size} pedido(s) pronto(s) selecionado(s)",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { selectedBatchIds = emptySet() }) {
+                                    Text("Limpar", color = Color.LightGray, fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        val selected = uiState.rotas.filter { it.id in selectedBatchIds }
+                                        if (selected.isNotEmpty()) viewModel.openBatchDispatchDialog(selected)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
+                                ) {
+                                    Icon(Icons.Default.TwoWheeler, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Despachar Juntos", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (displayedRotas.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -488,11 +576,33 @@ fun DeliveryScreen(
                         contentPadding = PaddingValues(bottom = 84.dp)
                     ) {
                         items(displayedRotas, key = { it.id }) { rota ->
+                            val canBatchSelect = rota.statusRota == "aguardando" && rota.statusPedido == "pronto" && !rota.entregaExterna
                             DeliveryRouteCard(
                                 rota = rota,
                                 currencyFormat = currencyFormat,
+                                batchSelectable = canBatchSelect,
+                                batchSelected = rota.id in selectedBatchIds,
+                                onToggleBatchSelect = {
+                                    selectedBatchIds = if (rota.id in selectedBatchIds) {
+                                        selectedBatchIds - rota.id
+                                    } else {
+                                        selectedBatchIds + rota.id
+                                    }
+                                },
                                 onPrintLabel = { viewModel.openCourierLabelPreview(rota) },
-                                onDispatch = { viewModel.openDispatchDialog(rota) },
+                                onDispatch = {
+                                    if (!rota.entregaExterna && selectedBatchIds.isNotEmpty()) {
+                                        val combinedIds = selectedBatchIds + rota.id
+                                        val selected = uiState.rotas.filter { it.id in combinedIds }
+                                        if (selected.size > 1) {
+                                            viewModel.openBatchDispatchDialog(selected)
+                                        } else {
+                                            viewModel.openDispatchDialog(rota)
+                                        }
+                                    } else {
+                                        viewModel.openDispatchDialog(rota)
+                                    }
+                                },
                                 onComplete = { viewModel.openCompleteDialog(rota) },
                                 onCancel = { viewModel.cancel(rota.id) }
                             )
@@ -521,15 +631,22 @@ fun DeliveryScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        val (badgeLabel, badgeColor) = when {
+                                            !courier.ativo -> "INATIVO" to Color.Gray
+                                            courier.acertosPendentes > 0 -> "ACERTO PENDENTE (${courier.acertosPendentes})" to Color(0xFFFF9800)
+                                            courier.entregasAtivas > 0 -> "EM ROTA (${courier.entregasAtivas}/${courier.maxPedidosSimultaneos})" to Color(0xFF29B6F6)
+                                            courier.posicaoFila != null -> "#${courier.posicaoFila} DA FILA • ${courier.minutosNaFila ?: 0} min" to Color(0xFF4CAF50)
+                                            else -> "EM PAUSA" to Color(0xFF9E9E9E)
+                                        }
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Text(courier.nome, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                             Surface(
-                                                color = if (courier.disponivel) Color(0xFF4CAF50).copy(alpha = 0.2f) else Color(0xFFFF9800).copy(alpha = 0.2f),
+                                                color = badgeColor.copy(alpha = 0.2f),
                                                 shape = RoundedCornerShape(4.dp)
                                             ) {
                                                 Text(
-                                                    if (courier.disponivel) "DISPONÍVEL" else "EM ROTA",
-                                                    color = if (courier.disponivel) Color(0xFF81C784) else Color(0xFFFFCC80),
+                                                    badgeLabel,
+                                                    color = badgeColor,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -541,6 +658,7 @@ fun DeliveryScreen(
                                                 append("Tel: ${courier.telefone}")
                                                 if (!courier.tipoVeiculo.isNullOrBlank()) append(" • ${courier.tipoVeiculo}")
                                                 if (!courier.placaVeiculo.isNullOrBlank()) append(" (${courier.placaVeiculo})")
+                                                append(" • Máx: ${courier.maxPedidosSimultaneos}/saída")
                                             },
                                             color = Color.LightGray,
                                             fontSize = 12.sp
@@ -551,7 +669,8 @@ fun DeliveryScreen(
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Switch(
-                                            checked = courier.disponivel,
+                                            checked = courier.disponivel && courier.entregasAtivas == 0 && courier.acertosPendentes == 0,
+                                            enabled = courier.ativo && courier.entregasAtivas == 0 && courier.acertosPendentes == 0,
                                             onCheckedChange = { viewModel.toggleCourierAvailability(courier.id, it) }
                                         )
                                         IconButton(onClick = { viewModel.openCourierDialog(courier) }) {
@@ -570,18 +689,53 @@ fun DeliveryScreen(
     if (uiState.showCourierDialog) {
         CourierFormDialog(
             editing = uiState.editingCourier,
+            availableUsers = uiState.usuariosEntregadores,
             isLoading = uiState.isLoading,
             onDismiss = { if (!uiState.isLoading) viewModel.closeCourierDialog() },
             onConfirm = { viewModel.saveCourier(uiState.editingCourier?.id, it) }
         )
     }
 
+    val allReadyOwnRotas = remember(uiState.rotas) {
+        uiState.rotas.filter { it.statusRota == "aguardando" && it.statusPedido == "pronto" && !it.entregaExterna }
+    }
+
     uiState.dispatchingRota?.let { rota ->
         DispatchDeliveryDialog(
-            rota = rota,
+            initialRotas = listOf(rota),
+            allReadyOwnRotas = allReadyOwnRotas,
             couriers = uiState.entregadores.filter { it.ativo },
             onDismiss = { viewModel.closeDispatchDialog() },
-            onConfirm = { courierId -> viewModel.dispatch(rota.id, courierId) }
+            onConfirm = { selectedRotaIds, courierId ->
+                if (selectedRotaIds.size > 1 && courierId != null) {
+                    viewModel.dispatchBatch(selectedRotaIds, courierId) {
+                        selectedBatchIds = emptySet()
+                        viewModel.closeDispatchDialog()
+                    }
+                } else if (selectedRotaIds.isNotEmpty()) {
+                    viewModel.dispatch(selectedRotaIds.first(), courierId)
+                }
+            }
+        )
+    }
+
+    if (uiState.batchDispatchRotas.isNotEmpty()) {
+        DispatchDeliveryDialog(
+            initialRotas = uiState.batchDispatchRotas,
+            allReadyOwnRotas = allReadyOwnRotas,
+            couriers = uiState.entregadores.filter { it.ativo },
+            onDismiss = { viewModel.closeBatchDispatchDialog() },
+            onConfirm = { selectedRotaIds, courierId ->
+                if (selectedRotaIds.size > 1 && courierId != null) {
+                    viewModel.dispatchBatch(selectedRotaIds, courierId) {
+                        selectedBatchIds = emptySet()
+                    }
+                } else if (selectedRotaIds.isNotEmpty()) {
+                    viewModel.closeBatchDispatchDialog()
+                    selectedBatchIds = emptySet()
+                    viewModel.dispatch(selectedRotaIds.first(), courierId)
+                }
+            }
         )
     }
 
@@ -610,6 +764,9 @@ fun DeliveryScreen(
 private fun DeliveryRouteCard(
     rota: DeliveryRotaApi,
     currencyFormat: NumberFormat,
+    batchSelectable: Boolean = false,
+    batchSelected: Boolean = false,
+    onToggleBatchSelect: () -> Unit = {},
     onPrintLabel: () -> Unit,
     onDispatch: () -> Unit,
     onComplete: () -> Unit,
@@ -625,6 +782,8 @@ private fun DeliveryRouteCard(
         rota.statusRota == "aguardando" && rota.statusPedido == "em_preparo" -> "PREPARANDO" to Color(0xFF42A5F5)
         rota.statusRota == "aguardando" && rota.statusPedido == "pronto" -> "PRONTO P/ RETIRADA" to Color(0xFF66BB6A)
         rota.statusRota == "saiu_para_entrega" -> "EM ENTREGA" to Color(0xFF29B6F6)
+        rota.statusRota == "chegou_no_destino" -> "NA PORTA" to Color(0xFF00BCD4)
+        rota.statusRota == "retornando" -> "AGUARDANDO ACERTO CAIXA" to Color(0xFFFF9800)
         rota.statusRota == "concluida" -> "ENTREGUE" to Color(0xFF4CAF50)
         rota.statusRota == "cancelada" -> "CANCELADA" to Color(0xFFF44336)
         else -> deliveryStatusLabel(rota.statusRota) to Color.Gray
@@ -640,11 +799,35 @@ private fun DeliveryRouteCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.08f))
+        border = if (batchSelected) BorderStroke(1.5.dp, Color(0xFF42A5F5)) else null,
+        colors = CardDefaults.cardColors(
+            containerColor = if (batchSelected) Color(0xFF1565C0).copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f)
+        )
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (batchSelectable) {
+                        Surface(
+                            color = if (batchSelected) Color(0xFF2196F3).copy(alpha = 0.28f) else Color(0xFF2196F3).copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, Color(0xFF42A5F5).copy(alpha = if (batchSelected) 1f else 0.55f)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.clickable { onToggleBatchSelect() }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 2.dp, end = 8.dp, top = 2.dp, bottom = 2.dp)
+                            ) {
+                                Checkbox(
+                                    checked = batchSelected,
+                                    onCheckedChange = { onToggleBatchSelect() },
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Juntar", color = Color(0xFF90CAF9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                     Text("Pedido #${rota.numeroPedido}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Surface(color = Color(0xFFFF5722).copy(alpha = 0.25f), shape = RoundedCornerShape(6.dp)) {
                         Text(deliveryOriginLabel(rota.origem), color = Color(0xFFFFAB91), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
@@ -734,7 +917,14 @@ private fun DeliveryRouteCard(
                             Text("Despachar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
-                    rota.statusRota == "saiu_para_entrega" -> {
+                    rota.statusRota == "retornando" -> {
+                        Button(onClick = onComplete, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF9800))) {
+                            Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Confirmar Acerto", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                    rota.statusRota in setOf("saiu_para_entrega", "chegou_no_destino") -> {
                         Button(onClick = onComplete, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))) {
                             Text(if (rota.statusPagamento == "pendente") "Concluir & Receber" else "Concluir", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
@@ -1763,20 +1953,118 @@ private fun NewDeliveryOrderFullScreen(
 
 @Composable
 private fun DispatchDeliveryDialog(
-    rota: DeliveryRotaApi,
+    initialRotas: List<DeliveryRotaApi>,
+    allReadyOwnRotas: List<DeliveryRotaApi>,
     couriers: List<EntregadorApi>,
     onDismiss: () -> Unit,
-    onConfirm: (entregadorId: String?) -> Unit
+    onConfirm: (selectedRotaIds: List<String>, entregadorId: String?) -> Unit
 ) {
-    var selectedId by remember { mutableStateOf(couriers.firstOrNull { it.disponivel }?.id ?: couriers.firstOrNull()?.id) }
-    val canConfirm = rota.entregaExterna || selectedId != null
+    val isExternal = initialRotas.size == 1 && initialRotas.first().entregaExterna
+    val initialKey = remember(initialRotas) { initialRotas.map { it.id }.sorted().joinToString(",") }
+    var selectedRotaIds by remember(initialKey) {
+        mutableStateOf(initialRotas.map { it.id }.toSet())
+    }
+    val effectiveRotas = remember(selectedRotaIds, allReadyOwnRotas, initialRotas) {
+        if (isExternal) initialRotas
+        else allReadyOwnRotas.filter { it.id in selectedRotaIds }.ifEmpty { initialRotas }
+    }
+    val isBatch = !isExternal && selectedRotaIds.size > 1
+    val batchCount = if (isExternal) 1 else selectedRotaIds.size.coerceAtLeast(1)
+    val eligibleIds = remember(couriers, batchCount) {
+        couriers.filter { it.acertosPendentes == 0 && (it.entregasAtivas + batchCount) <= it.maxPedidosSimultaneos }
+            .map { it.id }
+            .toSet()
+    }
+    var selectedCourierId by remember(initialKey) {
+        mutableStateOf(
+            couriers.firstOrNull { it.posicaoFila == 1 && it.acertosPendentes == 0 && (it.entregasAtivas + batchCount) <= it.maxPedidosSimultaneos }?.id
+                ?: couriers.firstOrNull { it.acertosPendentes == 0 && (it.entregasAtivas + batchCount) <= it.maxPedidosSimultaneos }?.id
+        )
+    }
+    LaunchedEffect(eligibleIds) {
+        if (selectedCourierId == null || selectedCourierId !in eligibleIds) {
+            selectedCourierId = couriers.firstOrNull { it.posicaoFila == 1 && it.id in eligibleIds }?.id
+                ?: couriers.firstOrNull { it.id in eligibleIds }?.id
+        }
+    }
+    val canConfirm = isExternal || (selectedRotaIds.isNotEmpty() && selectedCourierId != null && selectedCourierId in eligibleIds)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Despachar Pedido #${rota.numeroPedido}", color = Color.White, fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                if (isBatch) "Despachar ${selectedRotaIds.size} Pedidos Juntos"
+                else "Despachar Pedido #${effectiveRotas.first().numeroPedido}",
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(rota.instrucaoPagamento, color = Color(0xFFFFCC80), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                if (rota.entregaExterna) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!isExternal && allReadyOwnRotas.size > 1) {
+                    Text(
+                        "Pedidos nesta saída (${selectedRotaIds.size} selecionado(s)) — marque para juntar:",
+                        color = Color(0xFF90CAF9),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    allReadyOwnRotas.forEach { r ->
+                        val checked = r.id in selectedRotaIds
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selectedRotaIds = if (checked) {
+                                    if (selectedRotaIds.size > 1) selectedRotaIds - r.id else selectedRotaIds
+                                } else {
+                                    selectedRotaIds + r.id
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            border = if (checked) BorderStroke(1.dp, Color(0xFF42A5F5)) else null,
+                            color = if (checked) Color(0xFF1565C0).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        selectedRotaIds = if (checked) {
+                                            if (selectedRotaIds.size > 1) selectedRotaIds - r.id else selectedRotaIds
+                                        } else {
+                                            selectedRotaIds + r.id
+                                        }
+                                    },
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "#${r.numeroPedido} • ${r.clienteNome}",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (checked) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                    Text(
+                                        r.enderecoEntrega,
+                                        color = Color.LightGray,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(r.instrucaoPagamento, color = Color(0xFFFFCC80), fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+                } else {
+                    Text(effectiveRotas.first().instrucaoPagamento, color = Color(0xFFFFCC80), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+
+                if (isExternal) {
                     Text("Pedido marcado como Entregador do App (externo). Pode despachar sem selecionar entregador interno.", color = Color.LightGray, fontSize = 12.sp)
                 } else if (couriers.isEmpty()) {
                     Surface(
@@ -1792,17 +2080,38 @@ private fun DispatchDeliveryDialog(
                         )
                     }
                 } else {
-                    Text("Selecione o entregador responsável (obrigatório):", color = Color.LightGray, fontSize = 12.sp)
+                    Text("Selecione o entregador (fila justa da vez no topo):", color = Color.LightGray, fontSize = 12.sp)
                     couriers.forEach { c ->
+                        val eligible = c.id in eligibleIds
+                        val isSelected = selectedCourierId == c.id
+                        val (statusText, statusColor) = when {
+                            c.acertosPendentes > 0 -> "Acerto Pendente (${c.acertosPendentes})" to Color(0xFFFF9800)
+                            c.entregasAtivas + batchCount > c.maxPedidosSimultaneos -> "Lotado (${c.entregasAtivas}/${c.maxPedidosSimultaneos})" to Color(0xFFFF5252)
+                            c.posicaoFila == 1 -> "#1 DA FILA • ${c.minutosNaFila ?: 0} min" to Color(0xFF4CAF50)
+                            c.posicaoFila != null -> "#${c.posicaoFila} da fila • ${c.minutosNaFila ?: 0} min" to Color(0xFF81C784)
+                            c.entregasAtivas > 0 -> "Em rota (${c.entregasAtivas}/${c.maxPedidosSimultaneos}) • juntar" to Color(0xFF42A5F5)
+                            else -> "Em pausa" to Color.Gray
+                        }
                         Surface(
-                            modifier = Modifier.fillMaxWidth().clickable { selectedId = c.id },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .let { if (eligible) it.clickable { selectedCourierId = c.id } else it },
                             shape = RoundedCornerShape(8.dp),
-                            border = if (selectedId == c.id) BorderStroke(1.dp, Color(0xFF2196F3)) else null,
-                            color = if (selectedId == c.id) Color(0xFF2196F3).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f)
+                            border = if (isSelected) BorderStroke(1.5.dp, Color(0xFF2196F3)) else null,
+                            color = when {
+                                isSelected -> Color(0xFF2196F3).copy(alpha = 0.25f)
+                                eligible -> Color.White.copy(alpha = 0.06f)
+                                else -> Color.White.copy(alpha = 0.03f)
+                            }
                         ) {
                             Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("${c.nome} (${c.tipoVeiculo ?: "Moto"})", color = Color.White, fontSize = 13.sp, fontWeight = if (selectedId == c.id) FontWeight.Bold else FontWeight.Normal)
-                                Text(if (c.disponivel) "Disponível" else "Em rota", color = if (c.disponivel) Color(0xFF81C784) else Color(0xFFFFB74D), fontSize = 11.sp)
+                                Text(
+                                    "${c.nome} (${c.tipoVeiculo ?: "Moto"})",
+                                    color = if (eligible) Color.White else Color.Gray,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                                Text(statusText, color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -1811,11 +2120,18 @@ private fun DispatchDeliveryDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(if (rota.entregaExterna) null else selectedId) },
+                onClick = {
+                    val ids = if (isExternal) listOf(initialRotas.first().id) else selectedRotaIds.toList()
+                    onConfirm(ids, if (isExternal) null else selectedCourierId)
+                },
                 enabled = canConfirm,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
             ) {
-                Text("Saiu para Entrega", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    if (isBatch) "Despachar ${selectedRotaIds.size} Juntos" else "Saiu para Entrega",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.Gray) } }
@@ -1878,9 +2194,11 @@ private fun CompleteDeliveryDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CourierFormDialog(
     editing: EntregadorApi?,
+    availableUsers: List<UserApi>,
     isLoading: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (SalvarEntregadorBody) -> Unit
@@ -1892,6 +2210,9 @@ private fun CourierFormDialog(
     var pix by remember(editing) { mutableStateOf(editing?.pixChave.orEmpty()) }
     var ativo by remember(editing) { mutableStateOf(editing?.ativo ?: true) }
     var disponivel by remember(editing) { mutableStateOf(editing?.disponivel ?: true) }
+    var maxPedidos by remember(editing) { mutableIntStateOf(editing?.maxPedidosSimultaneos ?: 3) }
+    var usuarioId by remember(editing) { mutableStateOf(editing?.usuarioId) }
+    var userMenuExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1907,6 +2228,42 @@ private fun CourierFormDialog(
                 }
                 OutlinedTextField(value = placa, onValueChange = { placa = it }, label = { Text("Placa (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = pix, onValueChange = { pix = it }, label = { Text("Chave PIX (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Máx. pedidos simultâneos por saída: $maxPedidos", color = Color.LightGray, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 2, 3, 4, 5).forEach { cap ->
+                            FilterChip(selected = maxPedidos == cap, onClick = { maxPedidos = cap }, label = { Text("$cap", fontSize = 12.sp) })
+                        }
+                    }
+                }
+                if (availableUsers.isNotEmpty()) {
+                    val selectedUserLabel = availableUsers.firstOrNull { it.id == usuarioId }?.let { "${it.nome} (${it.email})" } ?: "Sem login vinculado"
+                    ExposedDropdownMenuBox(
+                        expanded = userMenuExpanded,
+                        onExpandedChange = { userMenuExpanded = !userMenuExpanded }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedUserLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Login do app (opcional)") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = userMenuExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(expanded = userMenuExpanded, onDismissRequest = { userMenuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Sem login vinculado", color = Color.White) },
+                                onClick = { usuarioId = null; userMenuExpanded = false }
+                            )
+                            availableUsers.forEach { u ->
+                                DropdownMenuItem(
+                                    text = { Text("${u.nome} (${u.email})", color = Color.White) },
+                                    onClick = { usuarioId = u.id; userMenuExpanded = false }
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Ativo", color = Color.White)
@@ -1923,7 +2280,22 @@ private fun CourierFormDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(SalvarEntregadorBody(nome.trim(), telefone.trim(), veiculo, placa.trim().takeIf { it.isNotBlank() }, null, pix.trim().takeIf { it.isNotBlank() }, ativo, disponivel)) },
+                onClick = {
+                    onConfirm(
+                        SalvarEntregadorBody(
+                            usuarioId = usuarioId,
+                            nome = nome.trim(),
+                            telefone = telefone.trim(),
+                            tipoVeiculo = veiculo,
+                            placaVeiculo = placa.trim().takeIf { it.isNotBlank() },
+                            corVeiculo = null,
+                            pixChave = pix.trim().takeIf { it.isNotBlank() },
+                            ativo = ativo,
+                            disponivel = disponivel,
+                            maxPedidosSimultaneos = maxPedidos
+                        )
+                    )
+                },
                 enabled = nome.isNotBlank() && telefone.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) { Text("Salvar", color = Color.White, fontWeight = FontWeight.Bold) }
@@ -1945,6 +2317,8 @@ private fun deliveryOriginLabel(origin: String): String = when (origin) {
 private fun deliveryStatusLabel(status: String): String = when (status) {
     "aguardando" -> "AGUARDANDO"
     "saiu_para_entrega" -> "EM ENTREGA"
+    "chegou_no_destino" -> "NA PORTA"
+    "retornando" -> "ACERTO CAIXA"
     "concluida" -> "CONCLUÍDA"
     "cancelada" -> "CANCELADA"
     else -> status.uppercase()

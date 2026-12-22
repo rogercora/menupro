@@ -236,6 +236,7 @@ object Reservas : UUIDTable("reservas") {
 // Entregadores table (couriers)
 object Entregadores : UUIDTable("entregadores") {
     val lojaId = uuid("loja_id")
+    val usuarioId = uuid("usuario_id").nullable()
     val nome = varchar("nome", 255)
     val telefone = varchar("telefone", 20)
     val email = varchar("email", 255).nullable()
@@ -245,6 +246,8 @@ object Entregadores : UUIDTable("entregadores") {
     val corVeiculo = varchar("cor_veiculo", 20).nullable()
     val ativo = bool("ativo").default(true)
     val disponivel = bool("disponivel").default(true)
+    val disponivelDesde = timestamp("disponivel_desde").defaultExpression(CurrentTimestamp)
+    val maxPedidosSimultaneos = integer("max_pedidos_simultaneos").default(3)
     val pixChave = varchar("pix_chave", 100).nullable()
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
     val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)

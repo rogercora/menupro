@@ -109,6 +109,80 @@ object DatabaseFactory {
                 )
             }
             conn.commit()
+
+            // Step 1: Add 'entregador' enum value in its own committed transaction (required by PostgreSQL)
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TYPE perfil_usuario ADD VALUE IF NOT EXISTS 'entregador'")
+            }
+            conn.commit()
+
+            // Step 2: Add courier FIFO / linking / batch capacity columns idempotently
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TABLE entregadores ADD COLUMN IF NOT EXISTS usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL")
+                stmt.execute("ALTER TABLE entregadores ADD COLUMN IF NOT EXISTS disponivel_desde TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP")
+                stmt.execute("ALTER TABLE entregadores ADD COLUMN IF NOT EXISTS max_pedidos_simultaneos INTEGER NOT NULL DEFAULT 3")
+            }
+            conn.commit()
+
+            // Step 3: Idempotent demo courier user & linked entregadores record (committed separately after enum addition)
+            val demoPasswordHash = "\$2a\$10\$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y"
+            var lojaIdStr: String? = null
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT id FROM lojas ORDER BY created_at ASC LIMIT 1").use { rs ->
+                    if (rs.next()) lojaIdStr = rs.getString("id")
+                }
+            }
+            if (lojaIdStr != null) {
+                var courierUserId: String? = null
+                conn.prepareStatement(
+                    "SELECT id FROM usuarios WHERE loja_id = ?::uuid AND LOWER(email) = 'entregador@restaurante.com' LIMIT 1"
+                ).use { ps ->
+                    ps.setString(1, lojaIdStr)
+                    ps.executeQuery().use { rs ->
+                        if (rs.next()) courierUserId = rs.getString("id")
+                    }
+                }
+                if (courierUserId == null) {
+                    val newUserId = java.util.UUID.randomUUID().toString()
+                    conn.prepareStatement(
+                        """
+                        INSERT INTO usuarios (id, loja_id, email, nome, perfil, senha_hash, ativo)
+                        VALUES (?::uuid, ?::uuid, 'entregador@restaurante.com', 'Entregador Demo', 'entregador'::perfil_usuario, ?, true)
+                        """.trimIndent()
+                    ).use { ps ->
+                        ps.setString(1, newUserId)
+                        ps.setString(2, lojaIdStr)
+                        ps.setString(3, demoPasswordHash)
+                        ps.executeUpdate()
+                    }
+                    courierUserId = newUserId
+                }
+
+                var hasLinkedCourier = false
+                conn.prepareStatement(
+                    "SELECT id FROM entregadores WHERE loja_id = ?::uuid AND usuario_id = ?::uuid LIMIT 1"
+                ).use { ps ->
+                    ps.setString(1, lojaIdStr)
+                    ps.setString(2, courierUserId)
+                    ps.executeQuery().use { rs ->
+                        hasLinkedCourier = rs.next()
+                    }
+                }
+                if (!hasLinkedCourier) {
+                    conn.prepareStatement(
+                        """
+                        INSERT INTO entregadores (id, loja_id, usuario_id, nome, telefone, email, tipo_veiculo, ativo, disponivel, disponivel_desde, max_pedidos_simultaneos)
+                        VALUES (?::uuid, ?::uuid, ?::uuid, 'Entregador Demo', '(11) 99999-0001', 'entregador@restaurante.com', 'Moto', true, true, CURRENT_TIMESTAMP, 3)
+                        """.trimIndent()
+                    ).use { ps ->
+                        ps.setString(1, java.util.UUID.randomUUID().toString())
+                        ps.setString(2, lojaIdStr)
+                        ps.setString(3, courierUserId)
+                        ps.executeUpdate()
+                    }
+                }
+            }
+            conn.commit()
         }
 
         println("✅ Connected to PostgreSQL at $dbUrl")

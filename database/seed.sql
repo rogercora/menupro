@@ -50,8 +50,24 @@ INSERT INTO usuarios (id, loja_id, email, nome, perfil, senha_hash, ativo) VALUE
 ('d1000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'cozinha@restaurante.com', 'Chef Carlos', 'cheff', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true),
 ('d1000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'garcom@restaurante.com', 'Joao Garcom', 'garcom', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true),
 ('d1000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'caixa@restaurante.com', 'Maria Caixa', 'caixa', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true),
-('d1000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000001', 'mesa@restaurante.com', 'Tablet Mesa', 'cliente_mesa', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true)
+('d1000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000001', 'mesa@restaurante.com', 'Tablet Mesa', 'cliente_mesa', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true),
+('d1000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000001', 'entregador@restaurante.com', 'Entregador Demo', 'entregador', '$2a$10$iutHvlTzaHBmATik0YGu3.j6Qw9nrffBJU7Hx0AdRnk6kuuIRv14y', true)
 ON CONFLICT (id) DO NOTHING;
+
+-- Insert default courier linked to demo user
+INSERT INTO entregadores (id, loja_id, usuario_id, nome, telefone, email, tipo_veiculo, ativo, disponivel, max_pedidos_simultaneos)
+VALUES (
+    'e1000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000001',
+    'd1000000-0000-0000-0000-000000000007',
+    'Entregador Demo',
+    '(11) 99999-0001',
+    'entregador@restaurante.com',
+    'Moto',
+    true,
+    true,
+    3
+) ON CONFLICT (id) DO NOTHING;
 
 -- Insert default system configuration
 INSERT INTO configuracoes_sistema (loja_id, nome_estabelecimento)

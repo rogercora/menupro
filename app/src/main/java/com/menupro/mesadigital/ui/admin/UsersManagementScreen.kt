@@ -433,7 +433,7 @@ private fun AddUserDialog(
     var recebeGorjeta by remember { mutableStateOf(true) }
     var expanded by remember { mutableStateOf(false) }
     
-    val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
+    val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa", "entregador")
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = Color.White,
@@ -566,7 +566,7 @@ private fun EditUserDialog(
     var recebeGorjeta by remember { mutableStateOf(user.recebeGorjeta) }
     var expanded by remember { mutableStateOf(false) }
     
-    val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa")
+    val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa", "entregador")
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = Color.White,
@@ -692,6 +692,7 @@ private fun getPerfilLabel(perfil: String): String = when (perfil) {
     "cheff" -> "Cozinha"
     "garcom" -> "Garçom"
     "caixa" -> "Caixa"
+    "entregador" -> "Entregador"
     else -> perfil
 }
 
@@ -701,6 +702,7 @@ private fun getPerfilColor(perfil: String): Color = when (perfil) {
     "cheff" -> Color(0xFFFF9800)
     "garcom" -> Color(0xFF4CAF50)
     "caixa" -> Color(0xFF2196F3)
+    "entregador" -> Color(0xFFFF5722)
     else -> Color.Gray
 }
 
@@ -710,5 +712,6 @@ private fun getPerfilIcon(perfil: String): ImageVector = when (perfil) {
     "cheff" -> Icons.Default.Restaurant
     "garcom" -> Icons.Default.RoomService
     "caixa" -> Icons.Default.PointOfSale
+    "entregador" -> Icons.Default.DeliveryDining
     else -> Icons.Default.Person
 }

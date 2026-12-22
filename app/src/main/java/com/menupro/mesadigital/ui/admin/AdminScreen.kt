@@ -140,6 +140,7 @@ fun AdminScreen(
     onNavigateToTransactions: () -> Unit = {},
     onNavigateToReservations: () -> Unit = {},
     onNavigateToDelivery: () -> Unit = {},
+    onNavigateToCourierPreview: () -> Unit = {},
     onNavigateToMesaPreview: () -> Unit = {},
     onNavigateToManager: () -> Unit = {},
     onLogout: () -> Unit,
@@ -172,6 +173,7 @@ fun AdminScreen(
         AdminMenuItem("Transações", "Histórico e 2ª via", Icons.Default.ReceiptLong, "transactions", Color(0xFF00BCD4)),
         AdminMenuItem("Reservas", "Agenda de mesas", Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
         AdminMenuItem("Delivery", "Entregas e entregadores", Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
+        AdminMenuItem("Entregador (Celular)", "Pré-visualizar entregas", Icons.Default.TwoWheeler, "courier_preview", Color(0xFF00BFA5)),
         AdminMenuItem("Gerente", "Painel operacional", Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
     )
     
@@ -296,6 +298,7 @@ fun AdminScreen(
                                 "transactions" -> onNavigateToTransactions()
                                 "reservations" -> onNavigateToReservations()
                                 "delivery" -> onNavigateToDelivery()
+                                "courier_preview" -> onNavigateToCourierPreview()
                                 "manager" -> onNavigateToManager()
                             }
                         }

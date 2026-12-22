@@ -33,6 +33,7 @@ import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.*
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -154,6 +155,7 @@ private fun buildPaymentInstruction(
 @Serializable
 data class EntregadorDTO(
     val id: String,
+    val usuarioId: String? = null,
     val nome: String,
     val telefone: String,
     val tipoVeiculo: String? = null,
@@ -161,11 +163,18 @@ data class EntregadorDTO(
     val corVeiculo: String? = null,
     val pixChave: String? = null,
     val ativo: Boolean = true,
-    val disponivel: Boolean = true
+    val disponivel: Boolean = true,
+    val disponivelDesde: String? = null,
+    val maxPedidosSimultaneos: Int = 3,
+    val entregasAtivas: Int = 0,
+    val acertosPendentes: Int = 0,
+    val posicaoFila: Int? = null,
+    val minutosNaFila: Long? = null
 )
 
 @Serializable
 data class SalvarEntregadorRequest(
+    val usuarioId: String? = null,
     val nome: String,
     val telefone: String,
     val tipoVeiculo: String? = null,
@@ -173,7 +182,8 @@ data class SalvarEntregadorRequest(
     val corVeiculo: String? = null,
     val pixChave: String? = null,
     val ativo: Boolean = true,
-    val disponivel: Boolean = true
+    val disponivel: Boolean = true,
+    val maxPedidosSimultaneos: Int = 3
 )
 
 @Serializable
@@ -247,9 +257,262 @@ data class DeliveryRotaDTO(
     val observacoes: String? = null,
     val horaPedido: String,
     val horaSaida: String? = null,
+    val horaChegadaDestino: String? = null,
+    val horaRetorno: String? = null,
     val horaConclusao: String? = null,
+    val sugeridoEntregadorId: String? = null,
+    val sugeridoEntregadorNome: String? = null,
     val itens: List<DeliveryItemDTO> = emptyList()
 )
+
+private fun pairReadyRoutesWithQueue(
+    readyRoutes: List<DeliveryRotaDTO>,
+    queueCouriers: List<EntregadorDTO>
+): List<DeliveryRotaDTO> {
+    return readyRoutes.mapIndexed { idx, rota ->
+        val suggested = queueCouriers.getOrNull(idx)
+        rota.copy(
+            sugeridoEntregadorId = suggested?.id,
+            sugeridoEntregadorNome = suggested?.nome
+        )
+    }
+}
+
+@Serializable
+data class DespacharLoteRequest(
+    val rotaIds: List<String>,
+    val entregadorId: String
+)
+
+@Serializable
+data class CourierDashboardDTO(
+    val entregador: EntregadorDTO? = null,
+    val todosEntregadores: List<EntregadorDTO> = emptyList(),
+    val filaEntregadores: List<EntregadorDTO> = emptyList(),
+    val pedidosProntos: List<DeliveryRotaDTO> = emptyList(),
+    val minhasEntregas: List<DeliveryRotaDTO> = emptyList(),
+    val aguardandoAcerto: List<DeliveryRotaDTO> = emptyList(),
+    val concluidasHoje: Int = 0
+)
+
+private val ACTIVE_DELIVERY_STATUSES = listOf("saiu_para_entrega", "chegou_no_destino")
+private val OPEN_COURIER_ROUTE_STATUSES = listOf("saiu_para_entrega", "chegou_no_destino", "retornando")
+private val DELIVERY_STAFF_AND_COURIER_ROLES = setOf("caixa", "gerente", "admin", "entregador")
+
+private fun loadEnrichedCouriers(lojaUuid: UUID): List<EntregadorDTO> {
+    val rows = Entregadores.selectAll()
+        .where { Entregadores.lojaId eq lojaUuid }
+        .toList()
+    if (rows.isEmpty()) return emptyList()
+
+    val activeRoutes = RotasEntrega.selectAll()
+        .where {
+            (RotasEntrega.lojaId eq lojaUuid) and
+                (RotasEntrega.entregadorId.isNotNull()) and
+                (RotasEntrega.status inList OPEN_COURIER_ROUTE_STATUSES)
+        }
+        .toList()
+
+    val activeCountByCourier = mutableMapOf<UUID, Int>()
+    val pendingSettleByCourier = mutableMapOf<UUID, Int>()
+    activeRoutes.forEach { r ->
+        val cId = r[RotasEntrega.entregadorId] ?: return@forEach
+        if (r[RotasEntrega.status] == "retornando") {
+            pendingSettleByCourier[cId] = (pendingSettleByCourier[cId] ?: 0) + 1
+        } else {
+            activeCountByCourier[cId] = (activeCountByCourier[cId] ?: 0) + 1
+        }
+    }
+
+    val now = Instant.now()
+    val queueRows = rows.filter { row ->
+        val cId = row[Entregadores.id].value
+        row[Entregadores.ativo] &&
+            row[Entregadores.disponivel] &&
+            (activeCountByCourier[cId] ?: 0) == 0 &&
+            (pendingSettleByCourier[cId] ?: 0) == 0
+    }.sortedWith(compareBy<ResultRow> { it[Entregadores.disponivelDesde] }.thenBy { it[Entregadores.nome].lowercase() })
+
+    val queuePosById = queueRows.mapIndexed { idx, row -> row[Entregadores.id].value to (idx + 1) }.toMap()
+
+    return rows.map { row ->
+        val cId = row[Entregadores.id].value
+        val pos = queuePosById[cId]
+        val dispSince = row[Entregadores.disponivelDesde]
+        val minInQueue = if (pos != null) Duration.between(dispSince, now).toMinutes().coerceAtLeast(0L) else null
+        EntregadorDTO(
+            id = cId.toString(),
+            usuarioId = row[Entregadores.usuarioId]?.toString(),
+            nome = row[Entregadores.nome],
+            telefone = row[Entregadores.telefone],
+            tipoVeiculo = row[Entregadores.tipoVeiculo],
+            placaVeiculo = row[Entregadores.placaVeiculo],
+            corVeiculo = row[Entregadores.corVeiculo],
+            pixChave = row[Entregadores.pixChave],
+            ativo = row[Entregadores.ativo],
+            disponivel = row[Entregadores.disponivel],
+            disponivelDesde = delDateFormatter.format(dispSince),
+            maxPedidosSimultaneos = row[Entregadores.maxPedidosSimultaneos].coerceAtLeast(1),
+            entregasAtivas = activeCountByCourier[cId] ?: 0,
+            acertosPendentes = pendingSettleByCourier[cId] ?: 0,
+            posicaoFila = pos,
+            minutosNaFila = minInQueue
+        )
+    }.sortedWith(
+        compareBy<EntregadorDTO>(
+            { dto ->
+                when {
+                    dto.posicaoFila != null -> 0
+                    dto.entregasAtivas > 0 -> 1
+                    dto.acertosPendentes > 0 -> 2
+                    dto.ativo && !dto.disponivel -> 3
+                    else -> 4
+                }
+            },
+            { it.posicaoFila ?: Int.MAX_VALUE },
+            { it.nome.lowercase() }
+        )
+    )
+}
+
+private fun maybeReturnCourierToQueue(lojaUuid: UUID, courierId: UUID, now: Instant) {
+    val openCount = RotasEntrega.selectAll()
+        .where {
+            (RotasEntrega.lojaId eq lojaUuid) and
+                (RotasEntrega.entregadorId eq courierId) and
+                (RotasEntrega.status inList OPEN_COURIER_ROUTE_STATUSES)
+        }
+        .count()
+    if (openCount == 0L) {
+        Entregadores.update({ (Entregadores.id eq courierId) and (Entregadores.lojaId eq lojaUuid) }) {
+            it[disponivel] = true
+            it[disponivelDesde] = now
+            it[updatedAt] = now
+        }
+    }
+}
+
+private fun resolveTargetCourierId(
+    lojaUuid: UUID,
+    userUuid: UUID?,
+    perfil: String,
+    requestedCourierId: String?
+): UUID? {
+    if (perfil == "entregador") {
+        if (userUuid == null) return null
+        val byUserId = Entregadores.selectAll()
+            .where { (Entregadores.lojaId eq lojaUuid) and (Entregadores.usuarioId eq userUuid) and (Entregadores.ativo eq true) }
+            .singleOrNull()
+        if (byUserId != null) return byUserId[Entregadores.id].value
+
+        val userEmail = Usuarios.selectAll()
+            .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }
+            .singleOrNull()
+            ?.get(Usuarios.email)
+            ?.trim()
+            ?.lowercase()
+        if (!userEmail.isNullOrBlank()) {
+            val byEmail = Entregadores.selectAll()
+                .where { (Entregadores.lojaId eq lojaUuid) and (Entregadores.email.lowerCase() eq userEmail) and (Entregadores.ativo eq true) }
+                .singleOrNull()
+            if (byEmail != null) return byEmail[Entregadores.id].value
+        }
+        return null
+    }
+
+    // Admin / Gerente preview mode
+    val parsedReq = requestedCourierId?.takeIf { it.isNotBlank() }?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+    if (parsedReq != null) {
+        val valid = Entregadores.selectAll()
+            .where { (Entregadores.id eq parsedReq) and (Entregadores.lojaId eq lojaUuid) }
+            .singleOrNull()
+        if (valid != null) return parsedReq
+    }
+    val enriched = loadEnrichedCouriers(lojaUuid)
+    return enriched.firstOrNull { it.ativo }?.id?.let { UUID.fromString(it) }
+        ?: enriched.firstOrNull()?.id?.let { UUID.fromString(it) }
+}
+
+private fun mapRotasToDTO(rotas: List<ResultRow>): List<DeliveryRotaDTO> {
+    if (rotas.isEmpty()) return emptyList()
+
+    val pedidoIds = rotas.map { it[RotasEntrega.pedidoId] }.distinct()
+    val pedidosMap = Pedidos.selectAll()
+        .where { Pedidos.id inList pedidoIds }
+        .associateBy { it[Pedidos.id].value }
+    val itemsByPedido = ItensPedido.selectAll()
+        .where { ItensPedido.pedidoId inList pedidoIds }
+        .groupBy { it[ItensPedido.pedidoId] }
+    val courierIds = rotas.mapNotNull { it[RotasEntrega.entregadorId] }.distinct()
+    val courierNameById = if (courierIds.isNotEmpty()) {
+        Entregadores.selectAll()
+            .where { Entregadores.id inList courierIds }
+            .associate { it[Entregadores.id].value to it[Entregadores.nome] }
+    } else emptyMap()
+    val staffIds = pedidosMap.values.flatMap {
+        listOfNotNull(it[Pedidos.garcomResponsavelId], it[Pedidos.cheffResponsavelId])
+    }.distinct()
+    val staffNameById = if (staffIds.isNotEmpty()) {
+        Usuarios.selectAll()
+            .where { Usuarios.id inList staffIds }
+            .associate { it[Usuarios.id].value to it[Usuarios.nome] }
+    } else emptyMap()
+
+    return rotas.mapNotNull { r ->
+        val ped = pedidosMap[r[RotasEntrega.pedidoId]] ?: return@mapNotNull null
+        val statusPag = ped[Pedidos.statusPagamento]
+        val total = ped[Pedidos.valorTotal].toDouble()
+        val (meta, cleanObs) = parseDeliveryMeta(r[RotasEntrega.observacoes], ped[Pedidos.formaPagamento], statusPag)
+        val (instr, trocoLevar) = buildPaymentInstruction(meta, statusPag, total)
+        val eId = r[RotasEntrega.entregadorId]
+
+        DeliveryRotaDTO(
+            id = r[RotasEntrega.id].value.toString(),
+            pedidoId = ped[Pedidos.id].value.toString(),
+            numeroPedido = ped[Pedidos.numeroPedido],
+            origem = ped[Pedidos.origem],
+            clienteNome = ped[Pedidos.clienteNome] ?: "Cliente Delivery",
+            clienteTelefone = ped[Pedidos.clienteTelefone],
+            enderecoEntrega = r[RotasEntrega.enderecoEntrega] ?: ped[Pedidos.clienteEndereco] ?: "",
+            statusRota = r[RotasEntrega.status],
+            statusPedido = ped[Pedidos.status],
+            statusPagamento = statusPag,
+            entregaExterna = meta.entregaExterna,
+            entregadorId = eId?.toString(),
+            entregadorNome = eId?.let { courierNameById[it] },
+            atendenteNome = ped[Pedidos.garcomResponsavelId]?.let { staffNameById[it] },
+            cheffNome = ped[Pedidos.cheffResponsavelId]?.let { staffNameById[it] },
+            pagamentoNaEntrega = meta.pagamentoNaEntrega,
+            formaPagamento = meta.formaPagamento,
+            trocoPara = meta.trocoPara,
+            trocoLevar = trocoLevar,
+            instrucaoPagamento = instr,
+            subtotal = ped[Pedidos.subtotalItens].toDouble(),
+            taxaEntrega = ped[Pedidos.taxaEntrega].toDouble(),
+            total = total,
+            tempoEstimadoMinutos = r[RotasEntrega.tempoEstimadoMinutos],
+            observacoes = cleanObs,
+            horaPedido = delDateFormatter.format(ped[Pedidos.horaPedido]),
+            horaSaida = r[RotasEntrega.horaSaida]?.let { delDateFormatter.format(it) },
+            horaChegadaDestino = r[RotasEntrega.horaChegadaDestino]?.let { delDateFormatter.format(it) },
+            horaRetorno = r[RotasEntrega.horaRetorno]?.let { delDateFormatter.format(it) },
+            horaConclusao = r[RotasEntrega.horaConclusao]?.let { delDateFormatter.format(it) },
+            itens = itemsByPedido[ped[Pedidos.id].value].orEmpty().map { itemRow ->
+                val parsedVars = itemRow[ItensPedido.variacoesJson].let { rawJson ->
+                    runCatching { deliveryJson.decodeFromString<List<VariacaoSelecionadaDTO>>(rawJson) }.getOrDefault(emptyList())
+                }
+                DeliveryItemDTO(
+                    produtoId = itemRow[ItensPedido.produtoId]?.toString() ?: "",
+                    nomeProduto = itemRow[ItensPedido.nomeProduto],
+                    quantidade = itemRow[ItensPedido.quantidade],
+                    precoTotal = itemRow[ItensPedido.precoTotal].toDouble(),
+                    observacao = itemRow[ItensPedido.observacaoItem],
+                    variacoes = parsedVars
+                )
+            }
+        )
+    }
+}
 
 @Serializable
 data class CriarDeliveryPedidoRequest(
@@ -287,28 +550,11 @@ fun Route.deliveryRoutes() {
         // ==================== ENTREGADORES ====================
         route("/api/entregadores") {
             get {
-                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
+                val principal = call.requireRoles("caixa", "gerente", "admin", "entregador") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
 
                 try {
-                    val list = dbQuery {
-                        Entregadores.selectAll()
-                            .where { Entregadores.lojaId eq lojaUuid }
-                            .orderBy(Entregadores.ativo to SortOrder.DESC, Entregadores.disponivel to SortOrder.DESC, Entregadores.nome to SortOrder.ASC)
-                            .map { row ->
-                                EntregadorDTO(
-                                    id = row[Entregadores.id].value.toString(),
-                                    nome = row[Entregadores.nome],
-                                    telefone = row[Entregadores.telefone],
-                                    tipoVeiculo = row[Entregadores.tipoVeiculo],
-                                    placaVeiculo = row[Entregadores.placaVeiculo],
-                                    corVeiculo = row[Entregadores.corVeiculo],
-                                    pixChave = row[Entregadores.pixChave],
-                                    ativo = row[Entregadores.ativo],
-                                    disponivel = row[Entregadores.disponivel]
-                                )
-                            }
-                    }
+                    val list = dbQuery { loadEnrichedCouriers(lojaUuid) }
                     call.respond(ApiResponse(success = true, data = list))
                 } catch (e: Exception) {
                     call.application.log.error("Error listing couriers", e)
@@ -326,10 +572,22 @@ fun Route.deliveryRoutes() {
                         call.respond(HttpStatusCode.BadRequest, ApiResponse<EntregadorDTO>(success = false, error = "Nome e telefone do entregador são obrigatórios."))
                         return@post
                     }
+                    val linkedUserUuid = req.usuarioId?.takeIf { it.isNotBlank() }?.let {
+                        runCatching { UUID.fromString(it) }.getOrNull()
+                            ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<EntregadorDTO>(success = false, error = "usuarioId inválido."))
+                    }
+                    val maxOrders = req.maxPedidosSimultaneos.coerceIn(1, 10)
                     val now = Instant.now()
                     val dto = dbQuery {
+                        if (linkedUserUuid != null) {
+                            val existsUser = Usuarios.selectAll()
+                                .where { (Usuarios.id eq linkedUserUuid) and (Usuarios.lojaId eq lojaUuid) }
+                                .count() > 0
+                            if (!existsUser) return@dbQuery null
+                        }
                         val inserted = Entregadores.insert {
                             it[lojaId] = lojaUuid
+                            it[usuarioId] = linkedUserUuid
                             it[nome] = req.nome.trim()
                             it[telefone] = req.telefone.trim()
                             it[tipoVeiculo] = req.tipoVeiculo?.trim()?.takeIf { v -> v.isNotBlank() }
@@ -338,21 +596,23 @@ fun Route.deliveryRoutes() {
                             it[pixChave] = req.pixChave?.trim()?.takeIf { v -> v.isNotBlank() }
                             it[ativo] = req.ativo
                             it[disponivel] = req.disponivel
+                            it[disponivelDesde] = now
+                            it[maxPedidosSimultaneos] = maxOrders
                             it[createdAt] = now
                             it[updatedAt] = now
                         }
-                        EntregadorDTO(
-                            id = inserted[Entregadores.id].value.toString(),
-                            nome = req.nome.trim(),
-                            telefone = req.telefone.trim(),
-                            tipoVeiculo = req.tipoVeiculo?.trim()?.takeIf { v -> v.isNotBlank() },
-                            placaVeiculo = req.placaVeiculo?.trim()?.uppercase()?.takeIf { v -> v.isNotBlank() },
-                            corVeiculo = req.corVeiculo?.trim()?.takeIf { v -> v.isNotBlank() },
-                            pixChave = req.pixChave?.trim()?.takeIf { v -> v.isNotBlank() },
-                            ativo = req.ativo,
-                            disponivel = req.disponivel
-                        )
+                        val createdId = inserted[Entregadores.id].value.toString()
+                        loadEnrichedCouriers(lojaUuid).first { it.id == createdId }
                     }
+                    if (dto == null) {
+                        call.respond(HttpStatusCode.BadRequest, ApiResponse<EntregadorDTO>(success = false, error = "Usuário vinculado não encontrado nesta loja."))
+                        return@post
+                    }
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("entregadorId" to dto.id)),
+                        targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                    )
                     call.respond(HttpStatusCode.Created, ApiResponse(success = true, data = dto, message = "Entregador cadastrado!"))
                 } catch (e: Exception) {
                     call.application.log.error("Error creating courier", e)
@@ -372,8 +632,26 @@ fun Route.deliveryRoutes() {
                         call.respond(HttpStatusCode.BadRequest, ApiResponse<EntregadorDTO>(success = false, error = "Nome e telefone obrigatórios."))
                         return@put
                     }
-                    val updated = dbQuery {
+                    val linkedUserUuid = req.usuarioId?.takeIf { it.isNotBlank() }?.let {
+                        runCatching { UUID.fromString(it) }.getOrNull()
+                            ?: return@put call.respond(HttpStatusCode.BadRequest, ApiResponse<EntregadorDTO>(success = false, error = "usuarioId inválido."))
+                    }
+                    val maxOrders = req.maxPedidosSimultaneos.coerceIn(1, 10)
+                    val now = Instant.now()
+                    val outcome = dbQuery {
+                        val existing = Entregadores.selectAll()
+                            .where { (Entregadores.id eq idUuid) and (Entregadores.lojaId eq lojaUuid) }
+                            .singleOrNull()
+                            ?: return@dbQuery HttpStatusCode.NotFound to ("Entregador não encontrado." to null as EntregadorDTO?)
+                        if (linkedUserUuid != null) {
+                            val existsUser = Usuarios.selectAll()
+                                .where { (Usuarios.id eq linkedUserUuid) and (Usuarios.lojaId eq lojaUuid) }
+                                .count() > 0
+                            if (!existsUser) return@dbQuery HttpStatusCode.BadRequest to ("Usuário vinculado não encontrado nesta loja." to null)
+                        }
+                        val becameAvailable = !existing[Entregadores.disponivel] && req.disponivel
                         Entregadores.update({ (Entregadores.id eq idUuid) and (Entregadores.lojaId eq lojaUuid) }) {
+                            it[usuarioId] = linkedUserUuid
                             it[nome] = req.nome.trim()
                             it[telefone] = req.telefone.trim()
                             it[tipoVeiculo] = req.tipoVeiculo?.trim()?.takeIf { v -> v.isNotBlank() }
@@ -382,24 +660,23 @@ fun Route.deliveryRoutes() {
                             it[pixChave] = req.pixChave?.trim()?.takeIf { v -> v.isNotBlank() }
                             it[ativo] = req.ativo
                             it[disponivel] = req.disponivel
-                            it[updatedAt] = Instant.now()
-                        } > 0
+                            it[maxPedidosSimultaneos] = maxOrders
+                            if (becameAvailable) it[disponivelDesde] = now
+                            it[updatedAt] = now
+                        }
+                        val updatedDto = loadEnrichedCouriers(lojaUuid).firstOrNull { it.id == idUuid.toString() }
+                        HttpStatusCode.OK to ("" to updatedDto)
                     }
-                    if (!updated) {
-                        call.respond(HttpStatusCode.NotFound, ApiResponse<EntregadorDTO>(success = false, error = "Entregador não encontrado."))
+                    if (outcome.first != HttpStatusCode.OK) {
+                        call.respond(outcome.first, ApiResponse<EntregadorDTO>(success = false, error = outcome.second.first))
                         return@put
                     }
-                    call.respond(ApiResponse(success = true, data = EntregadorDTO(
-                        id = idUuid.toString(),
-                        nome = req.nome.trim(),
-                        telefone = req.telefone.trim(),
-                        tipoVeiculo = req.tipoVeiculo,
-                        placaVeiculo = req.placaVeiculo?.uppercase(),
-                        corVeiculo = req.corVeiculo,
-                        pixChave = req.pixChave,
-                        ativo = req.ativo,
-                        disponivel = req.disponivel
-                    ), message = "Entregador atualizado!"))
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("entregadorId" to idUuid.toString())),
+                        targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                    )
+                    call.respond(ApiResponse(success = true, data = outcome.second.second, message = "Entregador atualizado!"))
                 } catch (e: Exception) {
                     call.application.log.error("Error updating courier", e)
                     call.respond(HttpStatusCode.InternalServerError, ApiResponse<EntregadorDTO>(success = false, error = "Erro ao atualizar entregador"))
@@ -415,16 +692,51 @@ fun Route.deliveryRoutes() {
                 try {
                     val body = call.receive<Map<String, Boolean>>()
                     val disp = body["disponivel"] ?: true
-                    val updated = dbQuery {
+                    val now = Instant.now()
+                    val outcome = dbQuery {
+                        val existing = Entregadores.selectAll()
+                            .where { (Entregadores.id eq idUuid) and (Entregadores.lojaId eq lojaUuid) }
+                            .singleOrNull()
+                            ?: return@dbQuery HttpStatusCode.NotFound to "Entregador não encontrado."
+
+                        if (disp) {
+                            val activeCount = RotasEntrega.selectAll()
+                                .where {
+                                    (RotasEntrega.lojaId eq lojaUuid) and
+                                        (RotasEntrega.entregadorId eq idUuid) and
+                                        (RotasEntrega.status inList ACTIVE_DELIVERY_STATUSES)
+                                }.count()
+                            val pendingSettle = RotasEntrega.selectAll()
+                                .where {
+                                    (RotasEntrega.lojaId eq lojaUuid) and
+                                        (RotasEntrega.entregadorId eq idUuid) and
+                                        (RotasEntrega.status eq "retornando")
+                                }.count()
+                            if (pendingSettle > 0) {
+                                return@dbQuery HttpStatusCode.Conflict to "Este entregador possui $pendingSettle acerto(s) pendente(s) no Caixa. Confirme o acerto antes de voltar à fila."
+                            }
+                            if (activeCount > 0) {
+                                return@dbQuery HttpStatusCode.Conflict to "Este entregador possui $activeCount entrega(s) ativa(s) em andamento."
+                            }
+                        }
+
+                        val becameAvailable = !existing[Entregadores.disponivel] && disp
                         Entregadores.update({ (Entregadores.id eq idUuid) and (Entregadores.lojaId eq lojaUuid) }) {
                             it[disponivel] = disp
-                            it[updatedAt] = Instant.now()
-                        } > 0
+                            if (becameAvailable) it[disponivelDesde] = now
+                            it[updatedAt] = now
+                        }
+                        HttpStatusCode.OK to ""
                     }
-                    if (!updated) {
-                        call.respond(HttpStatusCode.NotFound, ApiResponse<Map<String, String>>(success = false, error = "Entregador não encontrado."))
+                    if (outcome.first != HttpStatusCode.OK) {
+                        call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second))
                         return@patch
                     }
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("entregadorId" to idUuid.toString())),
+                        targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                    )
                     call.respond(ApiResponse(success = true, data = mapOf("id" to idUuid.toString(), "disponivel" to disp.toString())))
                 } catch (e: Exception) {
                     call.application.log.error("Error toggling courier availability", e)
@@ -489,91 +801,21 @@ fun Route.deliveryRoutes() {
                     val list = dbQuery {
                         var query = RotasEntrega.selectAll().where { RotasEntrega.lojaId eq lojaUuid }
                         when (filtro) {
-                            "ativas" -> query = query.andWhere { RotasEntrega.status inList listOf("aguardando", "saiu_para_entrega") }
+                            "ativas" -> query = query.andWhere {
+                                RotasEntrega.status inList listOf("aguardando", "saiu_para_entrega", "chegou_no_destino", "retornando")
+                            }
                             "prontos" -> query = query.andWhere { RotasEntrega.status eq "aguardando" }
                             "aguardando" -> query = query.andWhere { RotasEntrega.status eq "aguardando" }
-                            "saiu_para_entrega" -> query = query.andWhere { RotasEntrega.status eq "saiu_para_entrega" }
+                            "saiu_para_entrega" -> query = query.andWhere {
+                                RotasEntrega.status inList ACTIVE_DELIVERY_STATUSES
+                            }
+                            "acerto_pendente" -> query = query.andWhere { RotasEntrega.status eq "retornando" }
                             "concluida" -> query = query.andWhere { RotasEntrega.status eq "concluida" }
                         }
 
                         val rotas = query.orderBy(RotasEntrega.createdAt, SortOrder.DESC).limit(100).toList()
-                        if (rotas.isEmpty()) return@dbQuery emptyList()
-
-                        val pedidoIds = rotas.map { it[RotasEntrega.pedidoId] }.distinct()
-                        val pedidosMap = Pedidos.selectAll()
-                            .where { Pedidos.id inList pedidoIds }
-                            .associateBy { it[Pedidos.id].value }
-                        val itemsByPedido = ItensPedido.selectAll()
-                            .where { ItensPedido.pedidoId inList pedidoIds }
-                            .groupBy { it[ItensPedido.pedidoId] }
-                        val courierIds = rotas.mapNotNull { it[RotasEntrega.entregadorId] }.distinct()
-                        val courierNameById = if (courierIds.isNotEmpty()) {
-                            Entregadores.selectAll()
-                                .where { Entregadores.id inList courierIds }
-                                .associate { it[Entregadores.id].value to it[Entregadores.nome] }
-                        } else emptyMap()
-                        val staffIds = pedidosMap.values.flatMap {
-                            listOfNotNull(it[Pedidos.garcomResponsavelId], it[Pedidos.cheffResponsavelId])
-                        }.distinct()
-                        val staffNameById = if (staffIds.isNotEmpty()) {
-                            Usuarios.selectAll()
-                                .where { Usuarios.id inList staffIds }
-                                .associate { it[Usuarios.id].value to it[Usuarios.nome] }
-                        } else emptyMap()
-
-                        rotas.mapNotNull { r ->
-                            val ped = pedidosMap[r[RotasEntrega.pedidoId]] ?: return@mapNotNull null
-                            if (filtro == "prontos" && ped[Pedidos.status] != "pronto") return@mapNotNull null
-                            val statusPag = ped[Pedidos.statusPagamento]
-                            val total = ped[Pedidos.valorTotal].toDouble()
-                            val (meta, cleanObs) = parseDeliveryMeta(r[RotasEntrega.observacoes], ped[Pedidos.formaPagamento], statusPag)
-                            val (instr, trocoLevar) = buildPaymentInstruction(meta, statusPag, total)
-                            val eId = r[RotasEntrega.entregadorId]
-
-                            DeliveryRotaDTO(
-                                id = r[RotasEntrega.id].value.toString(),
-                                pedidoId = ped[Pedidos.id].value.toString(),
-                                numeroPedido = ped[Pedidos.numeroPedido],
-                                origem = ped[Pedidos.origem],
-                                clienteNome = ped[Pedidos.clienteNome] ?: "Cliente Delivery",
-                                clienteTelefone = ped[Pedidos.clienteTelefone],
-                                enderecoEntrega = r[RotasEntrega.enderecoEntrega] ?: ped[Pedidos.clienteEndereco] ?: "",
-                                statusRota = r[RotasEntrega.status],
-                                statusPedido = ped[Pedidos.status],
-                                statusPagamento = statusPag,
-                                entregaExterna = meta.entregaExterna,
-                                entregadorId = eId?.toString(),
-                                entregadorNome = eId?.let { courierNameById[it] },
-                                atendenteNome = ped[Pedidos.garcomResponsavelId]?.let { staffNameById[it] },
-                                cheffNome = ped[Pedidos.cheffResponsavelId]?.let { staffNameById[it] },
-                                pagamentoNaEntrega = meta.pagamentoNaEntrega,
-                                formaPagamento = meta.formaPagamento,
-                                trocoPara = meta.trocoPara,
-                                trocoLevar = trocoLevar,
-                                instrucaoPagamento = instr,
-                                subtotal = ped[Pedidos.subtotalItens].toDouble(),
-                                taxaEntrega = ped[Pedidos.taxaEntrega].toDouble(),
-                                total = total,
-                                tempoEstimadoMinutos = r[RotasEntrega.tempoEstimadoMinutos],
-                                observacoes = cleanObs,
-                                horaPedido = delDateFormatter.format(ped[Pedidos.horaPedido]),
-                                horaSaida = r[RotasEntrega.horaSaida]?.let { delDateFormatter.format(it) },
-                                horaConclusao = r[RotasEntrega.horaConclusao]?.let { delDateFormatter.format(it) },
-                                itens = itemsByPedido[ped[Pedidos.id].value].orEmpty().map { itemRow ->
-                                    val parsedVars = itemRow[ItensPedido.variacoesJson].let { rawJson ->
-                                        runCatching { deliveryJson.decodeFromString<List<VariacaoSelecionadaDTO>>(rawJson) }.getOrDefault(emptyList())
-                                    }
-                                    DeliveryItemDTO(
-                                        produtoId = itemRow[ItensPedido.produtoId]?.toString() ?: "",
-                                        nomeProduto = itemRow[ItensPedido.nomeProduto],
-                                        quantidade = itemRow[ItensPedido.quantidade],
-                                        precoTotal = itemRow[ItensPedido.precoTotal].toDouble(),
-                                        observacao = itemRow[ItensPedido.observacaoItem],
-                                        variacoes = parsedVars
-                                    )
-                                }
-                            )
-                        }
+                        val mapped = mapRotasToDTO(rotas)
+                        if (filtro == "prontos") mapped.filter { it.statusPedido == "pronto" } else mapped
                     }
 
                     call.respond(ApiResponse(success = true, data = list))
@@ -846,13 +1088,171 @@ fun Route.deliveryRoutes() {
                     RealtimeHub.broadcast(
                         lojaId = lojaUuid.toString(),
                         event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = data),
-                        targetRoles = setOf("caixa", "gerente", "admin")
+                        targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
                     )
 
                     call.respond(HttpStatusCode.Created, ApiResponse(success = true, data = data, message = "Pedido Delivery #${data["numeroPedido"]} criado e enviado para a Cozinha!"))
                 } catch (e: Exception) {
                     call.application.log.error("Error creating delivery order", e)
                     call.respond(HttpStatusCode.InternalServerError, ApiResponse<Map<String, String>>(success = false, error = "Erro ao criar pedido delivery"))
+                }
+            }
+
+            post("/rotas/despachar-lote") {
+                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@post
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+                val userNome = principal.getNome()
+                val perfil = principal.getPerfil()
+
+                try {
+                    val req = call.receive<DespacharLoteRequest>()
+                    val rotaUuids = req.rotaIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }.distinct()
+                    if (rotaUuids.isEmpty() || rotaUuids.size != req.rotaIds.distinct().size) {
+                        call.respond(HttpStatusCode.BadRequest, ApiResponse<Map<String, String>>(success = false, error = "Selecione pelo menos 1 pedido válido para despachar."))
+                        return@post
+                    }
+                    val courierUuid = runCatching { UUID.fromString(req.entregadorId) }.getOrNull()
+                        ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<Map<String, String>>(success = false, error = "Entregador inválido."))
+
+                    val outcome = dbQuery {
+                        val courierRow = Entregadores.selectAll()
+                            .where {
+                                (Entregadores.id eq courierUuid) and
+                                    (Entregadores.lojaId eq lojaUuid) and
+                                    (Entregadores.ativo eq true)
+                            }
+                            .singleOrNull()
+                            ?: return@dbQuery HttpStatusCode.BadRequest to ("Entregador não encontrado ou inativo." to emptyList<Pair<String, Int>>())
+
+                        val pendingSettle = RotasEntrega.selectAll()
+                            .where {
+                                (RotasEntrega.lojaId eq lojaUuid) and
+                                    (RotasEntrega.entregadorId eq courierUuid) and
+                                    (RotasEntrega.status eq "retornando")
+                            }.count()
+                        if (pendingSettle > 0) {
+                            return@dbQuery HttpStatusCode.Conflict to (
+                                "${courierRow[Entregadores.nome]} possui $pendingSettle acerto(s) pendente(s) no Caixa. Confirme o acerto antes de despachar novas entregas." to emptyList()
+                            )
+                        }
+
+                        val activeCount = RotasEntrega.selectAll()
+                            .where {
+                                (RotasEntrega.lojaId eq lojaUuid) and
+                                    (RotasEntrega.entregadorId eq courierUuid) and
+                                    (RotasEntrega.status inList ACTIVE_DELIVERY_STATUSES)
+                            }.count().toInt()
+                        val maxAllowed = courierRow[Entregadores.maxPedidosSimultaneos].coerceAtLeast(1)
+                        if (activeCount + rotaUuids.size > maxAllowed) {
+                            return@dbQuery HttpStatusCode.Conflict to (
+                                "${courierRow[Entregadores.nome]} já possui $activeCount entrega(s) ativa(s). Limite simultâneo: $maxAllowed pedido(s) por saída." to emptyList()
+                            )
+                        }
+
+                        val rotas = RotasEntrega.selectAll()
+                            .where { (RotasEntrega.lojaId eq lojaUuid) and (RotasEntrega.id inList rotaUuids) }
+                            .toList()
+                        if (rotas.size != rotaUuids.size) {
+                            return@dbQuery HttpStatusCode.NotFound to ("Uma ou mais rotas não foram encontradas." to emptyList())
+                        }
+
+                        val pedIds = rotas.map { it[RotasEntrega.pedidoId] }.distinct()
+                        val pedidosMap = Pedidos.selectAll().where { Pedidos.id inList pedIds }.associateBy { it[Pedidos.id].value }
+
+                        val dispatched = mutableListOf<Pair<String, Int>>()
+                        for (r in rotas) {
+                            val ped = pedidosMap[r[RotasEntrega.pedidoId]]
+                                ?: return@dbQuery HttpStatusCode.NotFound to ("Pedido vinculado não encontrado." to emptyList())
+                            val meta = parseDeliveryMeta(r[RotasEntrega.observacoes], ped[Pedidos.formaPagamento], ped[Pedidos.statusPagamento]).first
+                            if (meta.entregaExterna) {
+                                return@dbQuery HttpStatusCode.BadRequest to ("Pedido #${ped[Pedidos.numeroPedido]} é de entrega externa e não pode ser agrupado com entregador interno." to emptyList())
+                            }
+                            if (r[RotasEntrega.status] != "aguardando") {
+                                return@dbQuery HttpStatusCode.Conflict to ("Pedido #${ped[Pedidos.numeroPedido]} já foi despachado ou finalizado." to emptyList())
+                            }
+                            if (ped[Pedidos.status] != "pronto") {
+                                return@dbQuery HttpStatusCode.Conflict to ("Pedido #${ped[Pedidos.numeroPedido]} ainda não está pronto na Cozinha." to emptyList())
+                            }
+                            dispatched += ped[Pedidos.id].value.toString() to ped[Pedidos.numeroPedido]
+                        }
+
+                        val now = Instant.now()
+                        Entregadores.update({ (Entregadores.id eq courierUuid) and (Entregadores.lojaId eq lojaUuid) }) {
+                            it[disponivel] = false
+                            it[updatedAt] = now
+                        }
+                        RotasEntrega.update({ (RotasEntrega.lojaId eq lojaUuid) and (RotasEntrega.id inList rotaUuids) }) {
+                            it[status] = "saiu_para_entrega"
+                            it[entregadorId] = courierUuid
+                            it[horaSaida] = now
+                        }
+                        Pedidos.update({ (Pedidos.lojaId eq lojaUuid) and (Pedidos.id inList pedIds) }) {
+                            it[status] = "em_entrega"
+                            it[horaSaidaEntrega] = now
+                            it[entregadorId] = courierUuid
+                        }
+                        val orderNums = dispatched.joinToString(", ") { "#${it.second}" }
+                        Auditoria.insert {
+                            it[lojaId] = lojaUuid
+                            it[tipo] = "update"
+                            it[tabelaAfetada] = "rotas_entrega"
+                            it[registroId] = rotaUuids.first()
+                            it[usuarioId] = userUuid
+                            it[usuarioNome] = userNome
+                            it[perfilUsuario] = perfil.takeIf { p -> p.isNotBlank() }
+                            it[descricao] = "Despacho em lote ($orderNums) para ${courierRow[Entregadores.nome]}"
+                            it[createdAt] = now
+                        }
+                        HttpStatusCode.OK to (courierRow[Entregadores.nome] to dispatched)
+                    }
+
+                    if (outcome.first != HttpStatusCode.OK) {
+                        call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second.first))
+                        return@post
+                    }
+
+                    val courierNome = outcome.second.first
+                    val dispatchedList = outcome.second.second
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(
+                            type = "delivery_updated",
+                            lojaId = lojaUuid.toString(),
+                            payload = mapOf("entregadorId" to courierUuid.toString(), "count" to dispatchedList.size.toString())
+                        ),
+                        targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                    )
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(
+                            type = "delivery_assigned",
+                            lojaId = lojaUuid.toString(),
+                            payload = mapOf(
+                                "entregadorId" to courierUuid.toString(),
+                                "entregadorNome" to courierNome,
+                                "pedidos" to dispatchedList.joinToString(",") { "#${it.second}" }
+                            )
+                        ),
+                        targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                    )
+                    dispatchedList.forEach { (pedIdStr, _) ->
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(type = "order_status_updated", lojaId = lojaUuid.toString(), payload = mapOf("pedidoId" to pedIdStr, "status" to "em_entrega"))
+                        )
+                    }
+
+                    call.respond(
+                        ApiResponse(
+                            success = true,
+                            data = mapOf("count" to dispatchedList.size.toString(), "entregadorId" to courierUuid.toString()),
+                            message = "${dispatchedList.size} pedido(s) despachado(s) com $courierNome!"
+                        )
+                    )
+                } catch (e: Exception) {
+                    call.application.log.error("Error batch dispatching delivery", e)
+                    call.respond(HttpStatusCode.InternalServerError, ApiResponse<Map<String, String>>(success = false, error = "Erro ao despachar pedidos em lote"))
                 }
             }
 
@@ -873,21 +1273,22 @@ fun Route.deliveryRoutes() {
                         val rota = RotasEntrega.selectAll()
                             .where { (RotasEntrega.id eq rotaUuid) and (RotasEntrega.lojaId eq lojaUuid) }
                             .singleOrNull()
-                            ?: return@dbQuery HttpStatusCode.NotFound to "Rota não encontrada."
+                            ?: return@dbQuery HttpStatusCode.NotFound to ("Rota não encontrada." to 0)
 
                         val pedId = rota[RotasEntrega.pedidoId]
                         val pedRow = Pedidos.selectAll().where { Pedidos.id eq pedId }.single()
 
                         // Rule 1: Kitchen must finish preparing before dispatch
                         if (rota[RotasEntrega.status] != "aguardando") {
-                            return@dbQuery HttpStatusCode.Conflict to "Esta entrega já foi despachada ou finalizada."
+                            return@dbQuery HttpStatusCode.Conflict to ("Esta entrega já foi despachada ou finalizada." to 0)
                         }
                         if (pedRow[Pedidos.status] != "pronto") {
-                            return@dbQuery HttpStatusCode.Conflict to
-                                "Pedido #${pedRow[Pedidos.numeroPedido]} ainda não está pronto na Cozinha (status atual: ${pedRow[Pedidos.status]}). Aguarde a Cozinha finalizar antes de despachar."
+                            return@dbQuery HttpStatusCode.Conflict to (
+                                "Pedido #${pedRow[Pedidos.numeroPedido]} ainda não está pronto na Cozinha (status atual: ${pedRow[Pedidos.status]}). Aguarde a Cozinha finalizar antes de despachar." to 0
+                            )
                         }
 
-                        // Rule 2: Own delivery requires an active assigned courier
+                        // Rule 2: Own delivery requires an active assigned courier with no pending settlement and free capacity
                         val meta = parseDeliveryMeta(
                             rota[RotasEntrega.observacoes],
                             pedRow[Pedidos.formaPagamento],
@@ -895,8 +1296,9 @@ fun Route.deliveryRoutes() {
                         ).first
                         if (!meta.entregaExterna) {
                             if (courierUuid == null) {
-                                return@dbQuery HttpStatusCode.BadRequest to
-                                    "Selecione um entregador cadastrado para despachar pedidos de entrega própria."
+                                return@dbQuery HttpStatusCode.BadRequest to (
+                                    "Selecione um entregador cadastrado para despachar pedidos de entrega própria." to 0
+                                )
                             }
                             val validCourier = Entregadores.selectAll()
                                 .where {
@@ -905,7 +1307,32 @@ fun Route.deliveryRoutes() {
                                         (Entregadores.ativo eq true)
                                 }
                                 .singleOrNull()
-                                ?: return@dbQuery HttpStatusCode.BadRequest to "Entregador selecionado não encontrado ou inativo."
+                                ?: return@dbQuery HttpStatusCode.BadRequest to ("Entregador selecionado não encontrado ou inativo." to 0)
+
+                            val pendingSettle = RotasEntrega.selectAll()
+                                .where {
+                                    (RotasEntrega.lojaId eq lojaUuid) and
+                                        (RotasEntrega.entregadorId eq courierUuid) and
+                                        (RotasEntrega.status eq "retornando")
+                                }.count()
+                            if (pendingSettle > 0) {
+                                return@dbQuery HttpStatusCode.Conflict to (
+                                    "${validCourier[Entregadores.nome]} possui $pendingSettle acerto(s) pendente(s) no Caixa. Confirme o acerto antes de despachar." to 0
+                                )
+                            }
+
+                            val activeCount = RotasEntrega.selectAll()
+                                .where {
+                                    (RotasEntrega.lojaId eq lojaUuid) and
+                                        (RotasEntrega.entregadorId eq courierUuid) and
+                                        (RotasEntrega.status inList ACTIVE_DELIVERY_STATUSES)
+                                }.count().toInt()
+                            val maxAllowed = validCourier[Entregadores.maxPedidosSimultaneos].coerceAtLeast(1)
+                            if (activeCount >= maxAllowed) {
+                                return@dbQuery HttpStatusCode.Conflict to (
+                                    "${validCourier[Entregadores.nome]} atingiu o limite simultâneo ($activeCount/$maxAllowed pedidos)." to 0
+                                )
+                            }
                         }
 
                         val now = Instant.now()
@@ -927,22 +1354,37 @@ fun Route.deliveryRoutes() {
                             it[horaSaidaEntrega] = now
                             it[entregadorId] = courierUuid
                         }
-                        HttpStatusCode.OK to pedId.toString()
+                        HttpStatusCode.OK to (pedId.toString() to pedRow[Pedidos.numeroPedido])
                     }
 
                     if (outcome.first != HttpStatusCode.OK) {
-                        call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second))
+                        call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second.first))
                         return@post
                     }
 
                     RealtimeHub.broadcast(
                         lojaId = lojaUuid.toString(),
                         event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
-                        targetRoles = setOf("caixa", "gerente", "admin")
+                        targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
                     )
+                    if (courierUuid != null) {
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(
+                                type = "delivery_assigned",
+                                lojaId = lojaUuid.toString(),
+                                payload = mapOf(
+                                    "rotaId" to rotaUuid.toString(),
+                                    "entregadorId" to courierUuid.toString(),
+                                    "numeroPedido" to outcome.second.second.toString()
+                                )
+                            ),
+                            targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                        )
+                    }
                     RealtimeHub.broadcast(
                         lojaId = lojaUuid.toString(),
-                        event = RealtimeEvent(type = "order_status_updated", lojaId = lojaUuid.toString(), payload = mapOf("pedidoId" to outcome.second, "status" to "em_entrega"))
+                        event = RealtimeEvent(type = "order_status_updated", lojaId = lojaUuid.toString(), payload = mapOf("pedidoId" to outcome.second.first, "status" to "em_entrega"))
                     )
                     call.respond(ApiResponse(success = true, data = mapOf("rotaId" to rotaUuid.toString()), message = "Pedido despachado para entrega!"))
                 } catch (e: Exception) {
@@ -967,8 +1409,8 @@ fun Route.deliveryRoutes() {
                             .singleOrNull()
                             ?: return@dbQuery HttpStatusCode.NotFound to ("Rota não encontrada." to false)
 
-                        // Rule 3: Must be dispatched before completing
-                        if (rota[RotasEntrega.status] != "saiu_para_entrega") {
+                        // Rule 3: Must be dispatched, arrived, or returning for cashier settlement before completing
+                        if (rota[RotasEntrega.status] !in OPEN_COURIER_ROUTE_STATUSES) {
                             return@dbQuery HttpStatusCode.Conflict to ("Despache o pedido com um entregador antes de concluir a entrega." to false)
                         }
 
@@ -982,17 +1424,14 @@ fun Route.deliveryRoutes() {
                             it[horaConclusao] = now
                         }
                         if (courierId != null) {
-                            Entregadores.update({ (Entregadores.id eq courierId) and (Entregadores.lojaId eq lojaUuid) }) {
-                                it[disponivel] = true
-                                it[updatedAt] = now
-                            }
+                            maybeReturnCourierToQueue(lojaUuid, courierId, now)
                         }
 
                         var paymentRegistered = false
                         val needsPay = pedRow[Pedidos.statusPagamento] == "pendente" && req.confirmarPagamento
                         Pedidos.update({ Pedidos.id eq pedId }) {
                             it[status] = "entregue"
-                            it[horaEntregue] = now
+                            it[horaEntregue] = pedRow[Pedidos.horaEntregue] ?: now
                             if (needsPay) {
                                 it[statusPagamento] = "pago"
                                 it[formaPagamento] = req.formaPagamentoReal?.let { f -> normalizeDeliveryPayment(f) } ?: pedRow[Pedidos.formaPagamento] ?: "dinheiro"
@@ -1061,7 +1500,7 @@ fun Route.deliveryRoutes() {
                     RealtimeHub.broadcast(
                         lojaId = lojaUuid.toString(),
                         event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
-                        targetRoles = setOf("caixa", "gerente", "admin")
+                        targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
                     )
                     if (paidNow) {
                         RealtimeHub.broadcast(
@@ -1073,7 +1512,7 @@ fun Route.deliveryRoutes() {
                         ApiResponse(
                             success = true,
                             data = mapOf("rotaId" to rotaUuid.toString(), "pago" to paidNow.toString()),
-                            message = if (paidNow) "Entrega concluída e pagamento registrado!" else "Entrega concluída!"
+                            message = if (paidNow) "Acerto confirmado e pagamento registrado!" else "Entrega concluída!"
                         )
                     )
                 } catch (e: Exception) {
@@ -1114,10 +1553,7 @@ fun Route.deliveryRoutes() {
                             it[canceladoPor] = userUuid
                         }
                         if (courierId != null) {
-                            Entregadores.update({ (Entregadores.id eq courierId) and (Entregadores.lojaId eq lojaUuid) }) {
-                                it[disponivel] = true
-                                it[updatedAt] = now
-                            }
+                            maybeReturnCourierToQueue(lojaUuid, courierId, now)
                         }
                         Auditoria.insert {
                             it[lojaId] = lojaUuid
@@ -1139,12 +1575,415 @@ fun Route.deliveryRoutes() {
                     RealtimeHub.broadcast(
                         lojaId = lojaUuid.toString(),
                         event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
-                        targetRoles = setOf("caixa", "gerente", "admin")
+                        targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
                     )
                     call.respond(ApiResponse(success = true, data = mapOf("rotaId" to rotaUuid.toString()), message = "Entrega cancelada."))
                 } catch (e: Exception) {
                     call.application.log.error("Error cancelling delivery", e)
                     call.respond(HttpStatusCode.InternalServerError, ApiResponse<Map<String, String>>(success = false, error = "Erro ao cancelar entrega"))
+                }
+            }
+
+            // ==================== MODO ENTREGADOR MOBILE ====================
+            route("/entregador") {
+                get("/painel") {
+                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@get
+                    val lojaUuid = UUID.fromString(principal.getLojaId())
+                    val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+                    val perfil = principal.getPerfil()
+                    val requestedCourierId = call.request.queryParameters["entregadorId"]
+
+                    try {
+                        val dashboard = dbQuery {
+                            val allCouriers = loadEnrichedCouriers(lojaUuid)
+                            val queueCouriers = allCouriers.filter { it.posicaoFila != null }
+                            val targetId = resolveTargetCourierId(lojaUuid, userUuid, perfil, requestedCourierId)
+                            val currentCourier = targetId?.let { tid -> allCouriers.firstOrNull { it.id == tid.toString() } }
+
+                            val readyRoutes = pairReadyRoutesWithQueue(
+                                readyRoutes = mapRotasToDTO(
+                                    RotasEntrega.selectAll()
+                                        .where { (RotasEntrega.lojaId eq lojaUuid) and (RotasEntrega.status eq "aguardando") }
+                                        .orderBy(RotasEntrega.createdAt, SortOrder.ASC)
+                                        .toList()
+                                ).filter { it.statusPedido == "pronto" && !it.entregaExterna },
+                                queueCouriers = queueCouriers
+                            )
+
+                            val myActiveRoutes = if (targetId != null) {
+                                mapRotasToDTO(
+                                    RotasEntrega.selectAll()
+                                        .where {
+                                            (RotasEntrega.lojaId eq lojaUuid) and
+                                                (RotasEntrega.entregadorId eq targetId) and
+                                                (RotasEntrega.status inList ACTIVE_DELIVERY_STATUSES)
+                                        }
+                                        .orderBy(RotasEntrega.horaSaida, SortOrder.ASC)
+                                        .toList()
+                                )
+                            } else emptyList()
+
+                            val myPendingSettlement = if (targetId != null) {
+                                mapRotasToDTO(
+                                    RotasEntrega.selectAll()
+                                        .where {
+                                            (RotasEntrega.lojaId eq lojaUuid) and
+                                                (RotasEntrega.entregadorId eq targetId) and
+                                                (RotasEntrega.status eq "retornando")
+                                        }
+                                        .orderBy(RotasEntrega.horaRetorno, SortOrder.DESC)
+                                        .toList()
+                                )
+                            } else emptyList()
+
+                            val todayStart = LocalDate.now(DEL_ZONE).atStartOfDay(DEL_ZONE).toInstant()
+                            val doneToday = if (targetId != null) {
+                                RotasEntrega.selectAll()
+                                    .where {
+                                        (RotasEntrega.lojaId eq lojaUuid) and
+                                            (RotasEntrega.entregadorId eq targetId) and
+                                            (RotasEntrega.status eq "concluida") and
+                                            (RotasEntrega.horaConclusao greaterEq todayStart)
+                                    }
+                                    .count()
+                                    .toInt()
+                            } else 0
+
+                            CourierDashboardDTO(
+                                entregador = currentCourier,
+                                todosEntregadores = if (perfil in setOf("admin", "gerente")) allCouriers else emptyList(),
+                                filaEntregadores = queueCouriers,
+                                pedidosProntos = readyRoutes,
+                                minhasEntregas = myActiveRoutes,
+                                aguardandoAcerto = myPendingSettlement,
+                                concluidasHoje = doneToday
+                            )
+                        }
+                        call.respond(ApiResponse(success = true, data = dashboard))
+                    } catch (e: Exception) {
+                        call.application.log.error("Error loading courier dashboard", e)
+                        call.respond(HttpStatusCode.InternalServerError, ApiResponse<CourierDashboardDTO>(success = false, error = "Erro ao carregar painel do entregador"))
+                    }
+                }
+
+                patch("/disponibilidade") {
+                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@patch
+                    val lojaUuid = UUID.fromString(principal.getLojaId())
+                    val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+                    val perfil = principal.getPerfil()
+                    val requestedCourierId = call.request.queryParameters["entregadorId"]
+
+                    try {
+                        val body = call.receive<Map<String, Boolean>>()
+                        val disp = body["disponivel"] ?: true
+                        val now = Instant.now()
+                        val outcome = dbQuery {
+                            val targetId = resolveTargetCourierId(lojaUuid, userUuid, perfil, requestedCourierId)
+                                ?: return@dbQuery HttpStatusCode.NotFound to "Nenhum entregador vinculado a este usuário."
+                            val existing = Entregadores.selectAll()
+                                .where { (Entregadores.id eq targetId) and (Entregadores.lojaId eq lojaUuid) }
+                                .singleOrNull()
+                                ?: return@dbQuery HttpStatusCode.NotFound to "Entregador não encontrado."
+
+                            if (disp) {
+                                val pendingSettle = RotasEntrega.selectAll()
+                                    .where {
+                                        (RotasEntrega.lojaId eq lojaUuid) and
+                                            (RotasEntrega.entregadorId eq targetId) and
+                                            (RotasEntrega.status eq "retornando")
+                                    }.count()
+                                if (pendingSettle > 0) {
+                                    return@dbQuery HttpStatusCode.Conflict to "Você possui $pendingSettle acerto(s) pendente(s) no Caixa. Finalize o acerto no balcão antes de voltar à fila."
+                                }
+                                val activeCount = RotasEntrega.selectAll()
+                                    .where {
+                                        (RotasEntrega.lojaId eq lojaUuid) and
+                                            (RotasEntrega.entregadorId eq targetId) and
+                                            (RotasEntrega.status inList ACTIVE_DELIVERY_STATUSES)
+                                    }.count()
+                                if (activeCount > 0) {
+                                    return@dbQuery HttpStatusCode.Conflict to "Finalize suas $activeCount entrega(s) ativa(s) antes de voltar para a fila."
+                                }
+                            }
+
+                            val becameAvailable = !existing[Entregadores.disponivel] && disp
+                            Entregadores.update({ (Entregadores.id eq targetId) and (Entregadores.lojaId eq lojaUuid) }) {
+                                it[disponivel] = disp
+                                if (becameAvailable) it[disponivelDesde] = now
+                                it[updatedAt] = now
+                            }
+                            HttpStatusCode.OK to targetId.toString()
+                        }
+                        if (outcome.first != HttpStatusCode.OK) {
+                            call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second))
+                            return@patch
+                        }
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("entregadorId" to outcome.second)),
+                            targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                        )
+                        call.respond(ApiResponse(success = true, data = mapOf("id" to outcome.second, "disponivel" to disp.toString())))
+                    } catch (e: Exception) {
+                        call.application.log.error("Error toggling courier self availability", e)
+                        call.respond(HttpStatusCode.InternalServerError, ApiResponse<Map<String, String>>(success = false, error = "Erro ao atualizar status"))
+                    }
+                }
+
+                post("/rotas/{id}/retirar") {
+                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@post
+                    val lojaUuid = UUID.fromString(principal.getLojaId())
+                    val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+                    val perfil = principal.getPerfil()
+                    val requestedCourierId = call.request.queryParameters["entregadorId"]
+                    val rotaUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                        ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<Map<String, String>>(success = false, error = "ID inválido."))
+
+                    try {
+                        val outcome = dbQuery {
+                            val targetId = resolveTargetCourierId(lojaUuid, userUuid, perfil, requestedCourierId)
+                                ?: return@dbQuery HttpStatusCode.NotFound to ("Nenhum entregador vinculado." to "")
+                            val allCouriers = loadEnrichedCouriers(lojaUuid)
+                            val me = allCouriers.firstOrNull { it.id == targetId.toString() }
+                                ?: return@dbQuery HttpStatusCode.NotFound to ("Entregador não encontrado." to "")
+                            if (!me.ativo) {
+                                return@dbQuery HttpStatusCode.Forbidden to ("Entregador inativo." to "")
+                            }
+                            if (me.acertosPendentes > 0) {
+                                return@dbQuery HttpStatusCode.Conflict to ("Acerte seus ${me.acertosPendentes} pedido(s) pendente(s) no Caixa antes de retirar outra entrega." to "")
+                            }
+                            if (me.entregasAtivas > 0) {
+                                return@dbQuery HttpStatusCode.Conflict to ("Você já está com entrega ativa. Para levar mais de 1 pedido juntos, solicite o agrupamento no Balcão/Delivery." to "")
+                            }
+                            if (!me.disponivel || me.posicaoFila == null) {
+                                return@dbQuery HttpStatusCode.Conflict to ("Ative o status Online para entrar na fila e retirar pedidos." to "")
+                            }
+
+                            val rota = RotasEntrega.selectAll()
+                                .where { (RotasEntrega.id eq rotaUuid) and (RotasEntrega.lojaId eq lojaUuid) }
+                                .singleOrNull()
+                                ?: return@dbQuery HttpStatusCode.NotFound to ("Entrega não encontrada." to "")
+                            val pedId = rota[RotasEntrega.pedidoId]
+                            val pedRow = Pedidos.selectAll().where { Pedidos.id eq pedId }.single()
+                            val meta = parseDeliveryMeta(rota[RotasEntrega.observacoes], pedRow[Pedidos.formaPagamento], pedRow[Pedidos.statusPagamento]).first
+                            if (meta.entregaExterna) {
+                                return@dbQuery HttpStatusCode.BadRequest to ("Pedido de entrega externa (app)." to "")
+                            }
+                            if (rota[RotasEntrega.status] != "aguardando") {
+                                return@dbQuery HttpStatusCode.Conflict to ("Este pedido já foi retirado." to "")
+                            }
+                            if (pedRow[Pedidos.status] != "pronto") {
+                                return@dbQuery HttpStatusCode.Conflict to ("Pedido #${pedRow[Pedidos.numeroPedido]} ainda não está pronto na Cozinha." to "")
+                            }
+
+                            // Fair 1-to-1 FIFO pairing: order idx matches queue courier idx
+                            val queueCouriers = allCouriers.filter { it.posicaoFila != null }
+                            val pairedReady = pairReadyRoutesWithQueue(
+                                readyRoutes = mapRotasToDTO(
+                                    RotasEntrega.selectAll()
+                                        .where { (RotasEntrega.lojaId eq lojaUuid) and (RotasEntrega.status eq "aguardando") }
+                                        .orderBy(RotasEntrega.createdAt, SortOrder.ASC)
+                                        .toList()
+                                ).filter { it.statusPedido == "pronto" && !it.entregaExterna },
+                                queueCouriers = queueCouriers
+                            )
+                            val targetRota = pairedReady.firstOrNull { it.id == rotaUuid.toString() }
+                            if (targetRota?.sugeridoEntregadorId != targetId.toString()) {
+                                val msg = if (!targetRota?.sugeridoEntregadorNome.isNullOrBlank()) {
+                                    "Este pedido está na vez de ${targetRota?.sugeridoEntregadorNome}. Retire o pedido reservado para a sua vez."
+                                } else {
+                                    "Aguarde sua vez na fila (#${me.posicaoFila})."
+                                }
+                                return@dbQuery HttpStatusCode.Conflict to (msg to "")
+                            }
+
+                            val now = Instant.now()
+                            Entregadores.update({ (Entregadores.id eq targetId) and (Entregadores.lojaId eq lojaUuid) }) {
+                                it[disponivel] = false
+                                it[updatedAt] = now
+                            }
+                            RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
+                                it[status] = "saiu_para_entrega"
+                                it[entregadorId] = targetId
+                                it[horaSaida] = now
+                            }
+                            Pedidos.update({ (Pedidos.id eq pedId) and (Pedidos.lojaId eq lojaUuid) }) {
+                                it[status] = "em_entrega"
+                                it[horaSaidaEntrega] = now
+                                it[entregadorId] = targetId
+                            }
+                            HttpStatusCode.OK to (pedId.toString() to pedRow[Pedidos.numeroPedido].toString())
+                        }
+
+                        if (outcome.first != HttpStatusCode.OK) {
+                            call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second.first))
+                            return@post
+                        }
+
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
+                            targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                        )
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(type = "order_status_updated", lojaId = lojaUuid.toString(), payload = mapOf("pedidoId" to outcome.second.first, "status" to "em_entrega"))
+                        )
+                        call.respond(ApiResponse(success = true, data = mapOf("rotaId" to rotaUuid.toString()), message = "Pedido #${outcome.second.second} retirado! Boa entrega."))
+                    } catch (e: Exception) {
+                        call.application.log.error("Error picking up delivery route", e)
+                        call.respond(HttpStatusCode.InternalServerError, ApiResponse<Map<String, String>>(success = false, error = "Erro ao retirar pedido"))
+                    }
+                }
+
+                post("/rotas/{id}/cheguei") {
+                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@post
+                    val lojaUuid = UUID.fromString(principal.getLojaId())
+                    val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+                    val perfil = principal.getPerfil()
+                    val requestedCourierId = call.request.queryParameters["entregadorId"]
+                    val rotaUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                        ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<Map<String, String>>(success = false, error = "ID inválido."))
+
+                    try {
+                        val outcome = dbQuery {
+                            val targetId = resolveTargetCourierId(lojaUuid, userUuid, perfil, requestedCourierId)
+                                ?: return@dbQuery HttpStatusCode.NotFound to "Nenhum entregador vinculado."
+                            val rota = RotasEntrega.selectAll()
+                                .where { (RotasEntrega.id eq rotaUuid) and (RotasEntrega.lojaId eq lojaUuid) }
+                                .singleOrNull()
+                                ?: return@dbQuery HttpStatusCode.NotFound to "Entrega não encontrada."
+                            if (rota[RotasEntrega.entregadorId] != targetId) {
+                                return@dbQuery HttpStatusCode.Forbidden to "Esta entrega não pertence a este entregador."
+                            }
+                            if (rota[RotasEntrega.status] != "saiu_para_entrega") {
+                                return@dbQuery HttpStatusCode.Conflict to "Não é possível marcar chegada neste status."
+                            }
+                            val now = Instant.now()
+                            RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
+                                it[status] = "chegou_no_destino"
+                                it[horaChegadaDestino] = now
+                            }
+                            HttpStatusCode.OK to ""
+                        }
+                        if (outcome.first != HttpStatusCode.OK) {
+                            call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second))
+                            return@post
+                        }
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
+                            targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                        )
+                        call.respond(ApiResponse(success = true, data = mapOf("rotaId" to rotaUuid.toString()), message = "Chegada na porta registrada!"))
+                    } catch (e: Exception) {
+                        call.application.log.error("Error marking courier arrived", e)
+                        call.respond(HttpStatusCode.InternalServerError, ApiResponse<Map<String, String>>(success = false, error = "Erro ao registrar chegada"))
+                    }
+                }
+
+                post("/rotas/{id}/entregar") {
+                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@post
+                    val lojaUuid = UUID.fromString(principal.getLojaId())
+                    val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+                    val perfil = principal.getPerfil()
+                    val requestedCourierId = call.request.queryParameters["entregadorId"]
+                    val rotaUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                        ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<Map<String, String>>(success = false, error = "ID inválido."))
+
+                    try {
+                        val outcome = dbQuery {
+                            val targetId = resolveTargetCourierId(lojaUuid, userUuid, perfil, requestedCourierId)
+                                ?: return@dbQuery HttpStatusCode.NotFound to Triple("Nenhum entregador vinculado.", false, 0)
+                            val rota = RotasEntrega.selectAll()
+                                .where { (RotasEntrega.id eq rotaUuid) and (RotasEntrega.lojaId eq lojaUuid) }
+                                .singleOrNull()
+                                ?: return@dbQuery HttpStatusCode.NotFound to Triple("Entrega não encontrada.", false, 0)
+                            if (rota[RotasEntrega.entregadorId] != targetId) {
+                                return@dbQuery HttpStatusCode.Forbidden to Triple("Esta entrega não pertence a este entregador.", false, 0)
+                            }
+                            if (rota[RotasEntrega.status] !in ACTIVE_DELIVERY_STATUSES) {
+                                return@dbQuery HttpStatusCode.Conflict to Triple("Esta entrega já foi finalizada ou não está em rota.", false, 0)
+                            }
+
+                            val pedId = rota[RotasEntrega.pedidoId]
+                            val pedRow = Pedidos.selectAll().where { Pedidos.id eq pedId }.single()
+                            val meta = parseDeliveryMeta(rota[RotasEntrega.observacoes], pedRow[Pedidos.formaPagamento], pedRow[Pedidos.statusPagamento]).first
+                            val needsSettlement = pedRow[Pedidos.statusPagamento] == "pendente" && meta.pagamentoNaEntrega
+                            val now = Instant.now()
+
+                            if (needsSettlement) {
+                                // Option A: Keep waiting for Cashier settlement before returning courier to FIFO queue
+                                RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
+                                    it[status] = "retornando"
+                                    it[horaRetorno] = now
+                                    if (rota[RotasEntrega.horaChegadaDestino] == null) it[horaChegadaDestino] = now
+                                }
+                                Pedidos.update({ Pedidos.id eq pedId }) {
+                                    it[status] = "entregue"
+                                    it[horaEntregue] = now
+                                }
+                            } else {
+                                RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
+                                    it[status] = "concluida"
+                                    it[horaConclusao] = now
+                                    if (rota[RotasEntrega.horaChegadaDestino] == null) it[horaChegadaDestino] = now
+                                }
+                                Pedidos.update({ Pedidos.id eq pedId }) {
+                                    it[status] = "entregue"
+                                    it[horaEntregue] = now
+                                }
+                                maybeReturnCourierToQueue(lojaUuid, targetId, now)
+                            }
+                            HttpStatusCode.OK to Triple(pedId.toString(), needsSettlement, pedRow[Pedidos.numeroPedido])
+                        }
+
+                        if (outcome.first != HttpStatusCode.OK) {
+                            call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second.first))
+                            return@post
+                        }
+
+                        val (pedIdStr, awaitingSettlement, numPedido) = outcome.second
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
+                            targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                        )
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(type = "order_status_updated", lojaId = lojaUuid.toString(), payload = mapOf("pedidoId" to pedIdStr, "status" to "entregue"))
+                        )
+                        if (awaitingSettlement) {
+                            RealtimeHub.broadcast(
+                                lojaId = lojaUuid.toString(),
+                                event = RealtimeEvent(
+                                    type = "delivery_settlement_pending",
+                                    lojaId = lojaUuid.toString(),
+                                    payload = mapOf(
+                                        "rotaId" to rotaUuid.toString(),
+                                        "pedidoId" to pedIdStr,
+                                        "numeroPedido" to numPedido.toString()
+                                    )
+                                ),
+                                targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                            )
+                        }
+
+                        call.respond(
+                            ApiResponse(
+                                success = true,
+                                data = mapOf("rotaId" to rotaUuid.toString(), "aguardandoAcerto" to awaitingSettlement.toString()),
+                                message = if (awaitingSettlement) {
+                                    "Entrega confirmada! Volte ao balcão para acertar o pagamento no Caixa."
+                                } else {
+                                    "Entrega concluída com sucesso!"
+                                }
+                            )
+                        )
+                    } catch (e: Exception) {
+                        call.application.log.error("Error confirming courier delivery", e)
+                        call.respond(HttpStatusCode.InternalServerError, ApiResponse<Map<String, String>>(success = false, error = "Erro ao confirmar entrega"))
+                    }
                 }
             }
         }

@@ -10,7 +10,7 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 - **Tempo Real:** **WebSockets nativos do Ktor** (`/ws` autenticado com JWT) em vez de MQTT/Mosquitto.
 - **Testes no Linux (sem Android Studio):** Emulador CLI ultra-leve `mesadigital_tablet_lite` (Android 13 AOSP puro, `1280×800 @ 160dpi`, teclado físico ativado, `GPU_MODE=swiftshader_indirect`).
 - **Escopo Final:** Escopo completo da spec original (6 perfis, Kiosk real em tablet, variações/adicionais, divisão de conta, impressora ESC/POS, reservas, delivery, fidelidade e nuvem), entregue em 6 etapas validadas.
-- **Contas demo (senha padrão `admin123`):** `admin@restaurante.com`, `gerente@restaurante.com`, `cozinha@restaurante.com`, `garcom@restaurante.com`, `caixa@restaurante.com`, `mesa@restaurante.com`.
+- **Contas demo (senha padrão `admin123`):** `admin@restaurante.com`, `gerente@restaurante.com`, `cozinha@restaurante.com`, `garcom@restaurante.com`, `caixa@restaurante.com`, `mesa@restaurante.com`, `entregador@restaurante.com`.
 - **Visão Global (pós-lançamento):** Preparar o produto na Etapa 7 para venda internacional com multi-idioma (PT-BR / EN), fuso horário dinâmico por loja e suporte multi-moeda.
 
 ---
@@ -117,16 +117,28 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 ### Parte 5B — Módulos Operacionais (em partes)
 - [x] **5B-1 — Módulo de Reservas (`reservas`):** backend completo (`GET`/`POST`/`PUT`/`PATCH status` com trava de conflito ±90 min, check-in automático ocupando mesa, cancelamento/conclusão liberando mesa ociosa e auditoria) + tela `ReservationsScreen` acessível no **Admin**, **Gerente**, **Garçom** e **Caixa**.
 - [x] **5B-2 — Módulo de Delivery (`entregadores`, `rotas_entrega`, `clientes_delivery`):** backend completo (`DeliveryRoutes.kt` com CRUD de entregadores, criação de pedido delivery com recálculo real e entrada na Cozinha, **pagamento na entrega** — maquininha Crédito/Débito, PIX, Dinheiro com troco automático —, preparo para apps via `origem` e `entregaExterna`, despacho, conclusão/acerto gerando pagamento em `Transações` e etiqueta ESC/POS) + **Novo Pedido Delivery em Tela Cheia 2 passos** (busca instantânea sem acentos e abas de categorias para 1.000+ itens, grade virtualizada `LazyVerticalGrid`, variações/adicionais e observações por item, endereço estruturado com `CEP`/`Rua`/`Número`/`Bairro`/`Complemento`/`Ponto de Referência`, cadastro e autopreenchimento por telefone via `clientes_delivery`, correção de ordenação fixa de produtos e total `R$ 0,00` quando vazio) + **trava de fluxo Cozinha → Delivery → Entregador** (`Pendente → Em Preparo → Pronto → Em Entrega → Entregue` validada no servidor e na UI, seleção obrigatória de entregador ativo para entrega própria, filtro por entregador e aba `Prontos`, rastreabilidade de equipe `Atendente / Cozinha / Entregador / cancelado_por` e alerta em tempo real `delivery_ready_for_pickup` quando a Cozinha finaliza) + tela `DeliveryScreen` no **Admin**, **Gerente** e **Caixa**.
-- [ ] **5B-2B — Modo Entregador Mobile & Testes em 4G/5G (custo zero):**
-  - [ ] Novo perfil `entregador` no banco (`perfil_usuario`) e tela mobile retrato dedicada no app Android (lista somente entregas atribuídas ao entregador logado).
-  - [ ] Ações em 1 toque: abrir endereço no Google Maps / Waze, Ligar ou abrir WhatsApp pré-preenchido (*"Cheguei na porta"*), banner grande de pagamento (maquininha Crédito/Débito, PIX, Dinheiro com troco a levar, ou Já Pago), e confirmação de entrega com acerto pendente/conferido no caixa.
-  - [ ] Teste real no celular na rua via **4G/5G sem custo de nuvem** usando túnel HTTPS gratuito (`cloudflared` ou `ngrok`) apontando para o servidor Ktor local (`localhost:8080`).
+- [x] **5B-2B — Modo Entregador Mobile, Fila da Vez (FIFO), Lote & Testes em 4G/5G (custo zero):**
+  - [x] Novo perfil `entregador` no banco (`perfil_usuario`), colunas `usuario_id`, `disponivel_desde` e `max_pedidos_simultaneos` (padrão `3`) em `entregadores`, migração idempotente em `DatabaseFactory.init()` + conta demo `entregador@restaurante.com` / `admin123`, e auto-vínculo ao criar/editar usuário `entregador`.
+  - [x] **Fila Justa da Vez (FIFO) 1-para-1:** entregadores online sem entregas ativas e sem acertos pendentes ordenados por `disponivel_desde ASC` (`#1 da fila`, `#2`, etc.), pareamento **1-para-1** dos pedidos prontos (`#1` recebe o 1º pronto, `#2` o 2º; bloqueio de auto-empilhamento pelo entregador; agrupamento exclusivo da equipe) e retorno automático ao final da fila ao concluir tudo.
+  - [x] **Despacho em Lote (Multi-pedidos):** seleção de vários pedidos prontos no Delivery (`Checkbox "Juntar"` integrado ao botão `Despachar` e dentro do modal + barra **`Despachar Juntos`** → `POST /api/delivery/rotas/despachar-lote`) com validação de capacidade (`maxPedidosSimultaneos`), bloqueio com acerto pendente e registro em `auditoria`.
+  - [x] **Acerto Seguro no Caixa (Opção A):** pedidos *Pagar na Entrega* confirmados pelo entregador entram em `retornando` (**`Aguardando Acerto no Caixa`**) com alerta em tempo real `delivery_settlement_pending`; o Caixa/Gerente/Admin dá o OK via **`Confirmar Acerto`** (filtro **`Acerto Caixa`**), gravando em `pagamentos` e liberando o entregador de volta à fila FIFO.
+  - [x] **Tela Mobile `CourierMobileScreen` + Pré-visualização em Formato de Celular:** card **`Entregador (Celular)`** na seção **Operacional** do Admin exibindo moldura centralizada de celular (`412dp`) no tablet com seletor rápido de entregadores; visão limpa exibindo **apenas os próprios pedidos** do entregador, ações em 1 toque (**Google Maps / Waze**, **WhatsApp** pré-preenchido *"Cheguei na porta"*, **Ligar**), banner grande de cobrança/maquininha/troco, toggle Online/Pausa e etapas `Cheguei na Porta` → `Entregue`.
+  - [x] Script `scripts/start-tunnel.sh` pronto (`cloudflared`) para testes reais no celular via **4G/5G sem custo de nuvem**.
 - [ ] **5B-3 — Programa de Fidelidade (`config_fidelidade`, `pontos_cliente`, `resgates_fidelidade`).**
 
 ---
 
 ## Etapa 6 — Nuvem, Relatórios, Distribuição & Release
 
+- [ ] **Modo Offline-First para o Entregador:** cache local da rota ativa + fila de eventos offline (Outbox com `idempotency_key` via Room/WorkManager no Android e IndexedDB/Service Worker no PWA iOS) para registrar `Cheguei` e `Entregue` sem sinal (garagem/elevador) e sincronizar automaticamente ao voltar o 4G/Wi-Fi.
+- [ ] **Blindagem de Segurança SaaS (Security Hardening):**
+  - [ ] Ativar **RLS (Row Level Security)** em todas as tabelas do Supabase bloqueando acesso direto via API pública (`anon`/`authenticated`).
+  - [ ] Remover fallback fixo de `JWT_SECRET` em `Authentication.kt` (obrigar segredo forte ≥ 32 chars em produção).
+  - [ ] Release Android seguro: **HTTPS/WSS obrigatório** (`usesCleartextTraffic="false"`), `allowBackup="false"` e criptografia do token JWT via **Android Keystore**.
+  - [ ] **Rate Limiting** no `/api/auth/login` (anti-força bruta) + política de senha forte.
+  - [ ] **CORS restrito** aos domínios oficiais (remover `anyHost()`) + autenticação WebSocket sem token na URL (header ou ticket efêmero).
+  - [ ] **JWT curto (15–30 min) + Refresh Token revogável** / checagem de usuário `ativo` (invalidar sessão imediatamente ao demitir/fazer logout).
+  - [ ] `sslmode=require` explícito no HikariCP, **testes automatizados de isolamento Multi-Tenant** (Loja A vs. Loja B) e compliance LGPD/GDPR.
 - [ ] Deploy do servidor Ktor na nuvem (Docker — Render / Railway / Fly.io / Oracle Cloud Free) para operação 24h fora do Wi-Fi local (incluindo entregadores no 4G/5G sem túnel manual).
 - [ ] Upload de fotos reais de produtos via **Supabase Storage** (e estratégia de backup na nuvem).
 - [ ] Telas reais de **Relatórios** e **Configurações** no Admin (`configuracoes_sistema`).
