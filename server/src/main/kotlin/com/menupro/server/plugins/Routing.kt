@@ -3,6 +3,7 @@ package com.menupro.server.plugins
 import com.menupro.server.routes.authRoutes
 import com.menupro.server.routes.caixaRoutes
 import com.menupro.server.routes.cozinhaRoutes
+import com.menupro.server.routes.expedientesRoutes
 import com.menupro.server.routes.feedbackRoutes
 import com.menupro.server.routes.gorjetasRoutes
 import com.menupro.server.routes.mesasExtrasRoutes
@@ -41,5 +42,6 @@ fun Application.configureRouting() {
         caixaRoutes()       // Caixa (JWT + split pagamento + desconto + gorjetas + WS)
         gorjetasRoutes()    // Pool de gorjetas (JWT + distribuição)
         feedbackRoutes()    // Feedback pós-pagamento (JWT + resumo gerente/admin)
+        expedientesRoutes() // Fechamento de dia / turno e alertas de pendência
     }
 }

@@ -104,10 +104,13 @@ data class CaixaPedidoDTO(
     val horaPedido: String,
     val formaPagamento: String? = null,
     val pagoEm: String? = null,
-    val pagamentos: List<PagamentoTransacaoDTO> = emptyList()
+    val pagamentos: List<PagamentoTransacaoDTO> = emptyList(),
+    val pendenciaSemPagamento: Boolean = false,
+    val mesaOrigemPendencia: Int? = null,
+    val observacoes: String? = null
 )
 
-private val horaFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
+private val horaFormatter = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.of("America/Sao_Paulo"))
 
 fun Route.caixaRoutes() {
     authenticate("auth-jwt") {
@@ -145,6 +148,8 @@ fun Route.caixaRoutes() {
                 val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val statusPagamentoFilter = call.request.queryParameters["status_pagamento"]?.trim()?.takeIf { it.isNotBlank() }
+                val apenasHoje = call.request.queryParameters["apenas_hoje"]
+                    ?.equals("true", ignoreCase = true) == true
 
                 if (statusPagamentoFilter != null && statusPagamentoFilter !in VALID_PAYMENT_STATUSES) {
                     call.respond(
@@ -156,15 +161,42 @@ fun Route.caixaRoutes() {
 
                 try {
                     val pedidos = dbQuery {
+                        val inicio = if (apenasHoje) resolveExpedienteStart(lojaUuid) else null
+
                         var query = Pedidos
                             .leftJoin(Mesas, { Pedidos.mesaId }, { Mesas.id })
                             .selectAll()
                             .where {
-                                (Pedidos.lojaId eq lojaUuid) and (Pedidos.status eq "entregue")
+                                (Pedidos.lojaId eq lojaUuid) and (Pedidos.status neq "cancelado")
                             }
 
                         if (statusPagamentoFilter != null) {
                             query = query.andWhere { Pedidos.statusPagamento eq statusPagamentoFilter }
+                        }
+
+                        if (inicio != null) {
+                            // Always keep ALL unpaid orders visible (including detached walkout debts)
+                            // while scoping paid orders to the current business day
+                            query = query.andWhere {
+                                (
+                                    (Pedidos.statusPagamento eq "pendente") and
+                                        (
+                                            (Pedidos.status eq "entregue") or
+                                                (Pedidos.observacoesGerais like "%[PENDENCIA_EVASAO%")
+                                        )
+                                ) or (
+                                    (Pedidos.statusPagamento eq "pago") and
+                                        (
+                                            (Pedidos.pagoEm greaterEq inicio) or
+                                                (Pedidos.pagoEm.isNull() and (Pedidos.horaPedido greaterEq inicio))
+                                        )
+                                )
+                            }
+                        } else {
+                            query = query.andWhere {
+                                (Pedidos.status eq "entregue") or
+                                    (Pedidos.observacoesGerais like "%[PENDENCIA_EVASAO%")
+                            }
                         }
 
                         val rows = query
@@ -201,6 +233,12 @@ fun Route.caixaRoutes() {
                                 )
                             }
                             val statusPag = row[Pedidos.statusPagamento]
+                            val obs = row[Pedidos.observacoesGerais]
+                            val mesaNum = row.getOrNull(Mesas.numero)
+                            val mesaStatus = row.getOrNull(Mesas.status)
+                            val walkoutPending = isWalkoutPending(obs, statusPag, mesaStatus)
+                            val exMesaOrigem = if (walkoutPending) extractExMesaNumero(obs, mesaNum) else null
+
                             val sumPaid = paymentDTOs.sumOf { it.valor }
                             val valorPago = if (statusPag == "pago" && paymentDTOs.isEmpty()) {
                                 totalBd.toDouble()
@@ -219,7 +257,7 @@ fun Route.caixaRoutes() {
                             CaixaPedidoDTO(
                                 id = pId.toString(),
                                 numeroPedido = row[Pedidos.numeroPedido],
-                                mesaNumero = row.getOrNull(Mesas.numero),
+                                mesaNumero = mesaNum,
                                 clienteNome = row[Pedidos.clienteNome],
                                 tipo = row[Pedidos.tipo],
                                 statusPedido = row[Pedidos.status],
@@ -235,9 +273,14 @@ fun Route.caixaRoutes() {
                                 horaPedido = horaFormatter.format(row[Pedidos.horaPedido]),
                                 formaPagamento = row[Pedidos.formaPagamento],
                                 pagoEm = row[Pedidos.pagoEm]?.let { horaFormatter.format(it) },
-                                pagamentos = paymentDTOs
+                                pagamentos = paymentDTOs,
+                                pendenciaSemPagamento = walkoutPending,
+                                mesaOrigemPendencia = exMesaOrigem,
+                                observacoes = obs
                             )
-                        }
+                        }.sortedWith(
+                            compareByDescending<CaixaPedidoDTO> { it.pendenciaSemPagamento }
+                        )
                     }
 
                     call.respond(ApiResponse(success = true, data = pedidos))

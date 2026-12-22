@@ -79,7 +79,15 @@ class WaiterViewModel @Inject constructor(
                         }
                         loadTables()
                     }
-                    "order_created", "table_status_updated", "payment_registered" -> {
+                    "order_created", "table_status_updated", "payment_registered", "day_closed" -> {
+                        loadTables()
+                    }
+                    "unpaid_walkout_alert" -> {
+                        val mesaNum = event.payload["mesaNumero"].orEmpty()
+                        val motivo = event.payload["motivo"].orEmpty().ifBlank { "Cliente saiu sem pagar" }
+                        _uiState.value = _uiState.value.copy(
+                            alertBanner = "Mesa $mesaNum liberada com pendência: $motivo (enviada ao Caixa/Gerente)"
+                        )
                         loadTables()
                     }
                 }
@@ -101,7 +109,11 @@ class WaiterViewModel @Inject constructor(
                 if (tablesResp.success && tablesResp.data != null) {
                     val activeOrdersByTable = ordersResp.data
                         .orEmpty()
-                        .filter { it.mesaNumero != null && it.status !in setOf("entregue", "cancelado") }
+                        .filter {
+                            it.mesaNumero != null &&
+                                it.status != "cancelado" &&
+                                it.statusPagamento == "pendente"
+                        }
                         .groupBy { it.mesaNumero!! }
 
                     val calling = _uiState.value.callingTableIds
@@ -113,6 +125,7 @@ class WaiterViewModel @Inject constructor(
                             status = tableApi.status,
                             clienteNome = activeForTable.firstOrNull()?.clienteNome,
                             pedidosAtivos = activeForTable.size,
+                            valorEmAberto = activeForTable.sumOf { it.total },
                             tempoOcupacao = 0,
                             chamandoGarcom = tableApi.id in calling
                         )
@@ -195,6 +208,29 @@ class WaiterViewModel @Inject constructor(
                 Timber.e(e, "Error freeing table")
                 _uiState.value = _uiState.value.copy(
                     error = "Erro ao liberar mesa: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun freeTableWithPending(tableId: String, motivo: String) {
+        viewModelScope.launch {
+            try {
+                val response = apiClient.freeTableWithPending(tableId, motivo)
+                if (response.success) {
+                    _uiState.value = _uiState.value.copy(
+                        alertBanner = response.message ?: "Mesa liberada com pendência enviada ao Caixa e Gerente."
+                    )
+                    loadTables()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = response.error ?: "Erro ao liberar mesa com pendência"
+                    )
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Error freeing table with pending orders")
+                _uiState.value = _uiState.value.copy(
+                    error = "Erro ao liberar mesa com pendência: ${e.message}"
                 )
             }
         }

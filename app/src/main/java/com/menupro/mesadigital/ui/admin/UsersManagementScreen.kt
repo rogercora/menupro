@@ -79,7 +79,7 @@ class UsersViewModel @Inject constructor(
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        error = response.message,
+                        error = response.error ?: response.message,
                         isLoading = false
                     )
                 }

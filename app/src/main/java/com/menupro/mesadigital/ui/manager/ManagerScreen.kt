@@ -53,6 +53,22 @@ fun ManagerScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.error) {
+        uiState.error?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearError()
+        }
+    }
+
+    LaunchedEffect(uiState.successMessage) {
+        uiState.successMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearSuccessMessage()
+        }
+    }
+
     // Menu items focused on operations (different from Admin)
     val menuItems = listOf(
         ManagerMenuItem(
@@ -114,6 +130,7 @@ fun ManagerScreen(
     )
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -130,6 +147,11 @@ fun ManagerScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = { viewModel.openCloseDayDialog() }) {
+                        Icon(Icons.Default.EventAvailable, contentDescription = null, tint = Color(0xFFFF6B35), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Encerrar Dia", color = Color(0xFFFF6B35), fontWeight = FontWeight.SemiBold)
+                    }
                     TextButton(onClick = { viewModel.openTipsDialog() }) {
                         Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color(0xFF4CAF50), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -160,6 +182,44 @@ fun ManagerScreen(
                 .padding(padding)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
+                // Alert banner for unpaid walkouts / detached accounts
+                if (uiState.evasoesPendentesCount > 0) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                            .clickable { onNavigateToCashier() },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF44336).copy(alpha = 0.22f)),
+                        border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFF44336))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF5252))
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "${uiState.evasoesPendentesCount} conta(s) sem pagamento (${currencyFormat.format(uiState.evasoesPendentesValor)})",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                            Text(
+                                text = "Ver no Caixa →",
+                                color = Color(0xFFFF8A80),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+
                 // Quick stats row
                 Row(
                     modifier = Modifier
@@ -249,6 +309,18 @@ fun ManagerScreen(
             currencyFormat = currencyFormat,
             onDismiss = { viewModel.closeTipsDialog() },
             onDistribute = { viewModel.distributeTips() }
+        )
+    }
+
+    if (uiState.showCloseDayDialog) {
+        CloseDayDialog(
+            expediente = uiState.expedienteAtual,
+            isLoading = uiState.isClosingDay,
+            currencyFormat = currencyFormat,
+            onDismiss = { viewModel.closeCloseDayDialog() },
+            onConfirmClose = { obs, confirmPending ->
+                viewModel.closeCurrentDay(obs, confirmPending)
+            }
         )
     }
 }

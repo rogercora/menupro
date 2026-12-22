@@ -19,6 +19,98 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.ExpedienteAtualApi
+import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.ui.manager.CloseDayDialog
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.util.Locale
+import javax.inject.Inject
+
+data class AdminDashboardUiState(
+    val expedienteAtual: ExpedienteAtualApi? = null,
+    val showCloseDayDialog: Boolean = false,
+    val isClosingDay: Boolean = false,
+    val successMessage: String? = null,
+    val error: String? = null
+)
+
+@HiltViewModel
+class AdminDashboardViewModel @Inject constructor(
+    private val apiClient: ApiClient,
+    private val realtimeClient: RealtimeClient
+) : ViewModel() {
+    private val _uiState = MutableStateFlow(AdminDashboardUiState())
+    val uiState: StateFlow<AdminDashboardUiState> = _uiState.asStateFlow()
+
+    init {
+        loadExpediente()
+        viewModelScope.launch {
+            realtimeClient.events.collect { event ->
+                when (event.type) {
+                    "unpaid_walkout_alert",
+                    "payment_registered",
+                    "order_status_updated",
+                    "day_closed" -> loadExpediente()
+                }
+            }
+        }
+    }
+
+    fun loadExpediente() {
+        viewModelScope.launch {
+            val resp = apiClient.getCurrentExpediente()
+            if (resp.success && resp.data != null) {
+                _uiState.value = _uiState.value.copy(expedienteAtual = resp.data)
+            }
+        }
+    }
+
+    fun openCloseDayDialog() {
+        _uiState.value = _uiState.value.copy(showCloseDayDialog = true)
+        loadExpediente()
+    }
+
+    fun closeCloseDayDialog() {
+        _uiState.value = _uiState.value.copy(showCloseDayDialog = false)
+    }
+
+    fun closeCurrentDay(observacao: String?, confirmarComPendencias: Boolean) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isClosingDay = true, error = null)
+            val resp = apiClient.closeExpediente(observacao, confirmarComPendencias)
+            if (resp.success) {
+                _uiState.value = _uiState.value.copy(
+                    isClosingDay = false,
+                    showCloseDayDialog = false,
+                    successMessage = resp.message ?: "Dia encerrado com sucesso!"
+                )
+                loadExpediente()
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isClosingDay = false,
+                    error = resp.error ?: "Erro ao encerrar o dia"
+                )
+            }
+        }
+    }
+
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(error = null)
+    }
+
+    fun clearSuccessMessage() {
+        _uiState.value = _uiState.value.copy(successMessage = null)
+    }
+}
 
 data class AdminMenuItem(
     val title: String,
@@ -44,8 +136,27 @@ fun AdminScreen(
     onNavigateToCashier: () -> Unit = {},
     onNavigateToMesaPreview: () -> Unit = {},
     onNavigateToManager: () -> Unit = {},
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    dashboardViewModel: AdminDashboardViewModel = hiltViewModel()
 ) {
+    val dashState by dashboardViewModel.uiState.collectAsState()
+    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(dashState.error) {
+        dashState.error?.let {
+            snackbarHostState.showSnackbar(it)
+            dashboardViewModel.clearError()
+        }
+    }
+
+    LaunchedEffect(dashState.successMessage) {
+        dashState.successMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            dashboardViewModel.clearSuccessMessage()
+        }
+    }
+
     // Operational items (quick access)
     val operationalItems = listOf(
         AdminMenuItem("Mesa (Cliente)", "Pré-visualizar cardápio", Icons.Default.TabletAndroid, "mesa_preview", Color(0xFF2196F3)),
@@ -68,6 +179,7 @@ fun AdminScreen(
     )
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -77,6 +189,11 @@ fun AdminScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = { dashboardViewModel.openCloseDayDialog() }) {
+                        Icon(Icons.Default.EventAvailable, contentDescription = null, tint = Color(0xFFFF6B35), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Encerrar Dia", color = Color(0xFFFF6B35), fontWeight = FontWeight.SemiBold)
+                    }
                     IconButton(onClick = onLogout) {
                         Icon(Icons.Default.Logout, contentDescription = "Sair", tint = Color.Red)
                     }
@@ -104,6 +221,46 @@ fun AdminScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                val evasoesCount = dashState.expedienteAtual?.evasoesPendentesCount ?: 0
+                val evasoesValor = dashState.expedienteAtual?.evasoesPendentesValor ?: 0.0
+                if (evasoesCount > 0) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigateToCashier() },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF44336).copy(alpha = 0.22f)),
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFF44336))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF5252))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = "$evasoesCount conta(s) sem pagamento (${currencyFormat.format(evasoesValor)})",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                                Text(
+                                    text = "Ver no Caixa →",
+                                    color = Color(0xFFFF8A80),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Section: Operacional
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     Text(
@@ -160,6 +317,18 @@ fun AdminScreen(
                 }
             }
         }
+    }
+
+    if (dashState.showCloseDayDialog) {
+        CloseDayDialog(
+            expediente = dashState.expedienteAtual,
+            isLoading = dashState.isClosingDay,
+            currencyFormat = currencyFormat,
+            onDismiss = { dashboardViewModel.closeCloseDayDialog() },
+            onConfirmClose = { obs, confirmPending ->
+                dashboardViewModel.closeCurrentDay(obs, confirmPending)
+            }
+        )
     }
 }
 

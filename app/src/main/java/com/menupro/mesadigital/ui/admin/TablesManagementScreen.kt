@@ -44,7 +44,9 @@ data class TablesUiState(
     val error: String? = null,
     val showAddDialog: Boolean = false,
     val showEditDialog: Boolean = false,
-    val selectedTable: TableDto? = null
+    val selectedTable: TableDto? = null,
+    val pendingFreeTable: TableDto? = null,
+    val pendingFreeMessage: String? = null
 )
 
 @HiltViewModel
@@ -82,7 +84,7 @@ class TablesViewModel @Inject constructor(
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        error = response.message,
+                        error = response.error ?: response.message,
                         isLoading = false
                     )
                 }
@@ -172,19 +174,55 @@ class TablesViewModel @Inject constructor(
         }
     }
     
-    fun freeTable(id: String) {
+    fun freeTable(table: TableDto) {
         viewModelScope.launch {
             try {
-                val response = apiClient.updateTableStatus(id, "livre")
+                val response = apiClient.updateTableStatus(table.id, "livre")
                 if (response.success) {
                     loadTables()
                 } else {
-                    _uiState.value = _uiState.value.copy(error = response.error ?: "Erro ao liberar mesa")
+                    val errMsg = response.error ?: response.message ?: "Erro ao liberar mesa"
+                    if (errMsg.contains("pedido(s) em aberto", ignoreCase = true) ||
+                        errMsg.contains("Liberar com Pendência", ignoreCase = true)
+                    ) {
+                        _uiState.value = _uiState.value.copy(
+                            pendingFreeTable = table,
+                            pendingFreeMessage = errMsg
+                        )
+                    } else {
+                        _uiState.value = _uiState.value.copy(error = errMsg)
+                    }
                 }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(error = e.message)
             }
         }
+    }
+
+    fun freeTableWithPending(tableId: String, motivo: String) {
+        viewModelScope.launch {
+            try {
+                val response = apiClient.freeTableWithPending(tableId, motivo)
+                _uiState.value = _uiState.value.copy(pendingFreeTable = null, pendingFreeMessage = null)
+                if (response.success) {
+                    loadTables()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = response.error ?: response.message ?: "Erro ao liberar mesa com pendência"
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    pendingFreeTable = null,
+                    pendingFreeMessage = null,
+                    error = e.message
+                )
+            }
+        }
+    }
+
+    fun dismissPendingFreeDialog() {
+        _uiState.value = _uiState.value.copy(pendingFreeTable = null, pendingFreeMessage = null)
     }
 
     fun clearError() {
@@ -271,7 +309,7 @@ fun TablesManagementScreen(
                         TableCard(
                             table = table,
                             onEdit = { viewModel.showEditDialog(table) },
-                            onFree = { viewModel.freeTable(table.id) },
+                            onFree = { viewModel.freeTable(table) },
                             onDelete = { viewModel.deleteTable(table.id) }
                         )
                     }
@@ -312,6 +350,54 @@ fun TablesManagementScreen(
             onDismiss = { viewModel.hideEditDialog() },
             onConfirm = { numero, capacidade, localizacao, ativa ->
                 viewModel.updateTable(uiState.selectedTable!!.id, numero, capacidade, localizacao, ativa)
+            }
+        )
+    }
+
+    uiState.pendingFreeTable?.let { table ->
+        var motivo by remember { mutableStateOf("Cliente saiu sem pagar") }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissPendingFreeDialog() },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF9800))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Mesa ${table.numero} com Pendência", color = Color.White)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        uiState.pendingFreeMessage ?: "Esta mesa possui pedidos aguardando pagamento.",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        "Ao liberar com pendência, a mesa fica livre para o próximo cliente e a conta segue em destaque vermelho no Caixa e no Gerente.",
+                        color = Color(0xFFFFCC80),
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = motivo,
+                        onValueChange = { motivo = it },
+                        label = { Text("Motivo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.freeTableWithPending(table.id, motivo.ifBlank { "Cliente saiu sem pagar" }) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF44336))
+                ) {
+                    Text("Liberar c/ Pendência", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissPendingFreeDialog() }) {
+                    Text("Cancelar", color = Color.Gray)
+                }
             }
         )
     }

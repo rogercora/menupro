@@ -125,7 +125,20 @@ fun MesaDigitalNavHost(
             }
         }
     }
-    
+
+    // Automatically redirect to Login when JWT expires (401 Unauthorized)
+    LaunchedEffect(Unit) {
+        loginViewModel.sessionExpiredEvents.collect {
+            if (navController.currentDestination?.route != Routes.LOGIN) {
+                loginViewModel.handleSessionExpired {
+                    navController.navigate(Routes.LOGIN) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            }
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = startDestination

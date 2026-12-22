@@ -2,6 +2,7 @@ package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.Mesas
+import com.menupro.server.database.tables.Pedidos
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
 import com.menupro.server.plugins.getLojaId
@@ -267,38 +268,69 @@ fun Route.mesasRoutes() {
                         return@patch
                     }
 
-                    val updatedNumero = dbQuery {
+                    val outcome = dbQuery {
                         val row = Mesas.selectAll()
                             .where { (Mesas.id eq tableUuid) and (Mesas.lojaId eq lojaUuid) }
                             .singleOrNull()
                             ?: return@dbQuery null
 
+                        if (newStatus == "livre") {
+                            val openCount = Pedidos.selectAll()
+                                .where {
+                                    (Pedidos.lojaId eq lojaUuid) and
+                                        (Pedidos.mesaId eq tableUuid) and
+                                        (Pedidos.status neq "cancelado") and
+                                        (Pedidos.statusPagamento eq "pendente")
+                                }
+                                .count()
+
+                            if (openCount > 0L) {
+                                return@dbQuery Result.failure<Int>(
+                                    IllegalStateException(
+                                        "Esta mesa possui $openCount pedido(s) em aberto aguardando pagamento. Quite no Caixa ou use 'Liberar com Pendência'."
+                                    )
+                                )
+                            }
+                        }
+
                         Mesas.update({ (Mesas.id eq tableUuid) and (Mesas.lojaId eq lojaUuid) }) {
                             it[status] = newStatus
                         }
-                        row[Mesas.numero]
+                        Result.success(row[Mesas.numero])
                     }
 
-                    if (updatedNumero != null) {
-                        RealtimeHub.broadcast(
-                            lojaId = lojaUuid.toString(),
-                            event = RealtimeEvent(
-                                type = "table_status_updated",
-                                lojaId = lojaUuid.toString(),
-                                payload = mapOf(
-                                    "mesaId" to tableUuid.toString(),
-                                    "mesaNumero" to updatedNumero.toString(),
-                                    "status" to newStatus
-                                )
-                            )
-                        )
-                        call.respond(ApiTableResponse(success = true, message = "Status atualizado"))
-                    } else {
+                    if (outcome == null) {
                         call.respond(
                             HttpStatusCode.NotFound,
                             ApiTableResponse(success = false, error = "Mesa não encontrada")
                         )
+                        return@patch
                     }
+
+                    val updatedNumero = outcome.getOrElse { err ->
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiTableResponse(
+                                success = false,
+                                error = err.message ?: "Não é possível liberar mesa com pedidos em aberto"
+                            )
+                        )
+                        return@patch
+                    }
+
+                    RealtimeHub.broadcast(
+                        lojaId = lojaUuid.toString(),
+                        event = RealtimeEvent(
+                            type = "table_status_updated",
+                            lojaId = lojaUuid.toString(),
+                            payload = mapOf(
+                                "mesaId" to tableUuid.toString(),
+                                "mesaNumero" to updatedNumero.toString(),
+                                "status" to newStatus
+                            )
+                        )
+                    )
+                    call.respond(ApiTableResponse(success = true, message = "Status atualizado"))
                 } catch (e: Exception) {
                     call.application.log.error("Error updating table status", e)
                     call.respond(

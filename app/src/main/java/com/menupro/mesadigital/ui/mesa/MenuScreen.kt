@@ -24,6 +24,7 @@ import com.menupro.mesadigital.R
 import com.menupro.mesadigital.data.model.Product
 import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.orders.FeedbackDialog
+import com.menupro.mesadigital.ui.orders.SplitBillDialog
 import com.menupro.mesadigital.ui.waiter.CallWaiterDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,6 +44,8 @@ fun MenuScreen(
 
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var showCallWaiterDialog by remember { mutableStateOf(false) }
+    var showPayBillDialog by remember { mutableStateOf(false) }
+    var showSplitBillDialog by remember { mutableStateOf(false) }
     var customizingProduct by remember { mutableStateOf<Product?>(null) }
 
     val categories = products.map { it.category }.distinct()
@@ -107,6 +110,66 @@ fun MenuScreen(
         )
     }
 
+    // Pay / Request Bill Dialog (shown from TopAppBar button when open orders exist)
+    if (showPayBillDialog && cartState.tableOrders.isNotEmpty()) {
+        val totalOpen = cartState.tableOrders.sumOf { it.total }
+        AlertDialog(
+            onDismissRequest = { showPayBillDialog = false },
+            title = { Text("Pagar Conta • Mesa ${cartState.tableNumber}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Você possui ${cartState.tableOrders.size} pedido(s) em aberto.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        "Total em aberto: R$ %.2f".format(totalOpen),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "Deseja pedir o fechamento da conta agora ou dividir entre as pessoas da mesa?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showPayBillDialog = false
+                    cartViewModel.requestBill()
+                }) {
+                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Pedir Conta")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        showPayBillDialog = false
+                        showSplitBillDialog = true
+                    }) {
+                        Text("Dividir Conta")
+                    }
+                    TextButton(onClick = { showPayBillDialog = false }) {
+                        Text("Cancelar")
+                    }
+                }
+            }
+        )
+    }
+
+    if (showSplitBillDialog && cartState.tableOrders.isNotEmpty()) {
+        SplitBillDialog(
+            tableNumber = cartState.tableNumber,
+            orders = cartState.tableOrders,
+            onDismiss = { showSplitBillDialog = false },
+            onRequestBill = { showPayBillDialog = true }
+        )
+    }
+
     // Automatic Post-Payment Feedback Dialog
     if (cartState.feedbackPromptOrderId != null) {
         FeedbackDialog(
@@ -150,15 +213,19 @@ fun MenuScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onNavigateToCart) {
-                        BadgedBox(
-                            badge = {
-                                if (cartState.itemCount > 0) {
-                                    Badge { Text("${cartState.itemCount}") }
-                                }
-                            }
+                    if (cartState.openOrderCount > 0) {
+                        Button(
+                            onClick = { showPayBillDialog = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.onPrimary,
+                                contentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(end = 8.dp)
                         ) {
-                            Icon(Icons.Default.ShoppingCart, contentDescription = "Carrinho")
+                            Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Pagar Conta", fontWeight = FontWeight.Bold)
                         }
                     }
                 },
@@ -195,10 +262,7 @@ fun MenuScreen(
                         ) {
                             Icon(Icons.Default.Receipt, null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (cartState.openOrderCount > 0) "Meus Pedidos / Conta"
-                                else stringResource(R.string.menu_meus_pedidos)
-                            )
+                            Text(stringResource(R.string.menu_meus_pedidos))
                             if (cartState.openOrderCount > 0) {
                                 Spacer(Modifier.width(4.dp))
                                 Badge { Text("${cartState.openOrderCount}") }

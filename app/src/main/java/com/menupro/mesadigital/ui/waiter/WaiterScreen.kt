@@ -29,6 +29,7 @@ data class TableStatus(
     val status: String, // livre, ocupada, aguardando, conta_pedida
     val clienteNome: String? = null,
     val pedidosAtivos: Int = 0,
+    val valorEmAberto: Double = 0.0,
     val tempoOcupacao: Int = 0, // minutos
     val chamandoGarcom: Boolean = false
 )
@@ -236,6 +237,7 @@ fun WaiterScreen(
             onMarkAttended = { viewModel.markWaiterAttended(table.id) },
             onRequestBill = { viewModel.requestBill(table.id) },
             onFreeTable = { viewModel.freeTable(table.id) },
+            onFreeTableWithPending = { motivo -> viewModel.freeTableWithPending(table.id, motivo) },
             onFazerPedido = {
                 viewModel.clearSelectedTable()
                 onFazerPedido(table.numero, table.clienteNome)
@@ -367,9 +369,10 @@ private fun TableCard(
                 Column {
                     if (table.pedidosAtivos > 0) {
                         Text(
-                            text = "${table.pedidosAtivos} pedido(s)",
+                            text = "${table.pedidosAtivos} pedido(s) • R$ %.2f".format(table.valorEmAberto),
                             fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.7f)
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (table.status == "livre") Color(0xFFFF5252) else Color.White.copy(alpha = 0.85f)
                         )
                     }
                     if (table.status != "livre" && table.tempoOcupacao > 0) {
@@ -401,8 +404,75 @@ private fun TableDetailDialog(
     onMarkAttended: () -> Unit,
     onRequestBill: () -> Unit,
     onFreeTable: () -> Unit = {},
+    onFreeTableWithPending: (motivo: String) -> Unit = {},
     onFazerPedido: () -> Unit = {}
 ) {
+    var showPendingReleaseDialog by remember { mutableStateOf(false) }
+
+    if (showPendingReleaseDialog) {
+        var motivo by remember { mutableStateOf("Cliente saiu sem pagar") }
+        AlertDialog(
+            onDismissRequest = { showPendingReleaseDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF44336))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Liberar Mesa ${table.numero} c/ Pendência")
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Há ${table.pedidosAtivos} pedido(s) sem pagamento (R$ %.2f).".format(table.valorEmAberto),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFFFCC80)
+                    )
+                    Text(
+                        "A mesa ficará livre para o próximo cliente, mas a conta NÃO será apagada: ela irá em destaque vermelho para o Caixa e gerará alerta para o Gerente.",
+                        fontSize = 13.sp,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = motivo == "Cliente saiu sem pagar",
+                            onClick = { motivo = "Cliente saiu sem pagar" },
+                            label = { Text("Saiu sem pagar", fontSize = 12.sp) }
+                        )
+                        FilterChip(
+                            selected = motivo == "Foi pagar no balcão",
+                            onClick = { motivo = "Foi pagar no balcão" },
+                            label = { Text("Pagar no balcão", fontSize = 12.sp) }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = motivo,
+                        onValueChange = { motivo = it },
+                        label = { Text("Motivo / Observação") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPendingReleaseDialog = false
+                        onFreeTableWithPending(motivo.ifBlank { "Cliente saiu sem pagar" })
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF44336))
+                ) {
+                    Text("Confirmar Liberação", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPendingReleaseDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -419,7 +489,11 @@ private fun TableDetailDialog(
                 }
                 Text("Status: ${table.status}")
                 if (table.pedidosAtivos > 0) {
-                    Text("Pedidos ativos: ${table.pedidosAtivos}")
+                    Text(
+                        "Conta em aberto: ${table.pedidosAtivos} pedido(s) • R$ %.2f".format(table.valorEmAberto),
+                        color = Color(0xFFFFB74D),
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 if (table.tempoOcupacao > 0) {
                     Text("Tempo: ${table.tempoOcupacao} minutos")
@@ -447,51 +521,59 @@ private fun TableDetailDialog(
             }
         },
         confirmButton = {
-            Row {
-                if (table.chamandoGarcom) {
-                    Button(
-                        onClick = {
-                            onMarkAttended()
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
-                    ) {
-                        Text("Atendi")
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.End) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (table.chamandoGarcom) {
+                        Button(
+                            onClick = {
+                                onMarkAttended()
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
+                        ) {
+                            Text("Atendi")
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                if (table.status == "ocupada" || table.status == "livre") {
-                    Button(
-                        onClick = {
-                            onFazerPedido()
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
-                    ) {
-                        Text("Fazer pedido")
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                if (table.status == "ocupada" && table.pedidosAtivos > 0) {
-                    Button(
-                        onClick = {
-                            onRequestBill()
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE91E63))
-                    ) {
-                        Text("Pedir Conta")
+                    if (table.status == "ocupada" || table.status == "livre") {
+                        Button(
+                            onClick = {
+                                onFazerPedido()
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
+                        ) {
+                            Text("Fazer pedido")
+                        }
                     }
                 }
-                if (table.status == "conta_pedida" || (table.status == "ocupada" && table.pedidosAtivos == 0)) {
-                    Button(
-                        onClick = {
-                            onFreeTable()
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
-                    ) {
-                        Text("Liberar Mesa")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (table.pedidosAtivos > 0) {
+                        Button(
+                            onClick = {
+                                onRequestBill()
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE91E63))
+                        ) {
+                            Text("Pedir Conta")
+                        }
+                        OutlinedButton(
+                            onClick = { showPendingReleaseDialog = true },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF5252))
+                        ) {
+                            Text("Liberar c/ Pendência")
+                        }
+                    } else if (table.status != "livre") {
+                        Button(
+                            onClick = {
+                                onFreeTable()
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
+                        ) {
+                            Text("Liberar Mesa")
+                        }
                     }
                 }
             }

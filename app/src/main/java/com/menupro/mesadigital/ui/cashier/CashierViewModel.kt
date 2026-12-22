@@ -47,7 +47,11 @@ class CashierViewModel @Inject constructor(
         viewModelScope.launch {
             realtimeClient.events.collect { event ->
                 when (event.type) {
-                    "order_status_updated", "bill_requested", "payment_registered" -> loadOrders()
+                    "order_status_updated",
+                    "bill_requested",
+                    "payment_registered",
+                    "unpaid_walkout_alert",
+                    "day_closed" -> loadOrders()
                 }
             }
         }
@@ -73,7 +77,7 @@ class CashierViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true)
 
             try {
-                val response = apiClient.getCashierOrders()
+                val response = apiClient.getCashierOrders(apenasHoje = true)
 
                 if (response.success && response.data != null) {
                     val allOrders = response.data.map { order ->
@@ -94,11 +98,16 @@ class CashierViewModel @Inject constructor(
                             gorjetaTotal = order.gorjetaTotal,
                             horaPedido = order.horaPedido,
                             formaPagamento = order.formaPagamento,
-                            pagamentos = order.pagamentos
+                            pagamentos = order.pagamentos,
+                            pendenciaSemPagamento = order.pendenciaSemPagamento,
+                            mesaOrigemPendencia = order.mesaOrigemPendencia,
+                            observacoes = order.observacoes
                         )
                     }
 
-                    val pending = allOrders.filter { it.status == "pendente" }
+                    val pending = allOrders
+                        .filter { it.status == "pendente" }
+                        .sortedByDescending { it.pendenciaSemPagamento }
                     val paid = allOrders.filter { it.status == "pago" }
                     val totalToday = paid.sumOf { it.total }
                     val refreshedSelected = keepSelectedId?.let { id ->
@@ -257,6 +266,34 @@ class CashierViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isLoadingTips = false,
                     error = resp.error ?: "Erro ao distribuir gorjetas"
+                )
+            }
+        }
+    }
+
+    fun cancelUnpaidOrder(orderId: String, motivo: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
+                val resp = apiClient.updateOrderStatus(orderId, "cancelado", motivo.trim())
+                if (resp.success) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        selectedOrder = null,
+                        successMessage = "Baixa registrada e auditada com sucesso."
+                    )
+                    loadOrders()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = resp.error ?: "Erro ao dar baixa na conta"
+                    )
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Error cancelling unpaid order")
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = "Erro ao dar baixa: ${e.message}"
                 )
             }
         }

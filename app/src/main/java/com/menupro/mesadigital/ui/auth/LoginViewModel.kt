@@ -6,6 +6,7 @@ import com.menupro.mesadigital.data.model.UserProfile
 import com.menupro.mesadigital.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -26,6 +27,8 @@ class LoginViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
+
+    val sessionExpiredEvents: SharedFlow<Unit> = authRepository.sessionExpired
 
     init {
         checkLoginStatus()
@@ -78,6 +81,16 @@ class LoginViewModel @Inject constructor(
             authRepository.logout()
             _uiState.value = LoginUiState()
             onLoggedOut()
+        }
+    }
+
+    fun handleSessionExpired(onNavigateToLogin: () -> Unit) {
+        viewModelScope.launch {
+            authRepository.logout()
+            _uiState.value = LoginUiState(
+                errorMessage = "Sessão expirada. Faça login novamente."
+            )
+            onNavigateToLogin()
         }
     }
 

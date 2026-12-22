@@ -1,6 +1,7 @@
 package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
+import com.menupro.server.database.tables.Auditoria
 import com.menupro.server.database.tables.ItensPedido
 import com.menupro.server.database.tables.Mesas
 import com.menupro.server.database.tables.Pedidos
@@ -9,7 +10,9 @@ import com.menupro.server.models.*
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
 import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
+import com.menupro.server.plugins.getUserId
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -316,6 +319,8 @@ fun Route.pedidosRoutes() {
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val mesaNumero = call.request.queryParameters["mesa"]?.toIntOrNull()
                 val statusParam = call.request.queryParameters["status"]?.trim()?.takeIf { it.isNotBlank() }
+                val apenasHoje = call.request.queryParameters["apenas_hoje"]
+                    ?.equals("true", ignoreCase = true) == true
                 val apenasAbertos = call.request.queryParameters["apenas_abertos"]
                     ?.equals("true", ignoreCase = true) == true ||
                     principal.getPerfil() == "cliente_mesa"
@@ -333,16 +338,24 @@ fun Route.pedidosRoutes() {
                         var query = Pedidos.selectAll().where { Pedidos.lojaId eq lojaUuid }
 
                         if (mesaNumero != null) {
-                            val mesaId = Mesas.selectAll()
+                            val mesaRow = Mesas.selectAll()
                                 .where { (Mesas.lojaId eq lojaUuid) and (Mesas.numero eq mesaNumero) }
                                 .singleOrNull()
-                                ?.get(Mesas.id)?.value
                                 ?: return@dbQuery emptyList()
-                            query = query.andWhere { Pedidos.mesaId eq mesaId }
+                            // Never expose stale unpaid orders to a new customer sitting at a 'livre' table
+                            if (apenasAbertos && mesaRow[Mesas.status] == "livre") {
+                                return@dbQuery emptyList()
+                            }
+                            query = query.andWhere { Pedidos.mesaId eq mesaRow[Mesas.id].value }
                         }
 
                         if (statusParam != null) {
                             query = query.andWhere { Pedidos.status eq statusParam }
+                        }
+
+                        if (apenasHoje) {
+                            val inicio = resolveExpedienteStart(lojaUuid)
+                            query = query.andWhere { Pedidos.horaPedido greaterEq inicio }
                         }
 
                         if (apenasAbertos) {
@@ -446,9 +459,30 @@ fun Route.pedidosRoutes() {
                 }
 
                 try {
-                    val updated = dbQuery {
+                    val perfil = principal.getPerfil()
+                    val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+                    val userNome = principal.getNome()
+
+                    val outcome = dbQuery {
+                        val existing = Pedidos.selectAll()
+                            .where { (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }
+                            .singleOrNull()
+                            ?: return@dbQuery HttpStatusCode.NotFound to "Pedido não encontrado"
+
+                        val isWalkout = existing[Pedidos.observacoesGerais]?.contains("[PENDENCIA_EVASAO") == true
+                        if (newStatus == "cancelado" && isWalkout) {
+                            if (perfil !in setOf("gerente", "admin")) {
+                                return@dbQuery HttpStatusCode.Forbidden to
+                                    "Apenas Gerente ou Admin pode dar baixa em conta sem pagamento."
+                            }
+                            if (cancelReason.isNullOrBlank()) {
+                                return@dbQuery HttpStatusCode.BadRequest to
+                                    "Informe o motivo da baixa da conta sem pagamento."
+                            }
+                        }
+
                         val now = Instant.now()
-                        val count = Pedidos.update({ (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }) {
+                        Pedidos.update({ (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }) {
                             it[status] = newStatus
                             when (newStatus) {
                                 "em_preparo" -> it[horaInicioPreparo] = now
@@ -458,22 +492,42 @@ fun Route.pedidosRoutes() {
                                     if (cancelReason != null) {
                                         it[motivoCancelamento] = cancelReason
                                     }
+                                    it[statusPagamento] = "cancelado"
                                 }
                             }
                         }
 
-                        if (count > 0) {
-                            ItensPedido.update({ ItensPedido.pedidoId eq pedidoUuid }) {
-                                it[statusItem] = newStatus
+                        ItensPedido.update({ ItensPedido.pedidoId eq pedidoUuid }) {
+                            it[statusItem] = newStatus
+                        }
+
+                        if (newStatus == "cancelado") {
+                            Auditoria.insert {
+                                it[lojaId] = lojaUuid
+                                it[tipo] = "alerta"
+                                it[tabelaAfetada] = "pedidos"
+                                it[registroId] = pedidoUuid
+                                it[usuarioId] = userUuid
+                                it[usuarioNome] = userNome
+                                it[perfilUsuario] = perfil.takeIf { p -> p.isNotBlank() }
+                                it[descricao] = if (isWalkout) {
+                                    "Baixa de conta sem pagamento (Pedido #${existing[Pedidos.numeroPedido]}). Motivo: $cancelReason"
+                                } else {
+                                    "Pedido #${existing[Pedidos.numeroPedido]} cancelado." +
+                                        (cancelReason?.let { r -> " Motivo: $r" } ?: "")
+                                }
+                                it[createdAt] = now
                             }
                         }
-                        count > 0
+
+                        HttpStatusCode.OK to "ok"
                     }
 
-                    if (!updated) {
+                    val (httpStatus, outcomeMsg) = outcome
+                    if (httpStatus != HttpStatusCode.OK) {
                         call.respond(
-                            HttpStatusCode.NotFound,
-                            ApiResponse<Map<String, String>>(success = false, error = "Pedido não encontrado")
+                            httpStatus,
+                            ApiResponse<Map<String, String>>(success = false, error = outcomeMsg)
                         )
                         return@patch
                     }

@@ -3,6 +3,7 @@ package com.menupro.mesadigital.ui.manager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.ExpedienteAtualApi
 import com.menupro.mesadigital.network.FeedbackSummaryApi
 import com.menupro.mesadigital.network.GorjetasOverviewApi
 import com.menupro.mesadigital.network.RealtimeClient
@@ -21,11 +22,18 @@ data class ManagerUiState(
     val pedidosHoje: Int = 0,
     val mesasOcupadas: String = "--",
     val faturamentoHoje: Double = 0.0,
+    val contasEmAbertoCount: Int = 0,
+    val evasoesPendentesCount: Int = 0,
+    val evasoesPendentesValor: Double = 0.0,
+    val expedienteAtual: ExpedienteAtualApi? = null,
     val feedbackSummary: FeedbackSummaryApi? = null,
     val tipsOverview: GorjetasOverviewApi? = null,
     val showFeedbackDialog: Boolean = false,
     val showTipsDialog: Boolean = false,
+    val showCloseDayDialog: Boolean = false,
+    val isClosingDay: Boolean = false,
     val isLoadingTips: Boolean = false,
+    val successMessage: String? = null,
     val error: String? = null
 )
 
@@ -48,7 +56,9 @@ class ManagerViewModel @Inject constructor(
                     "table_status_updated",
                     "bill_requested",
                     "payment_registered",
-                    "feedback_received" -> loadStats()
+                    "feedback_received",
+                    "unpaid_walkout_alert",
+                    "day_closed" -> loadStats()
                 }
             }
         }
@@ -58,34 +68,28 @@ class ManagerViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             try {
-                val results = coroutineScope {
-                    val o = async { apiClient.getOrders() }
-                    val t = async { apiClient.getTables() }
-                    val p = async { apiClient.getCashierOrders(statusPagamento = "pago") }
+                val (expResp, fbResp, tipsResp) = coroutineScope {
+                    val e = async { apiClient.getCurrentExpediente() }
                     val f = async { apiClient.getFeedbackSummary() }
                     val g = async { apiClient.getTipsOverview() }
-                    listOf(o.await(), t.await(), p.await(), f.await(), g.await())
+                    Triple(e.await(), f.await(), g.await())
                 }
 
-                @Suppress("UNCHECKED_CAST")
-                val ordersData = (results[0].data as? List<com.menupro.mesadigital.network.PedidoApi>).orEmpty()
-                @Suppress("UNCHECKED_CAST")
-                val tablesData = (results[1].data as? List<com.menupro.mesadigital.network.TableApi>).orEmpty()
-                @Suppress("UNCHECKED_CAST")
-                val paidData = (results[2].data as? List<com.menupro.mesadigital.network.CashierOrderApi>).orEmpty()
-                val feedbackData = results[3].data as? FeedbackSummaryApi
-                val tipsData = results[4].data as? GorjetasOverviewApi
-
-                val pedidosCount = ordersData.count { it.status != "cancelado" }
-                val activeTables = tablesData.filter { it.ativa }
-                val occupiedCount = activeTables.count { it.status == "ocupada" || it.status == "conta_pedida" }
-                val revenue = paidData.sumOf { it.total }
+                val exp = expResp.data
+                val feedbackData = fbResp.data
+                val tipsData = tipsResp.data
 
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    pedidosHoje = pedidosCount,
-                    mesasOcupadas = if (activeTables.isNotEmpty()) "$occupiedCount/${activeTables.size}" else "0/0",
-                    faturamentoHoje = revenue,
+                    pedidosHoje = exp?.totalPedidosHoje ?: 0,
+                    mesasOcupadas = if (exp != null && exp.totalMesasAtivas > 0) {
+                        "${exp.mesasOcupadas}/${exp.totalMesasAtivas}"
+                    } else "0/0",
+                    faturamentoHoje = exp?.faturamentoHoje ?: 0.0,
+                    contasEmAbertoCount = exp?.contasEmAbertoCount ?: 0,
+                    evasoesPendentesCount = exp?.evasoesPendentesCount ?: 0,
+                    evasoesPendentesValor = exp?.evasoesPendentesValor ?: 0.0,
+                    expedienteAtual = exp,
                     feedbackSummary = feedbackData,
                     tipsOverview = tipsData
                 )
@@ -140,5 +144,42 @@ class ManagerViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun openCloseDayDialog() {
+        _uiState.value = _uiState.value.copy(showCloseDayDialog = true)
+        loadStats()
+    }
+
+    fun closeCloseDayDialog() {
+        _uiState.value = _uiState.value.copy(showCloseDayDialog = false)
+    }
+
+    fun closeCurrentDay(observacao: String?, confirmarComPendencias: Boolean) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isClosingDay = true, error = null)
+            val resp = apiClient.closeExpediente(observacao, confirmarComPendencias)
+            if (resp.success) {
+                _uiState.value = _uiState.value.copy(
+                    isClosingDay = false,
+                    showCloseDayDialog = false,
+                    successMessage = resp.message ?: "Dia encerrado com sucesso!"
+                )
+                loadStats()
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isClosingDay = false,
+                    error = resp.error ?: "Erro ao encerrar o dia"
+                )
+            }
+        }
+    }
+
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(error = null)
+    }
+
+    fun clearSuccessMessage() {
+        _uiState.value = _uiState.value.copy(successMessage = null)
     }
 }

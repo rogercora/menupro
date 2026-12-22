@@ -51,6 +51,38 @@ object DatabaseFactory {
         val dataSource = HikariDataSource(config)
         Database.connect(dataSource)
 
+        // Ensure new operational tables exist idempotently (safe for Supabase)
+        dataSource.connection.use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS expedientes (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        data_referencia DATE NOT NULL DEFAULT CURRENT_DATE,
+                        aberto_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        encerrado_em TIMESTAMP,
+                        aberto_por UUID REFERENCES usuarios(id),
+                        encerrado_por UUID REFERENCES usuarios(id),
+                        total_pedidos INTEGER NOT NULL DEFAULT 0,
+                        faturamento_total DECIMAL(10,2) NOT NULL DEFAULT 0,
+                        gorjetas_total DECIMAL(10,2) NOT NULL DEFAULT 0,
+                        pendencias_no_fechamento INTEGER NOT NULL DEFAULT 0,
+                        observacao TEXT,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_expedientes_loja_aberto
+                    ON expedientes(loja_id, aberto_em DESC)
+                    """.trimIndent()
+                )
+            }
+            conn.commit()
+        }
+
         println("✅ Connected to PostgreSQL at $dbUrl")
     }
 

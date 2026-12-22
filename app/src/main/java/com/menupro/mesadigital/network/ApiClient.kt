@@ -11,11 +11,15 @@ import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.logging.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.request
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -34,6 +38,9 @@ class ApiClient @Inject constructor(
     
     // Token provider - will be set by AuthRepository or restored from DataStore
     private var authToken: String? = null
+
+    private val _sessionExpired = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val sessionExpired: SharedFlow<Unit> = _sessionExpired.asSharedFlow()
     
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     
@@ -70,6 +77,16 @@ class ApiClient @Inject constructor(
             requestTimeoutMillis = 15000  // 15 seconds
             connectTimeoutMillis = 10000  // 10 seconds
             socketTimeoutMillis = 15000   // 15 seconds
+        }
+        HttpResponseValidator {
+            validateResponse { response ->
+                if (response.status == HttpStatusCode.Unauthorized &&
+                    !response.request.url.encodedPath.endsWith("/api/auth/login")
+                ) {
+                    authToken = null
+                    _sessionExpired.tryEmit(Unit)
+                }
+            }
         }
     }
     
@@ -469,6 +486,18 @@ class ApiClient @Inject constructor(
         }
     }
 
+    suspend fun freeTableWithPending(tableId: String, motivo: String): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/mesas/$tableId/liberar-com-pendencia") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(LiberarComPendenciaBody(motivo = motivo))
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = "Erro ao liberar mesa com pendência: ${e.message}")
+        }
+    }
+
     // ==================== PRODUCT VARIATIONS ENDPOINTS ====================
 
     suspend fun getProductVariations(productId: String): ApiResponse<List<VariacaoApi>> {
@@ -647,14 +676,20 @@ class ApiClient @Inject constructor(
     // ==================== CASHIER (CAIXA) ENDPOINTS ====================
 
     suspend fun getCashierOrders(
-        statusPagamento: String? = null
+        statusPagamento: String? = null,
+        apenasHoje: Boolean = false
     ): ApiResponse<List<CashierOrderApi>> {
         return try {
             client.get("$baseUrl/api/caixa/pedidos") {
                 addAuthHeader()
-                if (statusPagamento != null) {
+                if (statusPagamento != null || apenasHoje) {
                     url {
-                        parameters.append("status_pagamento", statusPagamento)
+                        if (statusPagamento != null) {
+                            parameters.append("status_pagamento", statusPagamento)
+                        }
+                        if (apenasHoje) {
+                            parameters.append("apenas_hoje", "true")
+                        }
                     }
                 }
             }.body()
@@ -770,6 +805,38 @@ class ApiClient @Inject constructor(
         return try {
             client.get("$baseUrl/api/feedback") {
                 addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    // ==================== EXPEDIENTE (BUSINESS DAY) ENDPOINTS ====================
+
+    suspend fun getCurrentExpediente(): ApiResponse<ExpedienteAtualApi> {
+        return try {
+            client.get("$baseUrl/api/expediente/atual") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun closeExpediente(
+        observacao: String? = null,
+        confirmarComPendencias: Boolean = false
+    ): ApiResponse<ExpedienteHistoricoApi> {
+        return try {
+            client.post("$baseUrl/api/expediente/encerrar") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(
+                    EncerrarExpedienteBody(
+                        observacao = observacao,
+                        confirmarComPendencias = confirmarComPendencias
+                    )
+                )
             }.body()
         } catch (e: Exception) {
             ApiResponse(success = false, error = e.message)
@@ -997,7 +1064,10 @@ data class CashierOrderApi(
     val horaPedido: String,
     val formaPagamento: String? = null,
     val pagoEm: String? = null,
-    val pagamentos: List<CashierPaymentItemApi> = emptyList()
+    val pagamentos: List<CashierPaymentItemApi> = emptyList(),
+    val pendenciaSemPagamento: Boolean = false,
+    val mesaOrigemPendencia: Int? = null,
+    val observacoes: String? = null
 )
 
 // ==================== TIPS & FEEDBACK DTOs ====================
@@ -1156,4 +1226,45 @@ data class SubmitFeedbackBody(
     val nota: Int,
     val comentario: String? = null,
     val clienteNome: String? = null
+)
+
+@Serializable
+data class LiberarComPendenciaBody(
+    val motivo: String? = null
+)
+
+@Serializable
+data class EncerrarExpedienteBody(
+    val observacao: String? = null,
+    val confirmarComPendencias: Boolean = false
+)
+
+@Serializable
+data class ExpedienteHistoricoApi(
+    val id: String,
+    val dataReferencia: String,
+    val abertoEm: String,
+    val encerradoEm: String? = null,
+    val totalPedidos: Int = 0,
+    val faturamentoTotal: Double = 0.0,
+    val gorjetasTotal: Double = 0.0,
+    val pendenciasNoFechamento: Int = 0,
+    val observacao: String? = null
+)
+
+@Serializable
+data class ExpedienteAtualApi(
+    val inicioExpediente: String,
+    val totalPedidosHoje: Int = 0,
+    val faturamentoHoje: Double = 0.0,
+    val faturamentoPorForma: Map<String, Double> = emptyMap(),
+    val gorjetasHoje: Double = 0.0,
+    val mesasOcupadas: Int = 0,
+    val totalMesasAtivas: Int = 0,
+    val contasEmAbertoCount: Int = 0,
+    val contasEmAbertoValor: Double = 0.0,
+    val evasoesPendentesCount: Int = 0,
+    val evasoesPendentesValor: Double = 0.0,
+    val ultimoFechamento: ExpedienteHistoricoApi? = null,
+    val historico: List<ExpedienteHistoricoApi> = emptyList()
 )

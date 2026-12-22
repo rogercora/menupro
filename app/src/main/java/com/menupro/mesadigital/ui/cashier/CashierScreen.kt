@@ -45,7 +45,10 @@ data class CashierOrder(
     val gorjetaTotal: Double = 0.0,
     val horaPedido: String,
     val formaPagamento: String? = null,
-    val pagamentos: List<CashierPaymentItemApi> = emptyList()
+    val pagamentos: List<CashierPaymentItemApi> = emptyList(),
+    val pendenciaSemPagamento: Boolean = false,
+    val mesaOrigemPendencia: Int? = null,
+    val observacoes: String? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -277,6 +280,9 @@ fun CashierScreen(
             },
             onConfirmPayment = { method, amount, tip, payer, notes ->
                 viewModel.processPayment(order.id, method, amount, tip, payer, notes)
+            },
+            onWriteOffLoss = { motivo ->
+                viewModel.cancelUnpaidOrder(order.id, motivo)
             }
         )
     }
@@ -313,13 +319,44 @@ private fun OrderCard(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isPaid)
-                Color(0xFF4CAF50).copy(alpha = 0.1f)
-            else
-                Color.White.copy(alpha = 0.1f)
-        )
+            containerColor = when {
+                isPaid -> Color(0xFF4CAF50).copy(alpha = 0.1f)
+                order.pendenciaSemPagamento -> Color(0xFFF44336).copy(alpha = 0.16f)
+                else -> Color.White.copy(alpha = 0.1f)
+            }
+        ),
+        border = if (!isPaid && order.pendenciaSemPagamento) {
+            androidx.compose.foundation.BorderStroke(2.dp, Color(0xFFF44336))
+        } else null
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
+            if (!isPaid && order.pendenciaSemPagamento) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFFF44336),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "SEM PAGAMENTO",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            val displayMesa = order.mesaNumero ?: order.mesaOrigemPendencia
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -327,9 +364,9 @@ private fun OrderCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "#${order.numeroPedido}",
+                        "Pedido #${order.numeroPedido}",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                         color = Color.White
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -338,12 +375,14 @@ private fun OrderCard(
                         color = typeColor.copy(alpha = 0.2f)
                     ) {
                         Text(
-                            text = if (order.tipo == "mesa" && order.mesaNumero != null)
-                                "Mesa ${order.mesaNumero}"
-                            else when (order.tipo) {
-                                "delivery" -> "Delivery"
-                                "para_levar" -> "Para Levar"
-                                else -> order.tipo
+                            text = when {
+                                order.tipo == "mesa" && displayMesa != null && order.mesaNumero == null ->
+                                    "Mesa $displayMesa (liberada)"
+                                order.tipo == "mesa" && displayMesa != null ->
+                                    "Mesa $displayMesa"
+                                order.tipo == "delivery" -> "Delivery"
+                                order.tipo == "para_levar" -> "Para Levar"
+                                else -> order.tipo.replaceFirstChar { it.uppercase() }
                             },
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             fontSize = 11.sp,
@@ -368,10 +407,24 @@ private fun OrderCard(
 
             if (order.clienteNome != null) {
                 Text(
-                    order.clienteNome,
+                    "Cliente: ${order.clienteNome}",
                     fontSize = 12.sp,
                     color = Color.White.copy(alpha = 0.7f)
                 )
+            }
+            if (!isPaid && order.pendenciaSemPagamento && !order.observacoes.isNullOrBlank()) {
+                val reasonLine = order.observacoes
+                    .lineSequence()
+                    .lastOrNull { it.contains("[PENDENCIA_EVASAO") }
+                    ?.substringAfter("]")
+                    ?.trim()
+                if (!reasonLine.isNullOrBlank()) {
+                    Text(
+                        "Motivo: $reasonLine",
+                        fontSize = 11.sp,
+                        color = Color(0xFFFF8A80)
+                    )
+                }
             }
 
             if (!isPaid && order.valorPago > 0.0) {
@@ -426,8 +479,10 @@ private fun PaymentDialog(
     isLoading: Boolean,
     onDismiss: () -> Unit,
     onApplyDiscount: (discountPercent: Double, motivo: String?) -> Unit,
-    onConfirmPayment: (method: String, amount: Double, tip: Double, payer: String?, notes: String?) -> Unit
+    onConfirmPayment: (method: String, amount: Double, tip: Double, payer: String?, notes: String?) -> Unit,
+    onWriteOffLoss: (motivo: String) -> Unit = {}
 ) {
+    var showWriteOffDialog by remember { mutableStateOf(false) }
     var selectedMethod by remember { mutableStateOf<String?>(null) }
     var payerName by remember { mutableStateOf("") }
     var splitParts by remember(order.id, order.valorRestante) { mutableIntStateOf(1) }
@@ -461,6 +516,47 @@ private fun PaymentDialog(
     val chargeNow = parsedAmount + parsedTip
     val isPartial = parsedAmount < order.valorRestante - 0.01
 
+    if (showWriteOffDialog) {
+        var writeOffReason by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showWriteOffDialog = false },
+            title = { Text("Dar Baixa como Perda") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Esta ação cancelará a pendência do Pedido #${order.numeroPedido} (${currencyFormat.format(order.valorRestante)}) e ficará registrada na auditoria.",
+                        fontSize = 13.sp,
+                        color = Color(0xFFFFCC80)
+                    )
+                    OutlinedTextField(
+                        value = writeOffReason,
+                        onValueChange = { writeOffReason = it },
+                        label = { Text("Motivo obrigatório") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showWriteOffDialog = false
+                        onWriteOffLoss(writeOffReason.trim())
+                    },
+                    enabled = writeOffReason.trim().isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF44336))
+                ) {
+                    Text("Confirmar Baixa", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWriteOffDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -486,24 +582,52 @@ private fun PaymentDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val displayMesa = order.mesaNumero ?: order.mesaOrigemPendencia
+                    val walkoutReason = if (order.pendenciaSemPagamento && !order.observacoes.isNullOrBlank()) {
+                        order.observacoes
+                            .lineSequence()
+                            .lastOrNull { it.contains("[PENDENCIA_EVASAO") }
+                            ?.substringAfter("]")
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                    } else null
                     Column {
                         Text(
-                            text = "Pagamento - Pedido #${order.numeroPedido}",
+                            text = buildString {
+                                append("Pagamento - Pedido #${order.numeroPedido}")
+                                if (displayMesa != null) append(" • Mesa $displayMesa")
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                         Text(
                             text = buildString {
-                                if (order.mesaNumero != null) append("Mesa ${order.mesaNumero}")
+                                if (displayMesa != null) {
+                                    append(
+                                        if (order.mesaNumero == null) "Mesa $displayMesa (liberada com pendência)"
+                                        else "Mesa $displayMesa"
+                                    )
+                                }
                                 if (order.clienteNome != null) {
                                     if (isNotEmpty()) append(" • ")
-                                    append(order.clienteNome)
+                                    append("Cliente: ${order.clienteNome}")
+                                }
+                                if (order.horaPedido.isNotBlank()) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append("Horário: ${order.horaPedido}")
                                 }
                             },
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
+                        if (walkoutReason != null) {
+                            Text(
+                                text = "Motivo: $walkoutReason",
+                                fontSize = 12.sp,
+                                color = Color(0xFFFF8A80)
+                            )
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { showDiscountSection = !showDiscountSection }) {
@@ -861,6 +985,17 @@ private fun PaymentDialog(
                             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (order.pendenciaSemPagamento && userProfile in setOf("gerente", "admin")) {
+                                OutlinedButton(
+                                    onClick = { showWriteOffDialog = true },
+                                    enabled = !isLoading,
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252)),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF5252))
+                                ) {
+                                    Text("Dar Baixa (Perda)", fontSize = 12.sp)
+                                }
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                             TextButton(onClick = onDismiss, enabled = !isLoading) {
                                 Text("Cancelar")
                             }

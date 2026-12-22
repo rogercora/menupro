@@ -6,6 +6,7 @@ import com.menupro.mesadigital.data.model.LoginResponse
 import com.menupro.mesadigital.data.model.UserProfile
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.RealtimeClient
+import kotlinx.coroutines.flow.SharedFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,6 +16,7 @@ class AuthRepository @Inject constructor(
     private val authDataStore: AuthDataStore,
     private val realtimeClient: RealtimeClient
 ) {
+    val sessionExpired: SharedFlow<Unit> = apiClient.sessionExpired
 
     suspend fun login(email: String, senha: String): Result<LoginResponse> {
         return try {

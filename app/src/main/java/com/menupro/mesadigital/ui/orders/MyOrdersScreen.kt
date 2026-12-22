@@ -130,7 +130,8 @@ fun MyOrdersScreen(
                 val totalOpen = cartState.tableOrders.sumOf { it.total }
                 Surface(
                     shadowElevation = 12.dp,
-                    color = MaterialTheme.colorScheme.surface
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.navigationBarsPadding()
                 ) {
                     Column(
                         modifier = Modifier

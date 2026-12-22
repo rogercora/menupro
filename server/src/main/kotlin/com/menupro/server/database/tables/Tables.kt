@@ -182,3 +182,32 @@ object ConfiguracoesSistema : UUIDTable("configuracoes_sistema") {
     val gorjetaPadraoSugerida = integer("gorjeta_padrao_sugerida").default(10)
     val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
 }
+
+// Expedientes table (business-day / shift rollover & closing)
+object Expedientes : UUIDTable("expedientes") {
+    val lojaId = uuid("loja_id")
+    val dataReferencia = date("data_referencia")
+    val abertoEm = timestamp("aberto_em").defaultExpression(CurrentTimestamp)
+    val encerradoEm = timestamp("encerrado_em").nullable()
+    val abertoPor = uuid("aberto_por").nullable()
+    val encerradoPor = uuid("encerrado_por").nullable()
+    val totalPedidos = integer("total_pedidos").default(0)
+    val faturamentoTotal = decimal("faturamento_total", 10, 2).default(BigDecimal.ZERO)
+    val gorjetasTotal = decimal("gorjetas_total", 10, 2).default(BigDecimal.ZERO)
+    val pendenciasNoFechamento = integer("pendencias_no_fechamento").default(0)
+    val observacao = text("observacao").nullable()
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}
+
+// Auditoria table (security / operational logs)
+object Auditoria : UUIDTable("auditoria") {
+    val lojaId = uuid("loja_id")
+    val tipo = pgEnum("tipo", "tipo_auditoria")
+    val tabelaAfetada = varchar("tabela_afetada", 50).nullable()
+    val registroId = uuid("registro_id").nullable()
+    val usuarioId = uuid("usuario_id").nullable()
+    val usuarioNome = varchar("usuario_nome", 255).nullable()
+    val perfilUsuario = pgEnum("perfil_usuario", "perfil_usuario").nullable()
+    val descricao = text("descricao").nullable()
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}

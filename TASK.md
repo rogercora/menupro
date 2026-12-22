@@ -11,6 +11,7 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 - **Testes no Linux (sem Android Studio):** Emulador CLI ultra-leve `mesadigital_tablet_lite` (Android 13 AOSP puro, `1280×800 @ 160dpi`, teclado físico ativado, `GPU_MODE=swiftshader_indirect`).
 - **Escopo Final:** Escopo completo da spec original (6 perfis, Kiosk real em tablet, variações/adicionais, divisão de conta, impressora ESC/POS, reservas, delivery, fidelidade e nuvem), entregue em 6 etapas validadas.
 - **Contas demo (senha padrão `admin123`):** `admin@restaurante.com`, `gerente@restaurante.com`, `cozinha@restaurante.com`, `garcom@restaurante.com`, `caixa@restaurante.com`, `mesa@restaurante.com`.
+- **Visão Global (pós-lançamento):** Preparar o produto na Etapa 7 para venda internacional com multi-idioma (PT-BR / EN), fuso horário dinâmico por loja e suporte multi-moeda.
 
 ---
 
@@ -95,6 +96,13 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 - [x] Correção de serialização no servidor (`encodeDefaults = true` em `Serialization.kt`), `server/gradlew compileKotlin`, `./gradlew assembleDebug` e 17/17 testes ao vivo contra o Supabase (`test_etapa4.py` — Mesa 2 presa em `conta_pedida` sem pedidos foi liberada).
 - [x] Ajustes de UX pós-teste: rótulo **"Meus Pedidos / Conta"** na `MenuScreen` quando há pedidos abertos, botão **"Avaliar"** manual em `MyOrdersScreen`, `PaymentDialog` em **2 colunas lado a lado** com campo/stepper **"Dividir por quantas pessoas / partes"** (`1..20`) e formas de pagamento sempre visíveis sem rolar, e tela dedicada `FeedbackManagementScreen` acessível pelo card **Avaliações** no Admin e no Gerente.
 
+### Endurecimento Operacional (Pós-Etapa 4) ✅
+- [x] **Cardápio & Meus Pedidos:** removido ícone de carrinho duplicado no topo direito de `MenuScreen`; adicionado botão **"Pagar Conta"** no topo direito (visível apenas quando `openOrderCount > 0`, abrindo resumo com **Pedir Conta** e **Dividir Conta**); adicionado `navigationBarsPadding()` em `MyOrdersScreen`.
+- [x] **Integridade de Mesa & Alerta de Evasão/Pendência:** `PATCH /api/mesas/{id}/status` bloqueia liberação normal (`400`) com pedidos não pagos; `GET /api/pedidos` com `apenas_abertos=true` retorna `[]` para mesas `livre`; `WaiterViewModel` conta pedidos não pagos (mesmo após `entregue`); novo endpoint `POST /api/mesas/{id}/liberar-com-pendencia` desvincula pedidos com tag `[PENDENCIA_EVASAO|Ex-Mesa X]`, grava em `auditoria` e dispara alerta WebSocket `unpaid_walkout_alert`; destaque vermelho **`SEM PAGAMENTO • Ex-Mesa X`** no Caixa (com **"Dar Baixa (Perda)"** restrito a `gerente`/`admin` com motivo obrigatório) e banner vermelho clicável no Gerente e Admin.
+- [x] **Virada de Dia & Fechamento de Expediente:** nova tabela `expedientes` (em `database/schema.sql` e auto-criada idempotentemente em `DatabaseFactory.init()`), endpoints `GET /api/expediente/atual` e `POST /api/expediente/encerrar` (com `409` se houver pendências sem confirmação explícita, registro em `auditoria` e evento WS `day_closed`); KPIs **"Pedidos Hoje"** e **"Faturamento"** filtrados pelo expediente atual (fuso `America/Sao_Paulo`), mantendo contas em aberto/evasões visíveis entre dias; `CloseDayDialog` com botão **"Encerrar Dia"** no Gerente e no Admin.
+- [x] **Sessão Expirada (`401`):** `HttpResponseValidator` global no `ApiClient` emitindo `sessionExpired` → redirecionamento automático ao Login com mensagem *"Sessão expirada. Faça login novamente."* e correção de propagação de erro em `TablesManagementScreen`/`UsersManagementScreen`.
+- [x] **Verificação ao vivo:** `server/gradlew compileKotlin` OK, `./gradlew assembleDebug` OK, 14/14 verificações ao vivo contra o Supabase (`8081` encerrado após o teste) — Pedido `#3` da Mesa 1 desvinculado como `SEM PAGAMENTO • Ex-Mesa 1` para aparecer no Caixa/Gerente/Admin sem sumir.
+
 ---
 
 ## Etapa 5 — Hardware & Operação Completa
@@ -113,3 +121,13 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 - [ ] Telas reais de **Relatórios** e **Configurações** no Admin (`configuracoes_sistema`).
 - [ ] Testes automatizados (Ktor server + ViewModels Android).
 - [ ] Regras ProGuard (`kotlinx.serialization`), limpeza de warnings Material 3 e build Release (`assembleRelease`).
+
+---
+
+## Etapa 7 — Internacionalização (i18n), Fuso Horário & Multi-Moeda (Venda Global)
+
+- [ ] Fuso horário dinâmico por loja (`lojas.fuso_horario` / `ZoneId` configurável) substituindo `America/Sao_Paulo` fixo no backend (`ExpedientesRoutes.kt`, `CaixaRoutes.kt`, `PedidosRoutes.kt`) e enviando timestamps ISO-8601/UTC para o app formatar no fuso local.
+- [ ] Formatação dinâmica de data/hora e moeda (`BRL`, `USD`, `EUR`, etc.) substituindo `Locale("pt", "BR")`, `R$` e `dd/MM HH:mm` fixos por configuração de moeda/locale da loja.
+- [ ] Tradução completa do app Android para inglês (`res/values/strings.xml` + `res/values-en/strings.xml`), extraindo todas as strings hardcoded das telas Compose.
+- [ ] Mensagens da API e erros localizáveis (códigos de erro ou suporte a `Accept-Language` no servidor Ktor).
+- [ ] Meios de pagamento, impostos e regras de gorjeta configuráveis por país/loja (ex.: PIX opcional no Brasil, cartão/dinheiro/voucher/Apple Pay/Google Pay globalmente).
