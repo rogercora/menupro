@@ -79,6 +79,7 @@ class ApiClient @Inject constructor(
                 ignoreUnknownKeys = true
                 isLenient = true
                 prettyPrint = false
+                encodeDefaults = true
             })
         }
         install(Logging) {
@@ -752,7 +753,8 @@ class ApiClient @Inject constructor(
         valorPago: Double? = null,
         gorjetaIncluida: Double = 0.0,
         nomePagador: String? = null,
-        observacao: String? = null
+        observacao: String? = null,
+        fidelidadeClienteId: String? = null
     ): ApiResponse<Map<String, String>> {
         return try {
             client.post("$baseUrl/api/caixa/pedidos/$orderId/pagamento") {
@@ -764,7 +766,8 @@ class ApiClient @Inject constructor(
                         valorPago = valorPago,
                         gorjetaIncluida = gorjetaIncluida,
                         nomePagador = nomePagador,
-                        observacao = observacao
+                        observacao = observacao,
+                        fidelidadeClienteId = fidelidadeClienteId
                     )
                 )
             }.body()
@@ -1373,6 +1376,104 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = e.message)
         }
     }
+
+    // ==================== LOYALTY ENDPOINTS ====================
+
+    suspend fun getLoyaltyConfig(): ApiResponse<ConfigFidelidadeApi> {
+        return try {
+            client.get("$baseUrl/api/fidelidade/config") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateLoyaltyConfig(body: UpdateConfigFidelidadeBody): ApiResponse<ConfigFidelidadeApi> {
+        return try {
+            client.put("$baseUrl/api/fidelidade/config") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun getLoyaltySummary(): ApiResponse<FidelidadeResumoAdminApi> {
+        return try {
+            client.get("$baseUrl/api/fidelidade/resumo") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun searchLoyaltyCustomers(query: String = ""): ApiResponse<List<ClienteFidelidadeApi>> {
+        return try {
+            client.get("$baseUrl/api/fidelidade/clientes/buscar") {
+                addAuthHeader()
+                if (query.isNotBlank()) {
+                    url {
+                        parameters.append("q", query.trim())
+                    }
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun createLoyaltyCustomer(body: CriarClienteFidelidadeBody): ApiResponse<ClienteFidelidadeApi> {
+        return try {
+            client.post("$baseUrl/api/fidelidade/clientes") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun adjustLoyaltyPoints(clientId: String, body: AjustarPontosBody): ApiResponse<ClienteFidelidadeApi> {
+        return try {
+            client.post("$baseUrl/api/fidelidade/clientes/$clientId/ajustar") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun redeemLoyaltyReward(body: ResgatarFidelidadeBody): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/fidelidade/resgatar") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun consultLoyaltyBalance(codigo: String): ApiResponse<ConsultaFidelidadeClienteApi> {
+        return try {
+            client.get("$baseUrl/api/fidelidade/consultar") {
+                addAuthHeader()
+                url {
+                    parameters.append("codigo", codigo.trim())
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
 }
 
 @Serializable
@@ -1776,7 +1877,8 @@ data class RegisterPaymentRequestBody(
     val valorPago: Double? = null,
     val gorjetaIncluida: Double = 0.0,
     val nomePagador: String? = null,
-    val observacao: String? = null
+    val observacao: String? = null,
+    val fidelidadeClienteId: String? = null
 )
 
 @Serializable
@@ -2328,4 +2430,102 @@ data class RelatorioCompletoApi(
     val porCategoria: List<RelatorioCategoriaApi> = emptyList(),
     val equipe: RelatorioEquipeApi = RelatorioEquipeApi(),
     val operacao: RelatorioOperacaoApi = RelatorioOperacaoApi()
+)
+
+// ==================== LOYALTY DTOs ====================
+
+@Serializable
+data class RecompensaFidelidadeApi(
+    val id: String = "",
+    val titulo: String = "",
+    val pontosNecessarios: Int = 50,
+    val valorDesconto: Double = 0.0,
+    val tipo: String = "desconto",
+    val ativa: Boolean = true
+)
+
+@Serializable
+data class ConfigFidelidadeApi(
+    val ativo: Boolean = false,
+    val tipoRegra: String = "valor_gasto",
+    val taxaConversao: Double = 1.0,
+    val pontosExpiramEmDias: Int = 365,
+    val pontosMaximosPorTransacao: Int? = null,
+    val recompensas: List<RecompensaFidelidadeApi> = emptyList()
+)
+
+@Serializable
+data class UpdateConfigFidelidadeBody(
+    val ativo: Boolean,
+    val tipoRegra: String,
+    val taxaConversao: Double,
+    val pontosExpiramEmDias: Int = 365,
+    val pontosMaximosPorTransacao: Int? = null,
+    val recompensas: List<RecompensaFidelidadeApi> = emptyList()
+)
+
+@Serializable
+data class ClienteFidelidadeApi(
+    val id: String = "",
+    val codigoCartao: String = "",
+    val nome: String? = null,
+    val telefone: String? = null,
+    val email: String? = null,
+    val saldoPontos: Int = 0,
+    val totalPontosGanhos: Int = 0,
+    val totalPontosUsados: Int = 0,
+    val ultimaAtividade: String? = null,
+    val recompensasDisponiveis: List<RecompensaFidelidadeApi> = emptyList()
+)
+
+@Serializable
+data class ConsultaFidelidadeClienteApi(
+    val codigoCartao: String = "",
+    val nome: String? = null,
+    val saldoPontos: Int = 0,
+    val recompensasDisponiveis: List<RecompensaFidelidadeApi> = emptyList()
+)
+
+@Serializable
+data class CriarClienteFidelidadeBody(
+    val nome: String? = null,
+    val telefone: String? = null,
+    val email: String? = null
+)
+
+@Serializable
+data class AjustarPontosBody(
+    val pontosDelta: Int,
+    val motivo: String
+)
+
+@Serializable
+data class ResgatarFidelidadeBody(
+    val clienteId: String,
+    val recompensaId: String,
+    val pedidoId: String
+)
+
+@Serializable
+data class ResgateFidelidadeApi(
+    val id: String = "",
+    val clienteId: String = "",
+    val clienteCodigo: String = "",
+    val clienteNome: String? = null,
+    val pontosUtilizados: Int = 0,
+    val recompensaDescricao: String = "",
+    val valorRecompensa: Double = 0.0,
+    val pedidoNumero: Int? = null,
+    val atendenteNome: String? = null,
+    val criadoEm: String = ""
+)
+
+@Serializable
+data class FidelidadeResumoAdminApi(
+    val config: ConfigFidelidadeApi = ConfigFidelidadeApi(),
+    val totalClientes: Int = 0,
+    val totalPontosEmCirculacao: Int = 0,
+    val totalResgates: Int = 0,
+    val clientes: List<ClienteFidelidadeApi> = emptyList(),
+    val resgatesRecentes: List<ResgateFidelidadeApi> = emptyList()
 )

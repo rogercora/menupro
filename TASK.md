@@ -20,11 +20,11 @@ Documento vivo com todas as decisões combinadas e o progresso das 7 etapas do p
 
 ## Próxima Sessão (Ao Retornar)
 
-- [ ] **1. Testar Relatórios (`Admin` / `Gerente`) + `EN-GB` / `£` / `Till` (`London Met`):** validar as 4 abas de Relatórios, a impressão **X/Z** em `PT-BR` e `EN-GB` (`£`) e cadastrar os produtos reais da cafeteria em inglês.
-- [ ] **2. Próximo passo de código (escolher antes de codar):**
-  - **Modo Totem / Balcão Pré-Pago (`totem_pre_pago`):** ideal para demo em cafeterias de Londres (**Eat In / Takeaway → Paga Primeiro → Senha na Cozinha**) + criação da tag `v1.0-table-service`; ou
-  - **Parte 5B-3 — Programa de Fidelidade** (pontos + resgate de desconto no Till); ou
-  - **Etapa 6 — Blindagem de Segurança SaaS, Nuvem e estratégia Web/PWA para iPhones (iOS)**.
+- [ ] **1. Validar Parte 5B-3 — Fidelidade (`Loyalty`):** testar no **Admin/Gerente** (ativar programa, escolher regra Valor Gasto ou Cartão-Selo, criar prêmio) e no **Till** (gerar cartão anônimo `FID-XXXX`, pagar, ver código + saldo no recibo e resgatar desconto).
+- [ ] **2. Após validar a 5B-3, seguir na ordem combinada:**
+  - Congelar a tag **`v1.0-table-service`** no GitHub;
+  - **B — Modo Totem / Balcão Pré-Pago (`totem_pre_pago`)** em Configurações (fluxo de cafeteria UK: Eat In / Takeaway → Paga Primeiro → Senha na Cozinha);
+  - **C — Etapa 6: Blindagem de Segurança SaaS & Nuvem** (Supabase RLS, JWT/rate limit e servidor Ktor 24h na nuvem).
 - [ ] **3. Preparar a demo no Galaxy Tab S10 Ultra:** instalar o APK no tablet físico e conectar ao servidor via IP da rede Wi-Fi (ou `./scripts/start-tunnel.sh`) pelo botão **Server URL** (engrenagem) na tela de Login.
 
 ---
@@ -138,7 +138,7 @@ Documento vivo com todas as decisões combinadas e o progresso das 7 etapas do p
   - [x] **Acerto Seguro no Caixa (Opção A):** pedidos *Pagar na Entrega* confirmados pelo entregador entram em `retornando` (**`Aguardando Acerto no Caixa`**) com alerta em tempo real `delivery_settlement_pending`; o Caixa/Gerente/Admin dá o OK via **`Confirmar Acerto`** (filtro **`Acerto Caixa`**), gravando em `pagamentos` e liberando o entregador de volta à fila FIFO.
   - [x] **Tela Mobile `CourierMobileScreen` + Pré-visualização em Formato de Celular:** card **`Entregador (Celular)`** na seção **Operacional** do Admin exibindo moldura centralizada de celular (`412dp`) no tablet com seletor rápido de entregadores; visão limpa exibindo **apenas os próprios pedidos** do entregador, ações em 1 toque (**Google Maps / Waze**, **WhatsApp** pré-preenchido *"Cheguei na porta"*, **Ligar**), banner grande de cobrança/maquininha/troco, toggle Online/Pausa e etapas `Cheguei na Porta` → `Entregue`.
   - [x] Script `scripts/start-tunnel.sh` pronto (`cloudflared`) para testes reais no celular via **4G/5G sem custo de nuvem**.
-- [ ] **5B-3 — Programa de Fidelidade (`config_fidelidade`, `pontos_cliente`, `resgates_fidelidade`).**
+- [x] **5B-3 — Programa de Fidelidade (`config_fidelidade`, `pontos_cliente`, `resgates_fidelidade`):** regras livres pelo Admin/Gerente (**Por Valor Gasto** ou **Cartão-Selo por Pedido** + recompensas customizáveis + validade e limite opcional), privacidade total GDPR/LGPD com **Cartão Anônimo `FID-XXXX`** (gerado em 1 clique sem exigir telefone/e-mail e impresso no recibo térmico ESC/POS junto com pontos ganhos e saldo), busca unificada por código/telefone/e-mail/nome, resgate como desconto direto no **Till** (`PaymentDialog`), auto-acúmulo no **Delivery** para clientes já inscritos, tela `LoyaltyManagementScreen` (3 abas: **Regras & Prêmios**, **Clientes**, **Resgates**) no **Admin** e **Gerente**, e auditoria completa. *(Fecha 100% da Etapa 5!)*
 
 ---
 

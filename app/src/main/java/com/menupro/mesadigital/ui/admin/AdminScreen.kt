@@ -134,6 +134,7 @@ fun AdminScreen(
     onNavigateToOrders: () -> Unit,
     onNavigateToFeedback: () -> Unit = {},
     onNavigateToTips: () -> Unit = {},
+    onNavigateToLoyalty: () -> Unit = {},
     onNavigateToReports: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToKiosk: () -> Unit = {},
@@ -191,6 +192,7 @@ fun AdminScreen(
         AdminMenuItem(t("Pedidos", "Orders"), t("Histórico de pedidos", "Order history"), Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
         AdminMenuItem(t("Avaliações", "Reviews"), t("Notas e comentários", "Ratings & feedback"), Icons.Default.Star, "feedback", Color(0xFFFFB300)),
         AdminMenuItem(t("Gorjetas", "Tips"), t("Rateio e funcionários", "Tip pool & staff"), Icons.Default.VolunteerActivism, "tips", Color(0xFF4CAF50)),
+        AdminMenuItem(t("Fidelidade", "Loyalty"), t("Pontos, selos e cartões", "Points, stamps & cards"), Icons.Default.CardGiftcard, "loyalty", Color(0xFF00ACC1)),
         AdminMenuItem(t("Segurança Kiosk", "Kiosk Security"), t("PIN híbrido e alertas", "PIN & alerts"), Icons.Default.Security, "kiosk", Color(0xFFF44336)),
         AdminMenuItem(t("Impressora", "Printer"), t("Térmica ESC/POS", "Thermal ESC/POS"), Icons.Default.Print, "printer", Color(0xFF009688)),
         AdminMenuItem(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
@@ -336,6 +338,7 @@ fun AdminScreen(
                                 "orders" -> onNavigateToOrders()
                                 "feedback" -> onNavigateToFeedback()
                                 "tips" -> onNavigateToTips()
+                                "loyalty" -> onNavigateToLoyalty()
                                 "kiosk" -> onNavigateToKiosk()
                                 "printer" -> onNavigateToPrinter()
                                 "reports" -> onNavigateToReports()

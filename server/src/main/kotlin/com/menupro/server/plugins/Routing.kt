@@ -7,6 +7,7 @@ import com.menupro.server.routes.cozinhaRoutes
 import com.menupro.server.routes.deliveryRoutes
 import com.menupro.server.routes.expedientesRoutes
 import com.menupro.server.routes.feedbackRoutes
+import com.menupro.server.routes.fidelidadeRoutes
 import com.menupro.server.routes.gorjetasRoutes
 import com.menupro.server.routes.mesasExtrasRoutes
 import com.menupro.server.routes.mesasRoutes
@@ -53,5 +54,6 @@ fun Application.configureRouting() {
         deliveryRoutes()    // Módulo de Delivery e Entregadores (caixa/gerente/admin)
         configuracoesRoutes() // Configurações regionais / idioma / moeda / fuso por loja
         relatoriosRoutes()    // Relatórios gerenciais completos (admin/gerente)
+        fidelidadeRoutes()    // Programa de Fidelidade (cartão anônimo / telefone / e-mail)
     }
 }

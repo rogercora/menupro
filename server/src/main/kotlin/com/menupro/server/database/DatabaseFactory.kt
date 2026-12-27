@@ -326,6 +326,34 @@ object DatabaseFactory {
                 }
             }
             conn.commit()
+
+            // Step 5: Privacy-first Loyalty schema upgrade (anonymous card code + optional phone)
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TABLE pontos_cliente ADD COLUMN IF NOT EXISTS codigo_cartao VARCHAR(20)")
+                stmt.execute("ALTER TABLE pontos_cliente ALTER COLUMN telefone DROP NOT NULL")
+                stmt.execute(
+                    """
+                    UPDATE pontos_cliente
+                    SET codigo_cartao = 'FID-' || UPPER(SUBSTRING(REPLACE(id::text, '-', ''), 1, 4))
+                    WHERE codigo_cartao IS NULL
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_pontos_cliente_loja_codigo
+                    ON pontos_cliente(loja_id, codigo_cartao)
+                    WHERE codigo_cartao IS NOT NULL
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_pontos_cliente_loja_email
+                    ON pontos_cliente(loja_id, LOWER(email))
+                    WHERE email IS NOT NULL
+                    """.trimIndent()
+                )
+            }
+            conn.commit()
         }
 
         println("✅ Connected to PostgreSQL at $dbUrl")

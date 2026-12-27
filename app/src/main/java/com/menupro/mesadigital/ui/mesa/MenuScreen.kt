@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -13,17 +15,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.menupro.mesadigital.data.model.Product
 import com.menupro.mesadigital.kiosk.KioskExitDialog
+import com.menupro.mesadigital.network.ConfigFidelidadeApi
+import com.menupro.mesadigital.network.ConsultaFidelidadeClienteApi
 import com.menupro.mesadigital.ui.MainActivity
 import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.currencySymbol
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.orders.FeedbackDialog
@@ -47,11 +55,16 @@ fun MenuScreen(
     val products by menuViewModel.products.collectAsState()
     val isLoading by menuViewModel.isLoading.collectAsState()
     val menuError by menuViewModel.error.collectAsState()
+    val loyaltyConfig by menuViewModel.loyaltyConfig.collectAsState()
+    val loyaltyLookupResult by menuViewModel.loyaltyLookupResult.collectAsState()
+    val isLookingUpLoyalty by menuViewModel.isLookingUpLoyalty.collectAsState()
+    val loyaltyLookupError by menuViewModel.loyaltyLookupError.collectAsState()
 
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var showCallWaiterDialog by remember { mutableStateOf(false) }
     var showPayBillDialog by remember { mutableStateOf(false) }
     var showSplitBillDialog by remember { mutableStateOf(false) }
+    var showLoyaltyDialog by remember { mutableStateOf(false) }
     var showKioskExitDialog by remember { mutableStateOf(false) }
     var headerTapCount by remember { mutableIntStateOf(0) }
     var lastHeaderTapTime by remember { mutableLongStateOf(0L) }
@@ -189,6 +202,21 @@ fun MenuScreen(
         )
     }
 
+    // Customer Loyalty Rules & Privacy-Safe Balance Lookup Dialog
+    if (showLoyaltyDialog && loyaltyConfig != null) {
+        LoyaltyCustomerDialog(
+            config = loyaltyConfig!!,
+            lookupResult = loyaltyLookupResult,
+            isLookingUp = isLookingUpLoyalty,
+            lookupError = loyaltyLookupError,
+            onConsult = { query -> menuViewModel.consultLoyaltyBalance(query) },
+            onDismiss = {
+                showLoyaltyDialog = false
+                menuViewModel.clearLoyaltyLookup()
+            }
+        )
+    }
+
     // Automatic Post-Payment Feedback Dialog
     if (cartState.feedbackPromptOrderId != null) {
         FeedbackDialog(
@@ -289,6 +317,19 @@ fun MenuScreen(
                     }
                 },
                 actions = {
+                    if (loyaltyConfig?.ativo == true) {
+                        OutlinedButton(
+                            onClick = { showLoyaltyDialog = true },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onPrimary),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(end = 8.dp)
+                        ) {
+                            Icon(Icons.Default.CardGiftcard, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(t("Fidelidade", "Loyalty"), fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (cartState.openOrderCount > 0) {
                         Button(
                             onClick = { showPayBillDialog = true },
@@ -574,4 +615,193 @@ private fun ProductCard(
             }
         }
     }
+}
+
+@Composable
+private fun LoyaltyCustomerDialog(
+    config: ConfigFidelidadeApi,
+    lookupResult: ConsultaFidelidadeClienteApi?,
+    isLookingUp: Boolean,
+    lookupError: String?,
+    onConsult: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var codeInput by remember { mutableStateOf("") }
+    val isStamp = config.tipoRegra == "quantidade_pedidos"
+    val unit = if (isStamp) t("selos", "stamps") else "pts"
+    val ruleText = if (isStamp) {
+        val qty = maxOf(1, config.taxaConversao.toInt())
+        t("Ganhe $qty selo(s) por pedido pago.", "Earn $qty stamp(s) per paid order.")
+    } else {
+        t(
+            "Ganhe ${config.taxaConversao} ponto(s) por ${currencySymbol()} 1 gasto.",
+            "Earn ${config.taxaConversao} point(s) per ${currencySymbol()}1 spent."
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = Color(0xFF00ACC1))
+                Spacer(Modifier.width(8.dp))
+                Text(t("Programa de Fidelidade", "Loyalty Programme"), fontWeight = FontWeight.Bold)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF00ACC1).copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(ruleText, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(
+                            t(
+                                "Não tem cartão? Peça seu cartão anônimo FID-XXXX no Caixa — sem precisar informar telefone!",
+                                "No card yet? Ask for an anonymous FID-XXXX card at the Till — no phone number needed!"
+                            ),
+                            color = Color(0xFF80DEEA),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                // Active rewards list
+                val activeRewards = config.recompensas.filter { it.ativa }
+                if (activeRewards.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            t("Recompensas disponíveis:", "Available rewards:"),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = Color.LightGray
+                        )
+                        activeRewards.forEach { rew ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF2B2B2B),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(rew.titulo, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "${rew.pontosNecessarios} $unit → -${formatMoney(rew.valorDesconto)}",
+                                        color = Color(0xFF4CAF50),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF333333))
+
+                // Privacy-safe balance lookup
+                Text(
+                    t("Consultar meu saldo:", "Check my balance:"),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = Color.LightGray
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = codeInput,
+                        onValueChange = { codeInput = it },
+                        placeholder = {
+                            Text(t("FID-XXXX, tel ou e-mail", "FID-XXXX, phone or email"), fontSize = 12.sp)
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { onConsult(codeInput) },
+                        enabled = !isLookingUp,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00ACC1))
+                    ) {
+                        if (isLookingUp) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Text(t("Ver", "Check"), color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (lookupError != null) {
+                    Text(lookupError, color = Color(0xFFFF8A80), fontSize = 12.sp)
+                }
+
+                lookupResult?.let { res ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF4CAF50).copy(alpha = 0.16f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    res.codigoCartao,
+                                    color = Color(0xFF80DEEA),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "${res.saldoPontos} $unit",
+                                    color = Color(0xFF4CAF50),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp
+                                )
+                            }
+                            res.nome?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, color = Color.White, fontSize = 12.sp)
+                            }
+                            if (res.recompensasDisponiveis.isNotEmpty()) {
+                                Text(
+                                    t(
+                                        "Prêmio(s) pronto(s) para resgate no Caixa:",
+                                        "Reward(s) ready to redeem at the Till:"
+                                    ),
+                                    color = Color(0xFFFFD54F),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                res.recompensasDisponiveis.forEach { rew ->
+                                    Text(
+                                        "• ${rew.titulo} (-${formatMoney(rew.valorDesconto)})",
+                                        color = Color(0xFF81C784),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(t("Fechar", "Close"), fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }

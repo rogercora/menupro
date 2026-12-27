@@ -328,3 +328,49 @@ object Auditoria : UUIDTable("auditoria") {
     val descricao = text("descricao").nullable()
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
 }
+
+// Config Fidelidade table (per-store loyalty program rules)
+object ConfigFidelidade : UUIDTable("config_fidelidade") {
+    val lojaId = uuid("loja_id")
+    val ativo = bool("ativo").default(false)
+    val ativadoEm = timestamp("ativado_em").nullable()
+    val ativadoPor = uuid("ativado_por").nullable()
+    val tipoRegra = pgEnum("tipo_regra", "tipo_regra_fidelidade").default("valor_gasto")
+    val taxaConversao = decimal("taxa_conversao", 10, 4).default(BigDecimal("1.0000"))
+    val regrasResgateJson = pgJsonb("regras_resgate_json").default("[]")
+    val pontosExpiramEmDias = integer("pontos_expiram_em_dias").default(365)
+    val pontosMaximosPorTransacao = integer("pontos_maximos_por_transacao").nullable()
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
+}
+
+// Pontos Cliente table (privacy-first loyalty wallet: anonymous card code + optional phone/email)
+object PontosCliente : UUIDTable("pontos_cliente") {
+    val lojaId = uuid("loja_id")
+    val codigoCartao = varchar("codigo_cartao", 20).nullable()
+    val telefone = varchar("telefone", 20).nullable()
+    val email = varchar("email", 255).nullable()
+    val nome = varchar("nome", 255).nullable()
+    val saldoPontos = integer("saldo_pontos").default(0)
+    val saldoExpirandoEm = integer("saldo_expirando_em").default(0)
+    val historicoJson = pgJsonb("historico_json").default("[]")
+    val totalPontosGanhos = integer("total_pontos_ganhos").default(0)
+    val totalPontosUsados = integer("total_pontos_usados").default(0)
+    val ultimaAtividade = timestamp("ultima_atividade").nullable()
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
+}
+
+// Resgates Fidelidade table (redemption history)
+object ResgatesFidelidade : UUIDTable("resgates_fidelidade") {
+    val lojaId = uuid("loja_id")
+    val clienteId = uuid("cliente_id").references(PontosCliente.id)
+    val pontosUtilizados = integer("pontos_utilizados")
+    val recompensaTipo = varchar("recompensa_tipo", 20).nullable()
+    val recompensaDescricao = varchar("recompensa_descricao", 255).nullable()
+    val valorRecompensa = decimal("valor_recompensa", 10, 2).nullable()
+    val status = varchar("status", 20).default("concluido")
+    val utilizadoEmPedidoId = uuid("utilizado_em_pedido_id").nullable()
+    val atendenteId = uuid("atendente_id").nullable()
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}

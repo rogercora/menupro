@@ -5,8 +5,12 @@ import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.CashierPaymentItemApi
+import com.menupro.mesadigital.network.ClienteFidelidadeApi
+import com.menupro.mesadigital.network.ConfigFidelidadeApi
+import com.menupro.mesadigital.network.CriarClienteFidelidadeBody
 import com.menupro.mesadigital.network.GorjetasOverviewApi
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.network.ResgatarFidelidadeBody
 import com.menupro.mesadigital.printer.EscPosBuilder
 import com.menupro.mesadigital.printer.EscPosDocument
 import com.menupro.mesadigital.printer.PrintResult
@@ -38,6 +42,10 @@ data class CashierUiState(
     val previewDocument: EscPosDocument? = null,
     val isPrinting: Boolean = false,
     val printStatusMessage: String? = null,
+    val loyaltyConfig: ConfigFidelidadeApi? = null,
+    val loyaltySearchResults: List<ClienteFidelidadeApi> = emptyList(),
+    val selectedLoyaltyCustomer: ClienteFidelidadeApi? = null,
+    val isSearchingLoyalty: Boolean = false,
     val error: String? = null,
     val successMessage: String? = null
 )
@@ -69,6 +77,7 @@ class CashierViewModel @Inject constructor(
                     "payment_registered",
                     "unpaid_walkout_alert",
                     "day_closed" -> loadOrders()
+                    "loyalty_updated" -> loadLoyaltyConfig()
                 }
             }
         }
@@ -84,6 +93,103 @@ class CashierViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     defaultTipPercent = cfgResp.data.gorjetaPadraoSugerida,
                     maxDiscountPercent = cfgResp.data.permiteDescontoMaximoPercentual
+                )
+            }
+            loadLoyaltyConfig()
+        }
+    }
+
+    fun loadLoyaltyConfig() {
+        viewModelScope.launch {
+            val resp = apiClient.getLoyaltyConfig()
+            if (resp.success && resp.data != null) {
+                _uiState.value = _uiState.value.copy(loyaltyConfig = resp.data)
+            }
+        }
+    }
+
+    fun searchLoyaltyCustomers(query: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSearchingLoyalty = true)
+            val resp = apiClient.searchLoyaltyCustomers(query)
+            if (resp.success && resp.data != null) {
+                _uiState.value = _uiState.value.copy(
+                    isSearchingLoyalty = false,
+                    loyaltySearchResults = resp.data
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isSearchingLoyalty = false,
+                    loyaltySearchResults = emptyList()
+                )
+            }
+        }
+    }
+
+    fun selectLoyaltyCustomer(customer: ClienteFidelidadeApi) {
+        _uiState.value = _uiState.value.copy(
+            selectedLoyaltyCustomer = customer,
+            loyaltySearchResults = emptyList()
+        )
+    }
+
+    fun clearLoyaltyCustomer() {
+        _uiState.value = _uiState.value.copy(
+            selectedLoyaltyCustomer = null,
+            loyaltySearchResults = emptyList()
+        )
+    }
+
+    fun createQuickAnonymousLoyaltyCard() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSearchingLoyalty = true)
+            val resp = apiClient.createLoyaltyCustomer(CriarClienteFidelidadeBody())
+            if (resp.success && resp.data != null) {
+                _uiState.value = _uiState.value.copy(
+                    isSearchingLoyalty = false,
+                    selectedLoyaltyCustomer = resp.data,
+                    loyaltySearchResults = emptyList(),
+                    successMessage = AppLocaleManager.t(
+                        "Cartão anônimo ${resp.data.codigoCartao} criado!",
+                        "Anonymous card ${resp.data.codigoCartao} created!"
+                    )
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isSearchingLoyalty = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao criar cartão", "Failed to create card")
+                )
+            }
+        }
+    }
+
+    fun redeemLoyaltyReward(orderId: String, rewardId: String) {
+        val customer = _uiState.value.selectedLoyaltyCustomer ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            val resp = apiClient.redeemLoyaltyReward(
+                ResgatarFidelidadeBody(
+                    clienteId = customer.id,
+                    recompensaId = rewardId,
+                    pedidoId = orderId
+                )
+            )
+            if (resp.success && resp.data != null) {
+                val refreshed = apiClient.searchLoyaltyCustomers(customer.codigoCartao)
+                val updatedCustomer = refreshed.data?.firstOrNull { it.id == customer.id }
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    selectedLoyaltyCustomer = updatedCustomer,
+                    successMessage = AppLocaleManager.t(
+                        "Recompensa resgatada e desconto aplicado!",
+                        "Reward redeemed and discount applied!"
+                    )
+                )
+                loadOrders(keepSelectedId = orderId)
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao resgatar recompensa", "Failed to redeem reward")
                 )
             }
         }
@@ -158,10 +264,15 @@ class CashierViewModel @Inject constructor(
 
     fun selectOrder(order: CashierOrder) {
         _uiState.value = _uiState.value.copy(selectedOrder = order)
+        loadLoyaltyConfig()
     }
 
     fun clearSelectedOrder() {
-        _uiState.value = _uiState.value.copy(selectedOrder = null)
+        _uiState.value = _uiState.value.copy(
+            selectedOrder = null,
+            selectedLoyaltyCustomer = null,
+            loyaltySearchResults = emptyList()
+        )
     }
 
     fun processPayment(
@@ -174,6 +285,7 @@ class CashierViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
+            val loyaltyClientId = _uiState.value.selectedLoyaltyCustomer?.id
 
             try {
                 val response = apiClient.registerPayment(
@@ -182,19 +294,28 @@ class CashierViewModel @Inject constructor(
                     valorPago = amountPaid,
                     gorjetaIncluida = tipAmount,
                     nomePagador = payerName?.trim()?.takeIf { it.isNotBlank() },
-                    observacao = notes?.trim()?.takeIf { it.isNotBlank() }
+                    observacao = notes?.trim()?.takeIf { it.isNotBlank() },
+                    fidelidadeClienteId = loyaltyClientId
                 )
                 if (response.success) {
                     val settled = response.data?.get("pedidoQuitado") != "false"
-                    val msg = response.message ?: if (settled) {
+                    val earnedPts = response.data?.get("fidelidadePontosGanhos")?.toIntOrNull()
+                    val fidCode = response.data?.get("fidelidadeCodigo")
+                    val fidBalance = response.data?.get("fidelidadeSaldo")?.toIntOrNull()
+                    val baseMsg = response.message ?: if (settled) {
                         AppLocaleManager.t("Pagamento registrado com sucesso!", "Payment recorded successfully!")
                     } else {
                         AppLocaleManager.t("Pagamento parcial registrado!", "Partial payment recorded!")
                     }
+                    val fullMsg = if (fidCode != null && earnedPts != null && earnedPts > 0 && fidBalance != null) {
+                        "$baseMsg  •  $fidCode (+$earnedPts / $fidBalance pts)"
+                    } else baseMsg
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        successMessage = msg,
-                        selectedOrder = if (settled) null else _uiState.value.selectedOrder
+                        successMessage = fullMsg,
+                        selectedOrder = if (settled) null else _uiState.value.selectedOrder,
+                        selectedLoyaltyCustomer = if (settled) null else _uiState.value.selectedLoyaltyCustomer,
+                        loyaltySearchResults = emptyList()
                     )
                     loadOrders(keepSelectedId = if (settled) null else orderId)
                 } else {
@@ -330,6 +451,18 @@ class CashierViewModel @Inject constructor(
             order.tipo == "para_levar" -> AppLocaleManager.t("PARA LEVAR", "TAKEAWAY")
             else -> order.tipo.uppercase()
         }
+        val loyaltyTagMatch = order.observacoes?.let {
+            Regex("\\[FIDELIDADE\\|([^\\]]+)]").find(it)
+        }
+        val loyaltyKv = loyaltyTagMatch?.groupValues?.getOrNull(1)
+            ?.split("|")
+            ?.mapNotNull { entry ->
+                val idx = entry.indexOf('=')
+                if (idx <= 0) null else entry.substring(0, idx) to entry.substring(idx + 1)
+            }
+            ?.toMap()
+            .orEmpty()
+
         val doc = EscPosBuilder.buildCashierReceipt(
             config = _uiState.value.printerConfig,
             orderNumber = order.numeroPedido,
@@ -351,7 +484,10 @@ class CashierViewModel @Inject constructor(
                     tip = it.gorjetaIncluida
                 )
             },
-            isWalkoutPending = order.pendenciaSemPagamento
+            isWalkoutPending = order.pendenciaSemPagamento,
+            loyaltyCardCode = loyaltyKv["codigo"],
+            loyaltyPointsEarned = loyaltyKv["ganhos"]?.toIntOrNull(),
+            loyaltyBalance = loyaltyKv["saldo"]?.toIntOrNull()
         )
         _uiState.value = _uiState.value.copy(
             previewDocument = doc,

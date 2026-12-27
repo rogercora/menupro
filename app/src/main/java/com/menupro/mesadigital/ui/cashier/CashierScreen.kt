@@ -23,6 +23,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.menupro.mesadigital.network.CashierPaymentItemApi
+import com.menupro.mesadigital.network.ClienteFidelidadeApi
+import com.menupro.mesadigital.network.ConfigFidelidadeApi
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.currencySymbol
@@ -30,6 +32,7 @@ import com.menupro.mesadigital.ui.i18n.t
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 data class CashierOrder(
@@ -326,7 +329,16 @@ fun CashierScreen(
             },
             onWriteOffLoss = { motivo ->
                 viewModel.cancelUnpaidOrder(order.id, motivo)
-            }
+            },
+            loyaltyConfig = uiState.loyaltyConfig,
+            selectedLoyaltyCustomer = uiState.selectedLoyaltyCustomer,
+            loyaltySearchResults = uiState.loyaltySearchResults,
+            isSearchingLoyalty = uiState.isSearchingLoyalty,
+            onSearchLoyalty = { q -> viewModel.searchLoyaltyCustomers(q) },
+            onSelectLoyalty = { c -> viewModel.selectLoyaltyCustomer(c) },
+            onClearLoyalty = { viewModel.clearLoyaltyCustomer() },
+            onCreateAnonymousLoyaltyCard = { viewModel.createQuickAnonymousLoyaltyCard() },
+            onRedeemLoyaltyReward = { rewardId -> viewModel.redeemLoyaltyReward(order.id, rewardId) }
         )
     }
 
@@ -556,7 +568,16 @@ private fun PaymentDialog(
     onDismiss: () -> Unit,
     onApplyDiscount: (discountPercent: Double, motivo: String?) -> Unit,
     onConfirmPayment: (method: String, amount: Double, tip: Double, payer: String?, notes: String?) -> Unit,
-    onWriteOffLoss: (motivo: String) -> Unit = {}
+    onWriteOffLoss: (motivo: String) -> Unit = {},
+    loyaltyConfig: ConfigFidelidadeApi? = null,
+    selectedLoyaltyCustomer: ClienteFidelidadeApi? = null,
+    loyaltySearchResults: List<ClienteFidelidadeApi> = emptyList(),
+    isSearchingLoyalty: Boolean = false,
+    onSearchLoyalty: (String) -> Unit = {},
+    onSelectLoyalty: (ClienteFidelidadeApi) -> Unit = {},
+    onClearLoyalty: () -> Unit = {},
+    onCreateAnonymousLoyaltyCard: () -> Unit = {},
+    onRedeemLoyaltyReward: (String) -> Unit = {}
 ) {
     val appLocale = LocalAppLocale.current
     val enabledMethods = remember(appLocale.metodosPagamento) {
@@ -1000,13 +1021,204 @@ private fun PaymentDialog(
                         }
                     }
 
-                    // RIGHT COLUMN: Payer + Payment Methods (always visible!) + Total Now + Confirm
+                    // RIGHT COLUMN: Loyalty (always visible!) + Payer + Payment Methods + Total Now + Confirm
                     Column(
                         modifier = Modifier
                             .weight(0.95f)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        // Loyalty / Anonymous Card section (always visible at top of right column)
+                        if (loyaltyConfig?.ativo == true) {
+                            var loyaltyQuery by remember { mutableStateOf("") }
+                            val isStamp = loyaltyConfig.tipoRegra == "quantidade_pedidos"
+                            val unit = if (isStamp) t("selos", "stamps") else "pts"
+                            val previewEarn = if (isStamp) {
+                                maxOf(1, loyaltyConfig.taxaConversao.toInt())
+                            } else {
+                                floor(parsedAmount * loyaltyConfig.taxaConversao).toInt()
+                            }
+
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF00ACC1).copy(alpha = 0.14f)),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = Color(0xFF00ACC1), modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                t("Fidelidade", "Loyalty"),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp,
+                                                color = Color.White
+                                            )
+                                        }
+                                        if (selectedLoyaltyCustomer == null) {
+                                            TextButton(
+                                                onClick = onCreateAnonymousLoyaltyCard,
+                                                enabled = !isSearchingLoyalty && !isLoading,
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                            ) {
+                                                Icon(Icons.Default.Badge, contentDescription = null, tint = Color(0xFF00ACC1), modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    t("Cartão Anônimo", "Anonymous Card"),
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFF00ACC1),
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        } else {
+                                            TextButton(
+                                                onClick = onClearLoyalty,
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                            ) {
+                                                Text(t("Remover", "Remove"), fontSize = 11.sp, color = Color(0xFFFF8A80))
+                                            }
+                                        }
+                                    }
+
+                                    if (selectedLoyaltyCustomer == null) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedTextField(
+                                                value = loyaltyQuery,
+                                                onValueChange = { loyaltyQuery = it },
+                                                placeholder = {
+                                                    Text(
+                                                        t("FID-XXXX, tel, e-mail ou nome", "FID-XXXX, phone, email or name"),
+                                                        fontSize = 11.sp
+                                                    )
+                                                },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            FilledTonalIconButton(
+                                                onClick = { onSearchLoyalty(loyaltyQuery) },
+                                                enabled = !isSearchingLoyalty
+                                            ) {
+                                                if (isSearchingLoyalty) {
+                                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                                } else {
+                                                    Icon(Icons.Default.Search, contentDescription = t("Buscar", "Search"), modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                        if (loyaltySearchResults.isNotEmpty()) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                loyaltySearchResults.take(4).forEach { cust ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = Color(0xFF2B2B2B),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable {
+                                                                loyaltyQuery = ""
+                                                                onSelectLoyalty(cust)
+                                                            }
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                "${cust.codigoCartao} • ${cust.nome ?: t("Anônimo", "Anonymous")}",
+                                                                fontSize = 12.sp,
+                                                                color = Color.White,
+                                                                fontWeight = FontWeight.Medium
+                                                            )
+                                                            Text(
+                                                                "${cust.saldoPontos} $unit",
+                                                                fontSize = 12.sp,
+                                                                color = Color(0xFF4CAF50),
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            "${selectedLoyaltyCustomer.codigoCartao} • ${selectedLoyaltyCustomer.nome ?: t("Cartão Anônimo", "Anonymous Card")}",
+                                            fontSize = 12.sp,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            t(
+                                                "Saldo: ${selectedLoyaltyCustomer.saldoPontos} $unit  •  +$previewEarn neste pagamento",
+                                                "Balance: ${selectedLoyaltyCustomer.saldoPontos} $unit  •  +$previewEarn on this payment"
+                                            ),
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF80DEEA)
+                                        )
+                                        if (selectedLoyaltyCustomer.recompensasDisponiveis.isNotEmpty()) {
+                                            Text(
+                                                t("Resgatar recompensa agora:", "Redeem reward now:"),
+                                                fontSize = 11.sp,
+                                                color = Color(0xFFFFD54F),
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                selectedLoyaltyCustomer.recompensasDisponiveis.forEach { rew ->
+                                                    OutlinedButton(
+                                                        onClick = { onRedeemLoyaltyReward(rew.id) },
+                                                        enabled = !isLoading,
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF4CAF50)),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text(
+                                                            "${rew.titulo} (-${rew.pontosNecessarios} $unit → -${currencyFormat.format(rew.valorDesconto)})",
+                                                            fontSize = 11.sp,
+                                                            color = Color(0xFF4CAF50),
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color.White.copy(alpha = 0.05f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        t(
+                                            "Fidelidade desativada — ative em Admin > Fidelidade",
+                                            "Loyalty is off — enable in Admin > Loyalty"
+                                        ),
+                                        fontSize = 11.sp,
+                                        color = Color.Gray
+                                    )
+                                }
+                            }
+                        }
+
                         OutlinedTextField(
                             value = payerName,
                             onValueChange = { payerName = it },

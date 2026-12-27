@@ -255,5 +255,84 @@ class EscPosBuilderTest {
             AppLocaleManager.update(previous)
         }
     }
+
+    @Test
+    fun buildCashierReceipt_includesLoyaltyCardAndBalance_PtAndUk() {
+        val previous = AppLocaleManager.current
+        try {
+            AppLocaleManager.update(
+                StoreLocaleState(
+                    pais = "BR",
+                    idioma = "pt-BR",
+                    moeda = "BRL",
+                    simboloMoeda = "R$",
+                    fusoHorario = "America/Sao_Paulo"
+                )
+            )
+            val cfg = PrinterConfig(
+                connectionType = PrinterConfig.MODE_TCP,
+                paperWidthCols = 48,
+                storeHeader = "Restaurante Teste",
+                autoCut = true
+            )
+            val brDoc = EscPosBuilder.buildCashierReceipt(
+                config = cfg,
+                orderNumber = 21,
+                tableLabel = "MESA 4",
+                customerName = null,
+                orderTime = "27/12 10:30",
+                subtotal = 15.0,
+                serviceFee = 0.0,
+                discount = 0.0,
+                total = 15.0,
+                paidAmount = 15.0,
+                remainingAmount = 0.0,
+                tipTotal = 0.0,
+                payments = listOf(ReceiptPaymentLine("pix", null, 15.0)),
+                loyaltyCardCode = "FID-4829",
+                loyaltyPointsEarned = 15,
+                loyaltyBalance = 45
+            )
+            assertTrue(brDoc.previewText.contains("FIDELIDADE"))
+            assertTrue(brDoc.previewText.contains("FID-4829"))
+            assertTrue(brDoc.previewText.contains("+15"))
+            assertTrue(brDoc.previewText.contains("45 pts"))
+
+            AppLocaleManager.update(
+                StoreLocaleState(
+                    pais = "UK",
+                    idioma = "en-GB",
+                    moeda = "GBP",
+                    simboloMoeda = "£",
+                    fusoHorario = "Europe/London"
+                )
+            )
+            val ukDoc = EscPosBuilder.buildCashierReceipt(
+                config = cfg.copy(storeHeader = "London Met"),
+                orderNumber = 22,
+                tableLabel = "TABLE 1",
+                customerName = null,
+                orderTime = "27/12 10:35",
+                subtotal = 15.0,
+                serviceFee = 0.0,
+                discount = 0.0,
+                total = 15.0,
+                paidAmount = 15.0,
+                remainingAmount = 0.0,
+                tipTotal = 0.0,
+                payments = listOf(ReceiptPaymentLine("debito", null, 15.0)),
+                loyaltyCardCode = "FID-4829",
+                loyaltyPointsEarned = 15,
+                loyaltyBalance = 45
+            )
+            assertTrue(ukDoc.previewText.contains("LOYALTY"))
+            assertTrue(ukDoc.previewText.contains("Points earned"))
+            assertTrue(ukDoc.previewText.contains("Current balance"))
+            assertTrue(ukDoc.previewText.contains("FID-4829"))
+            assertTrue(ukDoc.previewText.contains("45 pts"))
+        } finally {
+            AppLocaleManager.update(previous)
+        }
+    }
 }
 

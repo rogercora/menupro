@@ -46,6 +46,7 @@ import androidx.navigation.navArgument
 import com.menupro.mesadigital.data.model.UserProfile
 import com.menupro.mesadigital.ui.admin.AdminScreen
 import com.menupro.mesadigital.ui.admin.KioskSecurityScreen
+import com.menupro.mesadigital.ui.admin.LoyaltyManagementScreen
 import com.menupro.mesadigital.ui.admin.PrinterSettingsScreen
 import com.menupro.mesadigital.ui.admin.ReportsScreen
 import com.menupro.mesadigital.ui.admin.TipsManagementScreen
@@ -111,6 +112,7 @@ object Routes {
     const val ADMIN_ORDERS = "admin/orders"
     const val ADMIN_FEEDBACK = "admin/feedback"
     const val ADMIN_TIPS = "admin/tips"
+    const val ADMIN_LOYALTY = "admin/loyalty"
     const val ADMIN_REPORTS = "admin/reports"
     const val ADMIN_SETTINGS = "admin/settings"
     const val ADMIN_KIOSK = "admin/kiosk"
@@ -422,6 +424,7 @@ fun MesaDigitalNavHost(
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
                 onNavigateToFeedback = { navController.navigate(Routes.ADMIN_FEEDBACK) },
                 onNavigateToTips = { navController.navigate(Routes.ADMIN_TIPS) },
+                onNavigateToLoyalty = { navController.navigate(Routes.ADMIN_LOYALTY) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
                 onNavigateToKiosk = { navController.navigate(Routes.ADMIN_KIOSK) },
@@ -613,6 +616,12 @@ fun MesaDigitalNavHost(
             )
         }
 
+        composable(Routes.ADMIN_LOYALTY) {
+            LoyaltyManagementScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
         composable(Routes.ADMIN_KIOSK) {
             KioskSecurityScreen(
                 onNavigateBack = { navController.popBackStack() }
@@ -647,6 +656,7 @@ fun MesaDigitalNavHost(
                 onNavigateToOrders = { navController.navigate(Routes.ADMIN_ORDERS) },
                 onNavigateToFeedback = { navController.navigate(Routes.ADMIN_FEEDBACK) },
                 onNavigateToTips = { navController.navigate(Routes.ADMIN_TIPS) },
+                onNavigateToLoyalty = { navController.navigate(Routes.ADMIN_LOYALTY) },
                 onNavigateToKiosk = { navController.navigate(Routes.ADMIN_KIOSK) },
                 onNavigateToPrinter = { navController.navigate(Routes.ADMIN_PRINTER) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },

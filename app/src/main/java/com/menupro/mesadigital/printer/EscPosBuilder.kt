@@ -229,7 +229,10 @@ object EscPosBuilder {
         payments: List<ReceiptPaymentLine>,
         isWalkoutPending: Boolean = false,
         isReprint: Boolean = false,
-        operatorName: String? = null
+        operatorName: String? = null,
+        loyaltyCardCode: String? = null,
+        loyaltyPointsEarned: Int? = null,
+        loyaltyBalance: Int? = null
     ): EscPosDocument {
         val cols = if (config.paperWidthCols <= 32) 32 else 48
         val w = Writer(cols)
@@ -286,6 +289,17 @@ object EscPosBuilder {
             w.divider('-')
             w.pair(tr("Ja pago", "Paid"), money(paidAmount))
             w.pair(tr("RESTANTE", "BALANCE DUE"), money(remainingAmount), bold = true)
+        }
+
+        if (!loyaltyCardCode.isNullOrBlank()) {
+            w.divider('-')
+            w.pair(tr("FIDELIDADE", "LOYALTY"), loyaltyCardCode, bold = true)
+            if (loyaltyPointsEarned != null && loyaltyPointsEarned > 0) {
+                w.pair(tr("Pontos ganhos", "Points earned"), "+$loyaltyPointsEarned")
+            }
+            if (loyaltyBalance != null) {
+                w.pair(tr("Saldo atual", "Current balance"), "$loyaltyBalance pts")
+            }
         }
 
         w.divider('=')

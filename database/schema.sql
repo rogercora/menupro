@@ -449,7 +449,8 @@ CREATE TABLE config_fidelidade (
 CREATE TABLE pontos_cliente (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
-    telefone VARCHAR(20) NOT NULL,
+    codigo_cartao VARCHAR(20),
+    telefone VARCHAR(20),
     email VARCHAR(255),
     nome VARCHAR(255),
     saldo_pontos INTEGER DEFAULT 0,
@@ -465,6 +466,8 @@ CREATE TABLE pontos_cliente (
 
 CREATE INDEX idx_pontos_cliente_loja ON pontos_cliente(loja_id);
 CREATE INDEX idx_pontos_cliente_telefone ON pontos_cliente(telefone);
+CREATE UNIQUE INDEX uq_pontos_cliente_loja_codigo ON pontos_cliente(loja_id, codigo_cartao) WHERE codigo_cartao IS NOT NULL;
+CREATE INDEX idx_pontos_cliente_loja_email ON pontos_cliente(loja_id, LOWER(email)) WHERE email IS NOT NULL;
 
 -- =====================================================
 -- 19. TABELA: RESGATES DE FIDELIDADE

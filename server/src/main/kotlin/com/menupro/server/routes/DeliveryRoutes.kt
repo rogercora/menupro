@@ -1047,6 +1047,16 @@ fun Route.deliveryRoutes() {
                                 it[horaConfirmacao] = now
                                 it[createdAt] = now
                             }
+                            creditLoyaltyPointsOnPayment(
+                                lojaUuid = lojaUuid,
+                                clienteId = null,
+                                fallbackPhone = req.clienteTelefone,
+                                orderId = pedId,
+                                orderNumber = numPedido,
+                                amountPaid = total,
+                                operatorUserId = userUuid,
+                                operatorName = principal.getNome()
+                            )
                         }
 
                         val meta = DeliveryMeta(
@@ -1459,6 +1469,16 @@ fun Route.deliveryRoutes() {
                                 it[horaConfirmacao] = now
                                 it[createdAt] = now
                             }
+                            creditLoyaltyPointsOnPayment(
+                                lojaUuid = lojaUuid,
+                                clienteId = null,
+                                fallbackPhone = pedRow[Pedidos.clienteTelefone],
+                                orderId = pedId,
+                                orderNumber = pedRow[Pedidos.numeroPedido],
+                                amountPaid = total,
+                                operatorUserId = userUuid,
+                                operatorName = principal.getNome()
+                            )
                             if (tipBd > BigDecimal.ZERO) {
                                 val hoje = LocalDate.now(loadStoreZone(lojaUuid))
                                 val countPart = resolveActiveTipParticipants(lojaUuid).size

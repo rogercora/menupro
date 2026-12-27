@@ -11,6 +11,7 @@ import com.menupro.server.models.ApiResponse
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
 import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
 import com.menupro.server.plugins.requireRoles
@@ -56,7 +57,8 @@ data class RegistrarPagamentoRequest(
     val valorPago: Double? = null,
     val gorjetaIncluida: Double = 0.0,
     val nomePagador: String? = null,
-    val observacao: String? = null
+    val observacao: String? = null,
+    val fidelidadeClienteId: String? = null
 )
 
 @Serializable
@@ -671,20 +673,37 @@ fun Route.caixaRoutes() {
                             }
                         }
 
-                        HttpStatusCode.OK to mapOf(
-                            "pagamentoId" to pagamentoId.toString(),
-                            "pedidoId" to pedidoUuid.toString(),
-                            "numeroPedido" to numeroPedido.toString(),
-                            "mesaId" to (mesaId?.toString() ?: ""),
-                            "mesaNumero" to (mesaNumero?.toString() ?: ""),
-                            "formaPagamento" to formaNormalizada,
-                            "valorPago" to valorAplicado.toPlainString(),
-                            "gorjetaIncluida" to gorjetaBd.toPlainString(),
-                            "valorPagoAcumulado" to totalPagoAcumulado.toPlainString(),
-                            "valorRestante" to (if (pedidoQuitado) "0.00" else novoRestante.toPlainString()),
-                            "pedidoQuitado" to pedidoQuitado.toString(),
-                            "mesaLiberada" to mesaLiberada.toString()
+                        val loyaltyClientUuid = body.fidelidadeClienteId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                        val loyaltyResult = creditLoyaltyPointsOnPayment(
+                            lojaUuid = lojaUuid,
+                            clienteId = loyaltyClientUuid,
+                            fallbackPhone = pedidoRow[Pedidos.clienteTelefone],
+                            orderId = pedidoUuid,
+                            orderNumber = numeroPedido,
+                            amountPaid = valorAplicado,
+                            operatorUserId = userUuid,
+                            operatorName = principal.getNome()
                         )
+
+                        buildMap {
+                            put("pagamentoId", pagamentoId.toString())
+                            put("pedidoId", pedidoUuid.toString())
+                            put("numeroPedido", numeroPedido.toString())
+                            put("mesaId", mesaId?.toString() ?: "")
+                            put("mesaNumero", mesaNumero?.toString() ?: "")
+                            put("formaPagamento", formaNormalizada)
+                            put("valorPago", valorAplicado.toPlainString())
+                            put("gorjetaIncluida", gorjetaBd.toPlainString())
+                            put("valorPagoAcumulado", totalPagoAcumulado.toPlainString())
+                            put("valorRestante", if (pedidoQuitado) "0.00" else novoRestante.toPlainString())
+                            put("pedidoQuitado", pedidoQuitado.toString())
+                            put("mesaLiberada", mesaLiberada.toString())
+                            if (loyaltyResult != null) {
+                                put("fidelidadeCodigo", loyaltyResult.codigoCartao)
+                                put("fidelidadePontosGanhos", loyaltyResult.pontosGanhos.toString())
+                                put("fidelidadeSaldo", loyaltyResult.novoSaldo.toString())
+                            }
+                        }.let { HttpStatusCode.OK to it }
                     }
 
                     val (httpStatus, dataMap) = outcome
