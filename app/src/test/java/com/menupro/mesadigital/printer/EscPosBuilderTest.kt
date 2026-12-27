@@ -334,5 +334,64 @@ class EscPosBuilderTest {
             AppLocaleManager.update(previous)
         }
     }
+
+    @Test
+    fun buildTotemCustomerTicket_supportsEatInAndTakeaway_PtAndUk() {
+        val previous = AppLocaleManager.current
+        try {
+            AppLocaleManager.update(
+                StoreLocaleState(
+                    pais = "BR",
+                    idioma = "pt-BR",
+                    moeda = "BRL",
+                    simboloMoeda = "R$",
+                    fusoHorario = "America/Sao_Paulo"
+                )
+            )
+            val brCfg = PrinterConfig(paperWidthCols = 48, storeHeader = "Cafe Brasil", autoCut = true)
+            val brDoc = EscPosBuilder.buildTotemCustomerTicket(
+                config = brCfg,
+                orderNumber = 42,
+                eatInTableNumber = 5,
+                customerName = "Roger",
+                items = listOf(TicketItemLine(1, "Cappuccino")),
+                total = 14.0,
+                isPaid = false
+            )
+            assertTrue(brDoc.previewText.contains("SENHA #42"))
+            assertTrue(brDoc.previewText.contains("COMER AQUI - MESA 5"))
+            assertTrue(brDoc.previewText.contains("PAGAR NO CAIXA"))
+
+            AppLocaleManager.update(
+                StoreLocaleState(
+                    pais = "UK",
+                    idioma = "en-GB",
+                    moeda = "GBP",
+                    simboloMoeda = "£",
+                    fusoHorario = "Europe/London"
+                )
+            )
+            val ukCfg = PrinterConfig(paperWidthCols = 48, storeHeader = "London Met", autoCut = true)
+            val ukDoc = EscPosBuilder.buildTotemCustomerTicket(
+                config = ukCfg,
+                orderNumber = 18,
+                eatInTableNumber = null,
+                customerName = "Alex",
+                items = listOf(TicketItemLine(2, "Flat White")),
+                total = 7.6,
+                isPaid = true,
+                loyaltyCode = "FID-7788",
+                loyaltyEarned = 7,
+                loyaltyBalance = 22
+            )
+            assertTrue(ukDoc.previewText.contains("ORDER #18"))
+            assertTrue(ukDoc.previewText.contains("TAKEAWAY"))
+            assertTrue(ukDoc.previewText.contains("PAID AT KIOSK"))
+            assertTrue(ukDoc.previewText.contains("GBP 7.60"))
+            assertTrue(ukDoc.previewText.contains("FID-7788"))
+        } finally {
+            AppLocaleManager.update(previous)
+        }
+    }
 }
 

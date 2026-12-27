@@ -1487,7 +1487,12 @@ data class StoreSettingsApi(
     val fusoHorario: String = "America/Sao_Paulo",
     val metodosPagamento: List<String> = listOf("pix", "dinheiro", "credito", "debito", "voucher"),
     val gorjetaPadraoSugerida: Int = 10,
-    val permiteDescontoMaximoPercentual: Double = 20.0
+    val permiteDescontoMaximoPercentual: Double = 20.0,
+    val modoOperacao: String = "mesa_pos_pago",
+    val totemPermitirPagarNoCaixa: Boolean = true,
+    val totemUsarMesasEatIn: Boolean = true,
+    val totemTerminalProvedor: String = "demo_contactless",
+    val totemTerminalId: String = ""
 )
 
 @Serializable
@@ -1501,7 +1506,12 @@ data class UpdateStoreSettingsBody(
     val fusoHorario: String? = null,
     val metodosPagamento: List<String>? = null,
     val gorjetaPadraoSugerida: Int? = null,
-    val permiteDescontoMaximoPercentual: Double? = null
+    val permiteDescontoMaximoPercentual: Double? = null,
+    val modoOperacao: String? = null,
+    val totemPermitirPagarNoCaixa: Boolean? = null,
+    val totemUsarMesasEatIn: Boolean? = null,
+    val totemTerminalProvedor: String? = null,
+    val totemTerminalId: String? = null
 )
 
 // API Response DTOs
@@ -1604,7 +1614,12 @@ data class CriarPedidoRequest(
     val taxaServico: Double = 0.0,
     val desconto: Double = 0.0,
     val total: Double,
-    val observacoes: String? = null
+    val observacoes: String? = null,
+    val tipoPedido: String = "mesa",
+    val fluxoTotem: Boolean = false,
+    val pagamentoTotem: String? = null,
+    val formaPagamentoTotem: String? = null,
+    val fidelidadeCodigo: String? = null
 )
 
 @Serializable
@@ -1727,6 +1742,7 @@ data class CashierOrderApi(
     val pagoEm: String? = null,
     val pagamentos: List<CashierPaymentItemApi> = emptyList(),
     val pendenciaSemPagamento: Boolean = false,
+    val aguardandoLiberacaoTotem: Boolean = false,
     val mesaOrigemPendencia: Int? = null,
     val observacoes: String? = null
 )

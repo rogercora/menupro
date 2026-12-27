@@ -18,9 +18,15 @@ data class StoreLocaleState(
     val mensagemRodapeTicket: String = "Obrigado pela preferencia!",
     val metodosPagamento: List<String> = listOf("pix", "dinheiro", "credito", "debito", "voucher"),
     val gorjetaPadraoSugerida: Int = 10,
-    val permiteDescontoMaximoPercentual: Double = 20.0
+    val permiteDescontoMaximoPercentual: Double = 20.0,
+    val modoOperacao: String = "mesa_pos_pago",
+    val totemPermitirPagarNoCaixa: Boolean = true,
+    val totemUsarMesasEatIn: Boolean = true,
+    val totemTerminalProvedor: String = "demo_contactless",
+    val totemTerminalId: String = ""
 ) {
     val isEnglish: Boolean get() = idioma.startsWith("en", ignoreCase = true)
+    val isTotemMode: Boolean get() = modoOperacao.equals("totem_pre_pago", ignoreCase = true)
     val javaLocale: Locale get() = if (isEnglish) Locale.UK else Locale("pt", "BR")
 }
 

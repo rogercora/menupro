@@ -23,6 +23,12 @@ data class CartState(
     val items: List<CartItem> = emptyList(),
     val customerName: String = "",
     val tableNumber: Int = 1,
+    val orderType: String = "mesa", // "mesa" or "para_levar"
+    val isTotemMode: Boolean = false,
+    val availableTableNumbers: List<Int> = emptyList(),
+    val lastOrderNumber: Int? = null,
+    val lastOrderAwaitingTill: Boolean = false,
+    val lastLoyaltySummary: String? = null,
     val pendingOrders: List<Order> = emptyList(),
     val tableOrders: List<PedidoApi> = emptyList(),
     val isLoading: Boolean = false,
@@ -38,7 +44,7 @@ data class CartState(
         get() = items.sumOf { it.totalPrice }
 
     val serviceFee: Double
-        get() = subtotal * 0.10 // 10% taxa de serviço
+        get() = if (isTotemMode) 0.0 else subtotal * 0.10 // 10% taxa de serviço apenas em Mesa Pós-Pago
 
     val total: Double
         get() = subtotal + serviceFee
@@ -104,8 +110,95 @@ class CartViewModel @Inject constructor(
     fun setTableNumber(number: Int) {
         val changed = _state.value.tableNumber != number
         _state.update { it.copy(tableNumber = number) }
-        if (changed) {
+        if (changed && !_state.value.isTotemMode) {
             loadTableOrders()
+        }
+    }
+
+    fun configureTotemSession(orderType: String, tableNumber: Int?, customerName: String) {
+        _state.update {
+            it.copy(
+                isTotemMode = true,
+                orderType = if (orderType == "para_levar") "para_levar" else "mesa",
+                tableNumber = tableNumber ?: 0,
+                customerName = customerName
+            )
+        }
+        viewModelScope.launch {
+            val activeTables = repository.getActiveTableNumbers()
+            if (activeTables.isNotEmpty()) {
+                _state.update { it.copy(availableTableNumbers = activeTables) }
+            }
+        }
+    }
+
+    fun sendTotemOrder(
+        orderType: String,
+        tableNumber: Int?,
+        customerName: String,
+        payNow: Boolean,
+        paymentMethod: String = "cartao_debito",
+        loyaltyCode: String? = null
+    ) {
+        val currentState = _state.value
+        if (currentState.isEmpty) return
+
+        val normalizedType = if (orderType == "para_levar") "para_levar" else "mesa"
+        val resolvedTable = if (normalizedType == "mesa") (tableNumber?.takeIf { it > 0 }) else null
+        val cleanName = customerName.trim()
+        val resolvedName = cleanName.ifBlank {
+            when {
+                normalizedType == "para_levar" -> AppLocaleManager.t("Para Levar", "Takeaway")
+                resolvedTable != null -> AppLocaleManager.t("Mesa $resolvedTable", "Table $resolvedTable")
+                else -> AppLocaleManager.t("Comer Aqui", "Eat In")
+            }
+        }
+
+        _state.update {
+            it.copy(
+                isLoading = true,
+                error = null,
+                orderType = normalizedType,
+                tableNumber = resolvedTable ?: 0,
+                customerName = cleanName
+            )
+        }
+
+        viewModelScope.launch {
+            repository.createOrderDetailed(
+                clienteNome = resolvedName,
+                mesaNumero = resolvedTable,
+                items = currentState.items,
+                subtotal = currentState.subtotal,
+                serviceFee = 0.0,
+                total = currentState.total,
+                tipoPedido = normalizedType,
+                fluxoTotem = true,
+                pagamentoTotem = if (payNow) "pago_totem" else "pagar_no_caixa",
+                formaPagamentoTotem = if (payNow) paymentMethod else null,
+                fidelidadeCodigo = loyaltyCode?.trim()?.takeIf { it.isNotBlank() }
+            ).onSuccess { res ->
+                val loyaltyMsg = if (res.loyaltyCode != null && res.loyaltyEarned != null && res.loyaltyBalance != null) {
+                    "${res.loyaltyCode}  •  +${res.loyaltyEarned} pts  •  Saldo: ${res.loyaltyBalance} pts"
+                } else null
+                _state.update { state ->
+                    state.copy(
+                        items = emptyList(),
+                        isLoading = false,
+                        orderSent = true,
+                        lastOrderNumber = res.numeroPedido,
+                        lastOrderAwaitingTill = res.awaitingTill,
+                        lastLoyaltySummary = loyaltyMsg
+                    )
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        error = err.message ?: AppLocaleManager.t("Erro ao finalizar pedido no Totem", "Failed to complete kiosk order")
+                    )
+                }
+            }
         }
     }
 

@@ -528,5 +528,74 @@ object EscPosBuilder {
             paperWidthCols = cols
         )
     }
+
+    fun buildTotemCustomerTicket(
+        config: PrinterConfig,
+        orderNumber: Int,
+        eatInTableNumber: Int?,
+        customerName: String?,
+        items: List<TicketItemLine>,
+        total: Double,
+        isPaid: Boolean,
+        loyaltyCode: String? = null,
+        loyaltyEarned: Int? = null,
+        loyaltyBalance: Int? = null
+    ): EscPosDocument {
+        val cols = if (config.paperWidthCols <= 32) 32 else 48
+        val w = Writer(cols)
+
+        w.centerBold(config.storeHeader)
+        w.centerBold(tr("SENHA #$orderNumber", "ORDER #$orderNumber"), doubleHeight = true)
+        val serviceLabel = if (eatInTableNumber != null) {
+            tr("COMER AQUI - MESA $eatInTableNumber", "EAT IN - TABLE $eatInTableNumber")
+        } else {
+            tr("PARA LEVAR", "TAKEAWAY")
+        }
+        w.centerBold(serviceLabel)
+        w.divider('=')
+        if (!customerName.isNullOrBlank()) {
+            w.line(tr("Cliente: $customerName", "Customer: $customerName"))
+        }
+        w.line(tr("Emitido: ${nowFormatted()}", "Issued: ${nowFormatted()}"))
+        w.divider('-')
+
+        items.forEach { item ->
+            w.wrapped("${item.quantity}x ${item.name}", bold = true)
+            if (item.variations.isNotEmpty()) {
+                w.wrapped(item.variations.joinToString(" | "), indent = "   + ")
+            }
+        }
+
+        w.divider('-')
+        w.pair("TOTAL", money(total), bold = true)
+        w.divider('!')
+        w.centerBold(
+            if (isPaid) tr("PAGO NO TOTEM - EM PREPARO", "PAID AT KIOSK - PREPARING")
+            else tr("PAGAR NO CAIXA P/ LIBERAR", "PAY AT THE TILL TO PREPARE")
+        )
+        w.divider('!')
+
+        if (!loyaltyCode.isNullOrBlank()) {
+            w.pair(tr("FIDELIDADE", "LOYALTY"), loyaltyCode, bold = true)
+            if (loyaltyEarned != null && loyaltyEarned > 0) {
+                w.pair(tr("Pontos ganhos", "Points earned"), "+$loyaltyEarned")
+            }
+            if (loyaltyBalance != null) {
+                w.pair(tr("Saldo atual", "Current balance"), "$loyaltyBalance pts")
+            }
+            w.divider('-')
+        }
+
+        if (config.footerMessage.isNotBlank()) {
+            w.center(config.footerMessage)
+        }
+
+        return EscPosDocument(
+            title = tr("Senha Totem #$orderNumber", "Kiosk Ticket #$orderNumber"),
+            bytes = w.finish(config.autoCut),
+            previewText = w.preview.toString(),
+            paperWidthCols = cols
+        )
+    }
 }
 

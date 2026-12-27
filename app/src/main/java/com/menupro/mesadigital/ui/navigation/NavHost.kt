@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -185,18 +187,32 @@ fun MesaDigitalNavHost(
             )
         }
         
-        // Customer (Mesa) flow
+        // Customer (Mesa / Self-Order Kiosk) flow
         composable(Routes.WELCOME) {
-            WelcomeScreen(
-                onStartOrder = { customerName, tableNumber ->
-                    val encoded = java.net.URLEncoder.encode(customerName, "UTF-8")
-                    navController.navigate("${Routes.MENU}?mesa=$tableNumber&cliente=$encoded")
+            val isTotem = com.menupro.mesadigital.ui.i18n.LocalAppLocale.current.isTotemMode
+            if (isTotem) {
+                LaunchedEffect(Unit) {
+                    navController.navigate("${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true") {
+                        popUpTo(Routes.WELCOME) { inclusive = true }
+                    }
                 }
-            )
+            } else {
+                WelcomeScreen(
+                    onStartOrder = { customerName, tableNumber ->
+                        val encoded = java.net.URLEncoder.encode(customerName, "UTF-8")
+                        navController.navigate("${Routes.MENU}?mesa=$tableNumber&cliente=$encoded&tipo=mesa&totem=false")
+                    },
+                    onStartTotemOrder = { customerName, tableNumber, orderType ->
+                        val encoded = java.net.URLEncoder.encode(customerName, "UTF-8")
+                        val mesaArg = tableNumber ?: 0
+                        navController.navigate("${Routes.MENU}?mesa=$mesaArg&cliente=$encoded&tipo=$orderType&totem=true")
+                    }
+                )
+            }
         }
 
         composable(
-            route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}",
+            route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}&tipo={tipo}&totem={totem}",
             arguments = listOf(
                 navArgument("mesa") {
                     type = NavType.IntType
@@ -205,17 +221,30 @@ fun MesaDigitalNavHost(
                 navArgument("cliente") {
                     type = NavType.StringType
                     defaultValue = ""
+                },
+                navArgument("tipo") {
+                    type = NavType.StringType
+                    defaultValue = "mesa"
+                },
+                navArgument("totem") {
+                    type = NavType.BoolType
+                    defaultValue = false
                 }
             )
         ) { backStackEntry ->
             val mesa = backStackEntry.arguments?.getInt("mesa") ?: 1
             val rawCliente = backStackEntry.arguments?.getString("cliente").orEmpty()
+            val tipo = backStackEntry.arguments?.getString("tipo") ?: "mesa"
+            val isTotem = backStackEntry.arguments?.getBoolean("totem") ?: false
             val cartViewModel: CartViewModel = hiltViewModel(backStackEntry)
 
-            LaunchedEffect(mesa, rawCliente) {
-                cartViewModel.setTableNumber(mesa)
-                if (rawCliente.isNotBlank()) {
-                    cartViewModel.setCustomerName(java.net.URLDecoder.decode(rawCliente, "UTF-8"))
+            LaunchedEffect(mesa, rawCliente, tipo, isTotem) {
+                val decodedName = if (rawCliente.isNotBlank()) java.net.URLDecoder.decode(rawCliente, "UTF-8") else ""
+                if (isTotem) {
+                    cartViewModel.configureTotemSession(tipo, if (mesa > 0) mesa else null, decodedName)
+                } else {
+                    cartViewModel.setTableNumber(mesa.coerceAtLeast(1))
+                    if (decodedName.isNotBlank()) cartViewModel.setCustomerName(decodedName)
                 }
             }
 
@@ -257,13 +286,31 @@ fun MesaDigitalNavHost(
             )
         }
 
-        composable(Routes.ORDER_SENT) {
+        composable(Routes.ORDER_SENT) { backStackEntry ->
+            val menuEntry = remember(backStackEntry) {
+                navController.previousBackStackEntry ?: backStackEntry
+            }
+            val cartViewModel: CartViewModel = hiltViewModel(menuEntry)
+            val cartState = cartViewModel.state.collectAsState().value
             OrderSentScreen(
+                isTotemMode = cartState.isTotemMode,
+                orderNumber = cartState.lastOrderNumber,
+                orderType = cartState.orderType,
+                tableNumber = cartState.tableNumber,
+                awaitingTill = cartState.lastOrderAwaitingTill,
+                loyaltySummary = cartState.lastLoyaltySummary,
                 onBackToMenu = {
-                    navController.popBackStack(
-                        route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}",
-                        inclusive = false
-                    )
+                    if (cartState.isTotemMode) {
+                        val freshTotemRoute = "${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true"
+                        navController.navigate(freshTotemRoute) {
+                            popUpTo(navController.graph.id) { inclusive = true }
+                        }
+                    } else {
+                        navController.popBackStack(
+                            route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}&tipo={tipo}&totem={totem}",
+                            inclusive = false
+                        )
+                    }
                 }
             )
         }
@@ -451,6 +498,8 @@ fun MesaDigitalNavHost(
 
         composable(Routes.ADMIN_MESA_PREVIEW) {
             val previewNavController = rememberNavController()
+            val isTotemPreview = com.menupro.mesadigital.ui.i18n.LocalAppLocale.current.isTotemMode
+            val previewStart = if (isTotemPreview) "${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true" else Routes.WELCOME
             Column(modifier = Modifier.fillMaxSize()) {
                 Surface(
                     color = Color(0xFF2196F3),
@@ -472,7 +521,11 @@ fun MesaDigitalNavHost(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = t("Modo Pré-visualização (Mesa Cliente)", "Preview Mode (Customer Table)"),
+                                text = if (isTotemPreview) {
+                                    t("Modo Pré-visualização (Totem)", "Preview Mode (Self-Order Kiosk)")
+                                } else {
+                                    t("Modo Pré-visualização (Mesa Cliente)", "Preview Mode (Customer Table)")
+                                },
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp
@@ -495,18 +548,23 @@ fun MesaDigitalNavHost(
                 Box(modifier = Modifier.weight(1f)) {
                     NavHost(
                         navController = previewNavController,
-                        startDestination = Routes.WELCOME
+                        startDestination = previewStart
                     ) {
                         composable(Routes.WELCOME) {
                             WelcomeScreen(
                                 onStartOrder = { customerName, tableNumber ->
                                     val encoded = java.net.URLEncoder.encode(customerName, "UTF-8")
-                                    previewNavController.navigate("${Routes.MENU}?mesa=$tableNumber&cliente=$encoded")
+                                    previewNavController.navigate("${Routes.MENU}?mesa=$tableNumber&cliente=$encoded&tipo=mesa&totem=false")
+                                },
+                                onStartTotemOrder = { customerName, tableNumber, orderType ->
+                                    val encoded = java.net.URLEncoder.encode(customerName, "UTF-8")
+                                    val mesaArg = tableNumber ?: 0
+                                    previewNavController.navigate("${Routes.MENU}?mesa=$mesaArg&cliente=$encoded&tipo=$orderType&totem=true")
                                 }
                             )
                         }
                         composable(
-                            route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}",
+                            route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}&tipo={tipo}&totem={totem}",
                             arguments = listOf(
                                 navArgument("mesa") {
                                     type = NavType.IntType
@@ -515,16 +573,29 @@ fun MesaDigitalNavHost(
                                 navArgument("cliente") {
                                     type = NavType.StringType
                                     defaultValue = ""
+                                },
+                                navArgument("tipo") {
+                                    type = NavType.StringType
+                                    defaultValue = "mesa"
+                                },
+                                navArgument("totem") {
+                                    type = NavType.BoolType
+                                    defaultValue = false
                                 }
                             )
                         ) { backStackEntry ->
                             val mesa = backStackEntry.arguments?.getInt("mesa") ?: 1
                             val rawCliente = backStackEntry.arguments?.getString("cliente").orEmpty()
+                            val tipo = backStackEntry.arguments?.getString("tipo") ?: "mesa"
+                            val isTotem = backStackEntry.arguments?.getBoolean("totem") ?: false
                             val cartViewModel: CartViewModel = hiltViewModel(backStackEntry)
-                            LaunchedEffect(mesa, rawCliente) {
-                                cartViewModel.setTableNumber(mesa)
-                                if (rawCliente.isNotBlank()) {
-                                    cartViewModel.setCustomerName(java.net.URLDecoder.decode(rawCliente, "UTF-8"))
+                            LaunchedEffect(mesa, rawCliente, tipo, isTotem) {
+                                val decodedName = if (rawCliente.isNotBlank()) java.net.URLDecoder.decode(rawCliente, "UTF-8") else ""
+                                if (isTotem) {
+                                    cartViewModel.configureTotemSession(tipo, if (mesa > 0) mesa else null, decodedName)
+                                } else {
+                                    cartViewModel.setTableNumber(mesa.coerceAtLeast(1))
+                                    if (decodedName.isNotBlank()) cartViewModel.setCustomerName(decodedName)
                                 }
                             }
                             MenuScreen(
@@ -549,13 +620,31 @@ fun MesaDigitalNavHost(
                                 viewModel = cartViewModel
                             )
                         }
-                        composable(Routes.ORDER_SENT) {
+                        composable(Routes.ORDER_SENT) { backStackEntry ->
+                            val menuEntry = remember(backStackEntry) {
+                                previewNavController.previousBackStackEntry ?: backStackEntry
+                            }
+                            val cartViewModel: CartViewModel = hiltViewModel(menuEntry)
+                            val cartState = cartViewModel.state.collectAsState().value
                             OrderSentScreen(
+                                isTotemMode = cartState.isTotemMode,
+                                orderNumber = cartState.lastOrderNumber,
+                                orderType = cartState.orderType,
+                                tableNumber = cartState.tableNumber,
+                                awaitingTill = cartState.lastOrderAwaitingTill,
+                                loyaltySummary = cartState.lastLoyaltySummary,
                                 onBackToMenu = {
-                                    previewNavController.popBackStack(
-                                        route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}",
-                                        inclusive = false
-                                    )
+                                    if (cartState.isTotemMode) {
+                                        val freshTotemRoute = "${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true"
+                                        previewNavController.navigate(freshTotemRoute) {
+                                            popUpTo(previewNavController.graph.id) { inclusive = true }
+                                        }
+                                    } else {
+                                        previewNavController.popBackStack(
+                                            route = "${Routes.MENU}?mesa={mesa}&cliente={cliente}&tipo={tipo}&totem={totem}",
+                                            inclusive = false
+                                        )
+                                    }
                                 }
                             )
                         }
@@ -670,6 +759,12 @@ fun MesaDigitalNavHost(
 
 @Composable
 private fun OrderSentScreen(
+    isTotemMode: Boolean = false,
+    orderNumber: Int? = null,
+    orderType: String = "mesa",
+    tableNumber: Int = 0,
+    awaitingTill: Boolean = false,
+    loyaltySummary: String? = null,
     onBackToMenu: () -> Unit
 ) {
     Box(
@@ -677,35 +772,96 @@ private fun OrderSentScreen(
         contentAlignment = Alignment.Center
     ) {
         Column(
+            modifier = Modifier.padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.CheckCircle,
+                imageVector = if (awaitingTill) Icons.Default.Visibility else Icons.Default.CheckCircle,
                 contentDescription = null,
-                modifier = Modifier.size(120.dp),
-                tint = MaterialTheme.colorScheme.primary
+                modifier = Modifier.size(100.dp),
+                tint = if (awaitingTill) Color(0xFFFFB300) else Color(0xFF4CAF50)
             )
-            
+
+            if (isTotemMode && orderNumber != null && orderNumber > 0) {
+                Text(
+                    text = t("SENHA #$orderNumber", "ORDER #$orderNumber"),
+                    fontSize = 42.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (orderType == "para_levar") Color(0xFF00ACC1).copy(alpha = 0.25f) else Color(0xFFFF6B35).copy(alpha = 0.25f)
+                ) {
+                    Text(
+                        text = when {
+                            orderType == "para_levar" -> t("PARA LEVAR", "TAKEAWAY")
+                            tableNumber > 0 -> t("COMER AQUI • MESA $tableNumber", "EAT IN • TABLE $tableNumber")
+                            else -> t("COMER AQUI", "EAT IN")
+                        },
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
             Text(
-                text = t("Pedido Enviado!", "Order Sent!"),
+                text = when {
+                    isTotemMode && awaitingTill -> t("Dirija-se ao Caixa para Pagar", "Please Pay at the Till")
+                    isTotemMode -> t("Pagamento com sucesso! Seu pedido está sendo preparado!", "Payment Successful! Your order is being prepared!")
+                    else -> t("Pedido Enviado!", "Order Sent!")
+                },
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
-            
+
             Text(
-                text = t("Acompanhe o status em Meus Pedidos", "Track your order status in My Orders"),
+                text = when {
+                    isTotemMode && awaitingTill -> t(
+                        "Seu pedido só entra em preparo após a confirmação do pagamento no Caixa.",
+                        "Your order will be sent to the kitchen once paid at the Till."
+                    )
+                    isTotemMode && (orderType == "para_levar" || tableNumber <= 0) -> t(
+                        "Aguarde sua senha ser chamada no balcão.",
+                        "Please wait for your order number at the counter."
+                    )
+                    isTotemMode -> t(
+                        "Sente-se na mesa $tableNumber — levaremos seu pedido até você!",
+                        "Please take a seat at table $tableNumber — we'll bring it right over!"
+                    )
+                    else -> t("Acompanhe o status em Meus Pedidos", "Track your order status in My Orders")
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
+
+            if (!loyaltySummary.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF00ACC1).copy(alpha = 0.18f)
+                ) {
+                    Text(
+                        text = loyaltySummary,
+                        color = Color(0xFF80DEEA),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Button(
                 onClick = onBackToMenu,
-                modifier = Modifier.padding(horizontal = 32.dp)
+                modifier = Modifier.padding(horizontal = 32.dp).height(54.dp)
             ) {
-                Text(t("Continuar Pedindo", "Keep Ordering"))
+                Text(
+                    if (isTotemMode) t("Novo Pedido", "Start New Order")
+                    else t("Continuar Pedindo", "Keep Ordering"),
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

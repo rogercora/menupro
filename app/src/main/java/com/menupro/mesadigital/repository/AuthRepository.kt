@@ -90,7 +90,12 @@ class AuthRepository @Inject constructor(
         mensagemRodapeTicket = mensagemRodapeTicket,
         metodosPagamento = metodosPagamento,
         gorjetaPadraoSugerida = gorjetaPadraoSugerida,
-        permiteDescontoMaximoPercentual = permiteDescontoMaximoPercentual
+        permiteDescontoMaximoPercentual = permiteDescontoMaximoPercentual,
+        modoOperacao = modoOperacao,
+        totemPermitirPagarNoCaixa = totemPermitirPagarNoCaixa,
+        totemUsarMesasEatIn = totemUsarMesasEatIn,
+        totemTerminalProvedor = totemTerminalProvedor,
+        totemTerminalId = totemTerminalId
     )
 
     suspend fun isLoggedIn(): Boolean {

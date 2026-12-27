@@ -171,8 +171,15 @@ fun AdminScreen(
     }
 
     // Operational items (quick access)
+    val isTotem = appLocale.isTotemMode
     val operationalItems = listOf(
-        AdminMenuItem(t("Mesa (Cliente)", "Table (Customer)"), t("Pré-visualizar cardápio", "Preview menu"), Icons.Default.TabletAndroid, "mesa_preview", Color(0xFF2196F3)),
+        AdminMenuItem(
+            if (isTotem) t("Totem (Autoatendimento)", "Self-Order Kiosk") else t("Mesa (Cliente)", "Table (Customer)"),
+            if (isTotem) t("Pré-visualizar Totem", "Preview kiosk flow") else t("Pré-visualizar cardápio", "Preview menu"),
+            if (isTotem) Icons.Default.TouchApp else Icons.Default.TabletAndroid,
+            "mesa_preview",
+            if (isTotem) Color(0xFF00ACC1) else Color(0xFF2196F3)
+        ),
         AdminMenuItem(t("Cozinha", "Kitchen"), t("Ver fila de pedidos", "Order queue (KDS)"), Icons.Default.Restaurant, "kitchen", Color(0xFFFF9800)),
         AdminMenuItem(t("Garçom", "Waiter"), t("Visão das mesas", "Floor & tables"), Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
         AdminMenuItem(t("Caixa", "Till"), t("Pagamentos", "Payments & billing"), Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),

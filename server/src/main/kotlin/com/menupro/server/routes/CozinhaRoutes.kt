@@ -72,6 +72,11 @@ fun Route.cozinhaRoutes() {
                             }
                             .orderBy(Pedidos.horaPedido, SortOrder.ASC)
                             .toList()
+                            .filterNot { row ->
+                                // Pay-First Totem gate: never show orders awaiting payment at Till in the kitchen
+                                row[Pedidos.statusPagamento] != "pago" &&
+                                    row[Pedidos.observacoesGerais]?.contains(TOTEM_AWAITING_PAYMENT_TAG) == true
+                            }
 
                         if (pedidoRows.isEmpty()) return@dbQuery emptyList()
 

@@ -80,9 +80,11 @@ fun MenuScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddedMessage by remember { mutableStateOf(false) }
 
-    LaunchedEffect(cartState.tableNumber) {
-        (context as? MainActivity)?.setTableInfo("mesa-${cartState.tableNumber}", cartState.tableNumber)
-        cartViewModel.loadTableOrders()
+    LaunchedEffect(cartState.tableNumber, cartState.isTotemMode) {
+        if (!cartState.isTotemMode && cartState.tableNumber > 0) {
+            (context as? MainActivity)?.setTableInfo("mesa-${cartState.tableNumber}", cartState.tableNumber)
+            cartViewModel.loadTableOrders()
+        }
     }
 
     LaunchedEffect(showAddedMessage) {
@@ -295,10 +297,14 @@ fun MenuScreen(
                             text = t("Cardápio", "Menu"),
                             fontWeight = FontWeight.Bold
                         )
-                        val tableLabel = t("Mesa ${cartState.tableNumber}", "Table ${cartState.tableNumber}")
+                        val tableLabel = if (cartState.isTotemMode) {
+                            com.menupro.mesadigital.ui.i18n.LocalAppLocale.current.nomeEstabelecimento
+                        } else {
+                            t("Mesa ${cartState.tableNumber}", "Table ${cartState.tableNumber}")
+                        }
                         val infoText = buildString {
                             append(tableLabel)
-                            if (cartState.customerName.isNotBlank()) {
+                            if (!cartState.isTotemMode && cartState.customerName.isNotBlank()) {
                                 append(" • ${cartState.customerName}")
                             }
                         }
@@ -330,7 +336,7 @@ fun MenuScreen(
                             Text(t("Fidelidade", "Loyalty"), fontWeight = FontWeight.Bold)
                         }
                     }
-                    if (cartState.openOrderCount > 0) {
+                    if (!cartState.isTotemMode && cartState.openOrderCount > 0) {
                         Button(
                             onClick = { showPayBillDialog = true },
                             colors = ButtonDefaults.buttonColors(
@@ -363,43 +369,64 @@ fun MenuScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    FilledTonalButton(
-                        onClick = { showCallWaiterDialog = true },
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    ) {
-                        Icon(Icons.Default.Notifications, null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(t("Chamar Garçom", "Call Waiter"))
-                    }
-
-                    if (onNavigateToOrders != null) {
-                        FilledTonalButton(
-                            onClick = { onNavigateToOrders.invoke() },
-                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                    if (cartState.isTotemMode) {
+                        Button(
+                            onClick = onNavigateToCart,
+                            modifier = Modifier.fillMaxWidth().height(50.dp)
                         ) {
-                            Icon(Icons.Default.Receipt, null, Modifier.size(20.dp))
+                            Icon(Icons.Default.ShoppingCart, null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(t("Meus Pedidos", "My Orders"))
-                            if (cartState.openOrderCount > 0) {
-                                Spacer(Modifier.width(4.dp))
-                                Badge { Text("${cartState.openOrderCount}") }
+                            Text(
+                                if (cartState.itemCount > 0) {
+                                    t(
+                                        "Ver Carrinho (${cartState.itemCount} • ${formatMoney(cartState.total)})",
+                                        "View Basket (${cartState.itemCount} • ${formatMoney(cartState.total)})"
+                                    )
+                                } else {
+                                    t("Ver Carrinho", "View Basket")
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = { showCallWaiterDialog = true },
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Notifications, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(t("Chamar Garçom", "Call Waiter"))
+                        }
+
+                        if (onNavigateToOrders != null) {
+                            FilledTonalButton(
+                                onClick = { onNavigateToOrders.invoke() },
+                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                            ) {
+                                Icon(Icons.Default.Receipt, null, Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(t("Meus Pedidos", "My Orders"))
+                                if (cartState.openOrderCount > 0) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Badge { Text("${cartState.openOrderCount}") }
+                                }
                             }
                         }
-                    }
 
-                    Button(
-                        onClick = onNavigateToCart,
-                        modifier = Modifier.weight(1f).padding(start = 8.dp)
-                    ) {
-                        Icon(Icons.Default.ShoppingCart, null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (cartState.itemCount > 0) {
-                                t("Ver Carrinho (${cartState.itemCount})", "View Basket (${cartState.itemCount})")
-                            } else {
-                                t("Ver Carrinho", "View Basket")
-                            }
-                        )
+                        Button(
+                            onClick = onNavigateToCart,
+                            modifier = Modifier.weight(1f).padding(start = 8.dp)
+                        ) {
+                            Icon(Icons.Default.ShoppingCart, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (cartState.itemCount > 0) {
+                                    t("Ver Carrinho (${cartState.itemCount})", "View Basket (${cartState.itemCount})")
+                                } else {
+                                    t("Ver Carrinho", "View Basket")
+                                }
+                            )
+                        }
                     }
                 }
             }

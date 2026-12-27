@@ -4,7 +4,9 @@ import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.Auditoria
 import com.menupro.server.database.tables.ItensPedido
 import com.menupro.server.database.tables.Mesas
+import com.menupro.server.database.tables.Pagamentos
 import com.menupro.server.database.tables.Pedidos
+import com.menupro.server.database.tables.PontosCliente
 import com.menupro.server.database.tables.Produtos
 import com.menupro.server.models.*
 import com.menupro.server.plugins.RealtimeEvent
@@ -30,8 +32,19 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
+internal const val TOTEM_AWAITING_PAYMENT_TAG = "[TOTEM_AGUARDANDO_PAGAMENTO]"
+internal const val TOTEM_PAID_TAG = "[TOTEM_PAGO]"
 private val VALID_ORDER_STATUSES = setOf("pendente", "em_preparo", "pronto", "em_entrega", "entregue", "cancelado")
 private val wsOrderJson = Json { ignoreUnknownKeys = true }
+
+private data class CreatedOrderPayload(
+    val pedidoId: UUID,
+    val numeroPedido: Int,
+    val total: BigDecimal,
+    val tipoPedido: String,
+    val awaitingTill: Boolean,
+    val loyalty: LoyaltyAccrualResult? = null
+)
 
 private data class ComputedOrderItem(
     val produtoId: UUID,
@@ -85,19 +98,42 @@ fun Route.pedidosRoutes() {
                         return@post
                     }
 
-                    val origemPedido = if (principal.getPerfil() == "garcom") "tablet_garcom" else "tablet_mesa"
+                    val isTotem = request.fluxoTotem
+                    val normalizedTipo = if (isTotem && request.tipoPedido.trim().lowercase() == "para_levar") "para_levar" else "mesa"
+                    val origemPedido = when {
+                        isTotem -> "balcao"
+                        principal.getPerfil() == "garcom" -> "tablet_garcom"
+                        else -> "tablet_mesa"
+                    }
+                    val totemPayMode = request.pagamentoTotem?.trim()?.lowercase() ?: "pagar_no_caixa"
+                    val isTotemPaidNow = isTotem && totemPayMode == "pago_totem"
                     val canApplyDiscount = principal.getPerfil() in setOf("caixa", "gerente", "admin")
                     val creatorUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
 
                     val result = dbQuery {
-                        // Resolve mesaId within store
+                        val storeSettings = loadStoreSettings(lojaUuid)
+                        if (isTotem && !isTotemPaidNow && !storeSettings.totemPermitirPagarNoCaixa) {
+                            return@dbQuery Result.failure<CreatedOrderPayload>(
+                                IllegalArgumentException("Pagamento no balcão/Till está desativado para o Totem nesta loja")
+                            )
+                        }
+                        if (isTotem && normalizedTipo == "mesa" && storeSettings.totemUsarMesasEatIn &&
+                            request.mesaNumero == null && request.mesaId.isNullOrBlank()
+                        ) {
+                            return@dbQuery Result.failure<CreatedOrderPayload>(
+                                IllegalArgumentException("Informe o número da mesa/placa para Comer Aqui")
+                            )
+                        }
+
+                        // Resolve mesaId within store (only for dine-in / Eat In)
                         val mesaRow = when {
+                            isTotem && normalizedTipo == "para_levar" -> null
                             request.mesaNumero != null -> Mesas.selectAll()
                                 .where { (Mesas.lojaId eq lojaUuid) and (Mesas.numero eq request.mesaNumero) }
                                 .singleOrNull()
                             !request.mesaId.isNullOrBlank() -> {
                                 val parsed = runCatching { UUID.fromString(request.mesaId) }.getOrNull()
-                                    ?: return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                    ?: return@dbQuery Result.failure<CreatedOrderPayload>(
                                         IllegalArgumentException("mesaId inválido")
                                     )
                                 Mesas.selectAll()
@@ -125,7 +161,7 @@ fun Route.pedidosRoutes() {
                         for (item in request.itens) {
                             val prodUuid = UUID.fromString(item.produtoId)
                             val prodRow = produtosMap[prodUuid]
-                                ?: return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                ?: return@dbQuery Result.failure<CreatedOrderPayload>(
                                     IllegalArgumentException("Produto não encontrado ou inativo: ${item.nomeProduto}")
                                 )
 
@@ -147,7 +183,7 @@ fun Route.pedidosRoutes() {
                             for (sel in item.variacoes) {
                                 val match = sel.opcaoId?.takeIf { it.isNotBlank() }?.let { optionsById[it] }
                                     ?: optionsByNames[sel.nomeVariacao.trim().lowercase() to sel.nomeOpcao.trim().lowercase()]
-                                    ?: return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                    ?: return@dbQuery Result.failure<CreatedOrderPayload>(
                                         IllegalArgumentException(
                                             "Opção inválida para ${prodRow[Produtos.nome]}: ${sel.nomeVariacao} - ${sel.nomeOpcao}"
                                         )
@@ -155,7 +191,7 @@ fun Route.pedidosRoutes() {
 
                                 val (variacao, opcao) = match
                                 if (!opcao.disponivel) {
-                                    return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                    return@dbQuery Result.failure<CreatedOrderPayload>(
                                         IllegalArgumentException("Opção indisponível: ${opcao.nomeOpcao}")
                                     )
                                 }
@@ -173,7 +209,7 @@ fun Route.pedidosRoutes() {
                                 v.obrigatorio && v.opcoes.any { it.disponivel } && v.id !in selectedVariationIds
                             }
                             if (missingRequired != null) {
-                                return@dbQuery Result.failure<Triple<UUID, Int, BigDecimal>>(
+                                return@dbQuery Result.failure<CreatedOrderPayload>(
                                     IllegalArgumentException(
                                         "Selecione uma opção obrigatória para '${missingRequired.nomeVariacao}' em ${prodRow[Produtos.nome]}"
                                     )
@@ -205,8 +241,10 @@ fun Route.pedidosRoutes() {
                         val subtotal = computedItems
                             .fold(BigDecimal.ZERO) { acc, it -> acc + it.precoTotal }
                             .setScale(2, RoundingMode.HALF_UP)
-                        val taxaServico = if (request.taxaServico > 0.0) {
+                        val taxaServico = if (!isTotem && request.taxaServico > 0.0) {
                             subtotal.multiply(BigDecimal("0.10")).setScale(2, RoundingMode.HALF_UP)
+                        } else if (isTotem && request.taxaServico > 0.0) {
+                            BigDecimal.valueOf(request.taxaServico).setScale(2, RoundingMode.HALF_UP)
                         } else {
                             BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
                         }
@@ -219,15 +257,34 @@ fun Route.pedidosRoutes() {
 
                         val newPedidoId = UUID.randomUUID()
                         val now = Instant.now()
+                        val formaTotem = when (request.formaPagamentoTotem?.trim()?.lowercase()) {
+                            "credito", "cartao_credito" -> "cartao_credito"
+                            "pix" -> "pix"
+                            "dinheiro" -> "dinheiro"
+                            "voucher" -> "voucher"
+                            else -> "cartao_debito"
+                        }
+                        val baseObs = request.observacoes?.trim()?.takeIf { it.isNotBlank() }
+                        val finalObs = when {
+                            isTotem && isTotemPaidNow -> listOfNotNull(TOTEM_PAID_TAG, baseObs).joinToString("\n")
+                            isTotem && !isTotemPaidNow -> listOfNotNull(TOTEM_AWAITING_PAYMENT_TAG, baseObs).joinToString("\n")
+                            else -> baseObs
+                        }
 
                         val insertedPedido = Pedidos.insert {
                             it[id] = newPedidoId
                             it[lojaId] = lojaUuid
-                            it[tipo] = "mesa"
+                            it[tipo] = normalizedTipo
                             it[origem] = origemPedido
                             it[mesaId] = resolvedMesaId
                             it[clienteNome] = request.clienteNome.trim().ifBlank {
-                                resolvedMesaNumero?.let { n -> "Mesa $n" } ?: "Cliente"
+                                when {
+                                    isTotem && normalizedTipo == "para_levar" -> "Takeaway"
+                                    resolvedMesaNumero != null -> "Mesa $resolvedMesaNumero"
+                                    request.mesaNumero != null -> "Table ${request.mesaNumero}"
+                                    isTotem && normalizedTipo == "mesa" -> "Eat In"
+                                    else -> "Cliente"
+                                }
                             }
                             it[clienteTelefone] = request.clienteTelefone?.takeIf { t -> t.isNotBlank() }
                             it[status] = "pendente"
@@ -236,9 +293,13 @@ fun Route.pedidosRoutes() {
                             it[descontoValor] = desconto
                             it[taxaServicoValor] = taxaServico
                             it[valorTotal] = total
-                            it[observacoesGerais] = request.observacoes?.takeIf { o -> o.isNotBlank() }
-                            it[statusPagamento] = "pendente"
-                            if (principal.getPerfil() != "cliente_mesa") {
+                            it[observacoesGerais] = finalObs
+                            it[statusPagamento] = if (isTotemPaidNow) "pago" else "pendente"
+                            if (isTotemPaidNow) {
+                                it[formaPagamento] = formaTotem
+                                it[pagoEm] = now
+                            }
+                            if (!isTotem && principal.getPerfil() != "cliente_mesa") {
                                 it[garcomResponsavelId] = creatorUuid
                             }
                             it[createdAt] = now
@@ -264,16 +325,71 @@ fun Route.pedidosRoutes() {
                             }
                         }
 
-                        if (resolvedMesaId != null) {
+                        var loyaltyAccrual: LoyaltyAccrualResult? = null
+                        if (isTotemPaidNow) {
+                            Pagamentos.insert {
+                                it[id] = UUID.randomUUID()
+                                it[lojaId] = lojaUuid
+                                it[pedidoId] = newPedidoId
+                                it[nomePagador] = request.clienteNome.trim().takeIf { n -> n.isNotBlank() }
+                                it[forma] = formaTotem
+                                it[valor] = total
+                                it[gorjetaIncluida] = BigDecimal.ZERO
+                                it[valorTotalCobrado] = total
+                                it[status] = "confirmado"
+                                it[caixaResponsavelId] = creatorUuid
+                                it[horaSolicitacao] = now
+                                it[horaConfirmacao] = now
+                                it[createdAt] = now
+                            }
+
+                            val fidQuery = request.fidelidadeCodigo?.trim().orEmpty()
+                            if (fidQuery.length >= 3) {
+                                val fidLower = fidQuery.lowercase()
+                                val fidDigits = fidQuery.filter { it.isDigit() }.takeIf { it.length >= 6 }
+                                val matchCust = PontosCliente.selectAll()
+                                    .where { PontosCliente.lojaId eq lojaUuid }
+                                    .firstOrNull { row ->
+                                        val code = row[PontosCliente.codigoCartao]?.lowercase()
+                                        val email = row[PontosCliente.email]?.lowercase()
+                                        val phoneD = row[PontosCliente.telefone]?.filter { it.isDigit() }?.takeIf { it.length >= 6 }
+                                        code == fidLower || email == fidLower || (fidDigits != null && phoneD == fidDigits)
+                                    }
+                                if (matchCust != null) {
+                                    loyaltyAccrual = creditLoyaltyPointsOnPayment(
+                                        lojaUuid = lojaUuid,
+                                        clienteId = matchCust[PontosCliente.id].value,
+                                        fallbackPhone = null,
+                                        orderId = newPedidoId,
+                                        orderNumber = numeroPedido,
+                                        amountPaid = total,
+                                        operatorUserId = creatorUuid,
+                                        operatorName = "Kiosk"
+                                    )
+                                }
+                            }
+                        }
+
+                        // Table tent numbers in Totem mode do NOT lock waiter table status
+                        if (!isTotem && resolvedMesaId != null) {
                             Mesas.update({ (Mesas.id eq resolvedMesaId) and (Mesas.lojaId eq lojaUuid) }) {
                                 it[status] = "ocupada"
                             }
                         }
 
-                        Result.success(Triple(newPedidoId, numeroPedido, total))
+                        Result.success(
+                            CreatedOrderPayload(
+                                pedidoId = newPedidoId,
+                                numeroPedido = numeroPedido,
+                                total = total,
+                                tipoPedido = normalizedTipo,
+                                awaitingTill = isTotem && !isTotemPaidNow,
+                                loyalty = loyaltyAccrual
+                            )
+                        )
                     }
 
-                    val (pedidoId, numeroPedido, total) = result.getOrElse { err ->
+                    val created = result.getOrElse { err ->
                         call.respond(
                             HttpStatusCode.BadRequest,
                             ApiResponse<Map<String, String>>(success = false, error = err.message ?: "Pedido inválido")
@@ -281,31 +397,74 @@ fun Route.pedidosRoutes() {
                         return@post
                     }
 
-                    RealtimeHub.broadcast(
-                        lojaId = lojaUuid.toString(),
-                        event = RealtimeEvent(
-                            type = "order_created",
+                    if (created.awaitingTill) {
+                        // Notify Till ONLY — kitchen does NOT see this order until paid!
+                        RealtimeHub.broadcast(
                             lojaId = lojaUuid.toString(),
-                            payload = mapOf(
-                                "pedidoId" to pedidoId.toString(),
-                                "numeroPedido" to numeroPedido.toString(),
-                                "mesaNumero" to (request.mesaNumero?.toString() ?: ""),
-                                "status" to "pendente",
-                                "total" to total.toPlainString()
+                            event = RealtimeEvent(
+                                type = "bill_requested",
+                                lojaId = lojaUuid.toString(),
+                                payload = mapOf(
+                                    "pedidoId" to created.pedidoId.toString(),
+                                    "numeroPedido" to created.numeroPedido.toString(),
+                                    "origem" to "totem"
+                                )
                             )
                         )
-                    )
+                    } else {
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(
+                                type = "order_created",
+                                lojaId = lojaUuid.toString(),
+                                payload = mapOf(
+                                    "pedidoId" to created.pedidoId.toString(),
+                                    "numeroPedido" to created.numeroPedido.toString(),
+                                    "mesaNumero" to (request.mesaNumero?.toString() ?: ""),
+                                    "status" to "pendente",
+                                    "total" to created.total.toPlainString()
+                                )
+                            )
+                        )
+                        if (isTotemPaidNow) {
+                            RealtimeHub.broadcast(
+                                lojaId = lojaUuid.toString(),
+                                event = RealtimeEvent(
+                                    type = "payment_registered",
+                                    lojaId = lojaUuid.toString(),
+                                    payload = mapOf(
+                                        "pedidoId" to created.pedidoId.toString(),
+                                        "numeroPedido" to created.numeroPedido.toString(),
+                                        "pedidoQuitado" to "true"
+                                    )
+                                )
+                            )
+                        }
+                    }
+
+                    val responseData = buildMap {
+                        put("pedidoId", created.pedidoId.toString())
+                        put("numeroPedido", created.numeroPedido.toString())
+                        put("total", created.total.toPlainString())
+                        put("tipoPedido", created.tipoPedido)
+                        put("aguardandoPagamentoCaixa", created.awaitingTill.toString())
+                        created.loyalty?.let { loy ->
+                            put("fidelidadeCodigo", loy.codigoCartao)
+                            put("fidelidadePontosGanhos", loy.pontosGanhos.toString())
+                            put("fidelidadeSaldo", loy.novoSaldo.toString())
+                        }
+                    }
 
                     call.respond(
                         HttpStatusCode.Created,
                         ApiResponse(
                             success = true,
-                            data = mapOf(
-                                "pedidoId" to pedidoId.toString(),
-                                "numeroPedido" to numeroPedido.toString(),
-                                "total" to total.toPlainString()
-                            ),
-                            message = "Pedido criado com sucesso!"
+                            data = responseData,
+                            message = if (created.awaitingTill) {
+                                "Pedido #${created.numeroPedido} aguardando pagamento no balcão/Till"
+                            } else {
+                                "Pedido #${created.numeroPedido} criado com sucesso!"
+                            }
                         )
                     )
                 } catch (e: Exception) {

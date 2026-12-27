@@ -90,7 +90,12 @@ data class CriarPedidoRequest(
     val taxaServico: Double = 0.0,
     val desconto: Double = 0.0,
     val total: Double,
-    val observacoes: String? = null
+    val observacoes: String? = null,
+    val tipoPedido: String = "mesa",
+    val fluxoTotem: Boolean = false,
+    val pagamentoTotem: String? = null,
+    val formaPagamentoTotem: String? = null,
+    val fidelidadeCodigo: String? = null
 )
 
 @Serializable

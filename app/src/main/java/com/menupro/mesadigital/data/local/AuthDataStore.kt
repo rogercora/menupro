@@ -3,6 +3,7 @@ package com.menupro.mesadigital.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -40,6 +41,11 @@ class AuthDataStore @Inject constructor(
         private val STORE_METODOS_KEY = stringPreferencesKey("store_metodos_pagamento")
         private val STORE_GORJETA_KEY = intPreferencesKey("store_gorjeta_padrao")
         private val STORE_DESC_MAX_KEY = doublePreferencesKey("store_desconto_max")
+        private val STORE_MODO_OPERACAO_KEY = stringPreferencesKey("store_modo_operacao")
+        private val STORE_TOTEM_PAY_TILL_KEY = booleanPreferencesKey("store_totem_pay_till")
+        private val STORE_TOTEM_USE_TABLES_KEY = booleanPreferencesKey("store_totem_use_tables")
+        private val STORE_TOTEM_TERMINAL_KEY = stringPreferencesKey("store_totem_terminal")
+        private val STORE_TOTEM_TERMINAL_ID_KEY = stringPreferencesKey("store_totem_terminal_id")
     }
     
     // Save auth data after login
@@ -99,6 +105,11 @@ class AuthDataStore @Inject constructor(
             prefs[STORE_METODOS_KEY] = state.metodosPagamento.joinToString(",")
             prefs[STORE_GORJETA_KEY] = state.gorjetaPadraoSugerida
             prefs[STORE_DESC_MAX_KEY] = state.permiteDescontoMaximoPercentual
+            prefs[STORE_MODO_OPERACAO_KEY] = state.modoOperacao
+            prefs[STORE_TOTEM_PAY_TILL_KEY] = state.totemPermitirPagarNoCaixa
+            prefs[STORE_TOTEM_USE_TABLES_KEY] = state.totemUsarMesasEatIn
+            prefs[STORE_TOTEM_TERMINAL_KEY] = state.totemTerminalProvedor
+            prefs[STORE_TOTEM_TERMINAL_ID_KEY] = state.totemTerminalId
         }
     }
 
@@ -118,7 +129,12 @@ class AuthDataStore @Inject constructor(
             mensagemRodapeTicket = prefs[STORE_RODAPE_KEY] ?: "Obrigado pela preferencia!",
             metodosPagamento = methods,
             gorjetaPadraoSugerida = prefs[STORE_GORJETA_KEY] ?: 10,
-            permiteDescontoMaximoPercentual = prefs[STORE_DESC_MAX_KEY] ?: 20.0
+            permiteDescontoMaximoPercentual = prefs[STORE_DESC_MAX_KEY] ?: 20.0,
+            modoOperacao = prefs[STORE_MODO_OPERACAO_KEY] ?: "mesa_pos_pago",
+            totemPermitirPagarNoCaixa = prefs[STORE_TOTEM_PAY_TILL_KEY] ?: true,
+            totemUsarMesasEatIn = prefs[STORE_TOTEM_USE_TABLES_KEY] ?: true,
+            totemTerminalProvedor = prefs[STORE_TOTEM_TERMINAL_KEY] ?: "demo_contactless",
+            totemTerminalId = prefs[STORE_TOTEM_TERMINAL_ID_KEY] ?: ""
         )
     }
     

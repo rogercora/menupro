@@ -109,6 +109,7 @@ data class CaixaPedidoDTO(
     val pagoEm: String? = null,
     val pagamentos: List<PagamentoTransacaoDTO> = emptyList(),
     val pendenciaSemPagamento: Boolean = false,
+    val aguardandoLiberacaoTotem: Boolean = false,
     val mesaOrigemPendencia: Int? = null,
     val observacoes: String? = null
 )
@@ -222,7 +223,8 @@ fun Route.caixaRoutes() {
                                     (Pedidos.statusPagamento eq "pendente") and
                                         (
                                             (Pedidos.status eq "entregue") or
-                                                (Pedidos.observacoesGerais like "%[PENDENCIA_EVASAO%")
+                                                (Pedidos.observacoesGerais like "%[PENDENCIA_EVASAO%") or
+                                                (Pedidos.observacoesGerais like "%$TOTEM_AWAITING_PAYMENT_TAG%")
                                         )
                                 ) or (
                                     (Pedidos.statusPagamento eq "pago") and
@@ -235,7 +237,8 @@ fun Route.caixaRoutes() {
                         } else {
                             query = query.andWhere {
                                 (Pedidos.status eq "entregue") or
-                                    (Pedidos.observacoesGerais like "%[PENDENCIA_EVASAO%")
+                                    (Pedidos.observacoesGerais like "%[PENDENCIA_EVASAO%") or
+                                    (Pedidos.observacoesGerais like "%$TOTEM_AWAITING_PAYMENT_TAG%")
                             }
                         }
 
@@ -315,11 +318,13 @@ fun Route.caixaRoutes() {
                                 pagoEm = row[Pedidos.pagoEm]?.let { horaFmt.format(it) },
                                 pagamentos = paymentDTOs,
                                 pendenciaSemPagamento = walkoutPending,
+                                aguardandoLiberacaoTotem = (statusPag == "pendente" && obs?.contains(TOTEM_AWAITING_PAYMENT_TAG) == true),
                                 mesaOrigemPendencia = exMesaOrigem,
                                 observacoes = obs
                             )
                         }.sortedWith(
                             compareByDescending<CaixaPedidoDTO> { it.pendenciaSemPagamento }
+                                .thenByDescending { it.aguardandoLiberacaoTotem }
                         )
                     }
 
@@ -647,11 +652,22 @@ fun Route.caixaRoutes() {
                         }
 
                         var mesaLiberada = false
+                        var liberadoParaCozinha = false
                         if (pedidoQuitado) {
+                            val wasTotemPending = existingObs?.contains(TOTEM_AWAITING_PAYMENT_TAG) == true
+                            val releasedObs = if (wasTotemPending) {
+                                liberadoParaCozinha = true
+                                val cleaned = existingObs.orEmpty().replace(TOTEM_AWAITING_PAYMENT_TAG, "").trim()
+                                if (cleaned.isBlank()) TOTEM_PAID_TAG else "$TOTEM_PAID_TAG\n$cleaned"
+                            } else null
+
                             Pedidos.update({ (Pedidos.id eq pedidoUuid) and (Pedidos.lojaId eq lojaUuid) }) {
                                 it[statusPagamento] = "pago"
                                 it[formaPagamento] = formaNormalizada
                                 it[pagoEm] = now
+                                if (releasedObs != null) {
+                                    it[observacoesGerais] = releasedObs
+                                }
                             }
 
                             if (mesaId != null) {
@@ -698,6 +714,7 @@ fun Route.caixaRoutes() {
                             put("valorRestante", if (pedidoQuitado) "0.00" else novoRestante.toPlainString())
                             put("pedidoQuitado", pedidoQuitado.toString())
                             put("mesaLiberada", mesaLiberada.toString())
+                            put("liberadoParaCozinha", liberadoParaCozinha.toString())
                             if (loyaltyResult != null) {
                                 put("fidelidadeCodigo", loyaltyResult.codigoCartao)
                                 put("fidelidadePontosGanhos", loyaltyResult.pontosGanhos.toString())
@@ -723,6 +740,21 @@ fun Route.caixaRoutes() {
                             payload = dataMap
                         )
                     )
+                    if (dataMap["liberadoParaCozinha"] == "true") {
+                        RealtimeHub.broadcast(
+                            lojaId = lojaUuid.toString(),
+                            event = RealtimeEvent(
+                                type = "order_created",
+                                lojaId = lojaUuid.toString(),
+                                payload = mapOf(
+                                    "pedidoId" to pedidoUuid.toString(),
+                                    "numeroPedido" to dataMap["numeroPedido"].orEmpty(),
+                                    "mesaNumero" to dataMap["mesaNumero"].orEmpty(),
+                                    "status" to "pendente"
+                                )
+                            )
+                        )
+                    }
 
                     val quitado = dataMap["pedidoQuitado"] == "true"
                     call.respond(

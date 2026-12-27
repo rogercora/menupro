@@ -49,6 +49,11 @@ data class SettingsUiState(
     val metodosPagamento: Set<String> = setOf("pix", "dinheiro", "credito", "debito", "voucher"),
     val gorjetaPadraoSugerida: String = "10",
     val permiteDescontoMaximo: String = "20",
+    val modoOperacao: String = "mesa_pos_pago",
+    val totemPermitirPagarNoCaixa: Boolean = true,
+    val totemUsarMesasEatIn: Boolean = true,
+    val totemTerminalProvedor: String = "demo_contactless",
+    val totemTerminalId: String = "",
     val error: String? = null,
     val successMessage: String? = null
 )
@@ -82,7 +87,12 @@ class SettingsViewModel @Inject constructor(
                     mensagemRodapeTicket = d.mensagemRodapeTicket,
                     metodosPagamento = d.metodosPagamento,
                     gorjetaPadraoSugerida = d.gorjetaPadraoSugerida,
-                    permiteDescontoMaximoPercentual = d.permiteDescontoMaximoPercentual
+                    permiteDescontoMaximoPercentual = d.permiteDescontoMaximoPercentual,
+                    modoOperacao = d.modoOperacao,
+                    totemPermitirPagarNoCaixa = d.totemPermitirPagarNoCaixa,
+                    totemUsarMesasEatIn = d.totemUsarMesasEatIn,
+                    totemTerminalProvedor = d.totemTerminalProvedor,
+                    totemTerminalId = d.totemTerminalId
                 )
                 AppLocaleManager.update(state)
                 authDataStore.saveStoreLocale(state)
@@ -99,7 +109,12 @@ class SettingsViewModel @Inject constructor(
                     gorjetaPadraoSugerida = d.gorjetaPadraoSugerida.toString(),
                     permiteDescontoMaximo = d.permiteDescontoMaximoPercentual.let {
                         if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()
-                    }
+                    },
+                    modoOperacao = d.modoOperacao,
+                    totemPermitirPagarNoCaixa = d.totemPermitirPagarNoCaixa,
+                    totemUsarMesasEatIn = d.totemUsarMesasEatIn,
+                    totemTerminalProvedor = d.totemTerminalProvedor,
+                    totemTerminalId = d.totemTerminalId
                 )
             } else {
                 _uiState.value = _uiState.value.copy(
@@ -165,6 +180,26 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(metodosPagamento = current)
     }
 
+    fun setModoOperacao(mode: String) {
+        _uiState.value = _uiState.value.copy(modoOperacao = mode)
+    }
+
+    fun setTotemPermitirPagarNoCaixa(allow: Boolean) {
+        _uiState.value = _uiState.value.copy(totemPermitirPagarNoCaixa = allow)
+    }
+
+    fun setTotemUsarMesasEatIn(useTables: Boolean) {
+        _uiState.value = _uiState.value.copy(totemUsarMesasEatIn = useTables)
+    }
+
+    fun setTotemTerminalProvedor(provider: String) {
+        _uiState.value = _uiState.value.copy(totemTerminalProvedor = provider)
+    }
+
+    fun setTotemTerminalId(id: String) {
+        _uiState.value = _uiState.value.copy(totemTerminalId = id)
+    }
+
     fun save() {
         val s = _uiState.value
         val tipInt = s.gorjetaPadraoSugerida.toIntOrNull()?.coerceIn(0, 30) ?: 10
@@ -189,7 +224,12 @@ class SettingsViewModel @Inject constructor(
                     fusoHorario = s.fusoHorario,
                     metodosPagamento = s.metodosPagamento.toList(),
                     gorjetaPadraoSugerida = tipInt,
-                    permiteDescontoMaximoPercentual = discDouble
+                    permiteDescontoMaximoPercentual = discDouble,
+                    modoOperacao = s.modoOperacao,
+                    totemPermitirPagarNoCaixa = s.totemPermitirPagarNoCaixa,
+                    totemUsarMesasEatIn = s.totemUsarMesasEatIn,
+                    totemTerminalProvedor = s.totemTerminalProvedor,
+                    totemTerminalId = s.totemTerminalId.trim()
                 )
             )
             if (resp.success && resp.data != null) {
@@ -204,7 +244,12 @@ class SettingsViewModel @Inject constructor(
                     mensagemRodapeTicket = d.mensagemRodapeTicket,
                     metodosPagamento = d.metodosPagamento,
                     gorjetaPadraoSugerida = d.gorjetaPadraoSugerida,
-                    permiteDescontoMaximoPercentual = d.permiteDescontoMaximoPercentual
+                    permiteDescontoMaximoPercentual = d.permiteDescontoMaximoPercentual,
+                    modoOperacao = d.modoOperacao,
+                    totemPermitirPagarNoCaixa = d.totemPermitirPagarNoCaixa,
+                    totemUsarMesasEatIn = d.totemUsarMesasEatIn,
+                    totemTerminalProvedor = d.totemTerminalProvedor,
+                    totemTerminalId = d.totemTerminalId
                 )
                 AppLocaleManager.update(newLocale)
                 authDataStore.saveStoreLocale(newLocale)
@@ -469,6 +514,193 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                             colors = settingsTextFieldColors()
                         )
+                    }
+                }
+            }
+
+            // Payment Methods Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.TouchApp, contentDescription = null, tint = accent)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            t("Modo de Operação da Loja", "Store Operation Mode"),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = Color.White
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val isTable = state.modoOperacao != "totem_pre_pago"
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.setModoOperacao("mesa_pos_pago") },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isTable) accent.copy(alpha = 0.22f) else Color(0xFF2A2A2A),
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (isTable) 2.dp else 1.dp,
+                                if (isTable) accent else Color(0xFF3E3E3E)
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    t("Mesa Pós-Pago", "Table Service (Pay Later)"),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    t(
+                                        "Tablet na mesa acumula pedidos e paga ao final.",
+                                        "Table tablet runs a tab and pays at the end."
+                                    ),
+                                    color = Color.LightGray,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.setModoOperacao("totem_pre_pago") },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (!isTable) Color(0xFF00ACC1).copy(alpha = 0.22f) else Color(0xFF2A2A2A),
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (!isTable) 2.dp else 1.dp,
+                                if (!isTable) Color(0xFF00ACC1) else Color(0xFF3E3E3E)
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    t("Totem Pré-Pago", "Self-Order Kiosk (Pay First)"),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    t(
+                                        "Eat In / Takeaway: só vai para a Cozinha após pagar.",
+                                        "Eat In / Takeaway: sent to Kitchen only after payment."
+                                    ),
+                                    color = Color.LightGray,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.modoOperacao == "totem_pre_pago") {
+                        HorizontalDivider(color = Color(0xFF333333))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    t("Permitir \"Pagar no Caixa\" (Dinheiro)", "Allow \"Pay at Till\" (Cash)"),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    t(
+                                        "Gera senha e só libera na Cozinha quando o operador quitar no Caixa.",
+                                        "Issues an order number and sends to Kitchen once paid at the Till."
+                                    ),
+                                    color = Color.Gray,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Switch(
+                                checked = state.totemPermitirPagarNoCaixa,
+                                onCheckedChange = { viewModel.setTotemPermitirPagarNoCaixa(it) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF4CAF50))
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    t("Pedir nº da mesa/placa no Eat In", "Ask for table / tent number on Eat In"),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    t(
+                                        "Usa automaticamente as mesas ativas cadastradas em Mesas.",
+                                        "Automatically uses active tables configured in Tables."
+                                    ),
+                                    color = Color.Gray,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Switch(
+                                checked = state.totemUsarMesasEatIn,
+                                onCheckedChange = { viewModel.setTotemUsarMesasEatIn(it) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF4CAF50))
+                            )
+                        }
+
+                        Text(
+                            t("Terminal Contactless do Totem:", "Kiosk Contactless Terminal:"),
+                            color = Color.LightGray,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        val providers = listOf(
+                            "demo_contactless" to t("Demo Contactless", "Demo Contactless"),
+                            "sumup" to "SumUp",
+                            "stripe_terminal" to "Stripe Terminal",
+                            "dojo" to "Dojo"
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            providers.forEach { (code, label) ->
+                                val selected = state.totemTerminalProvedor == code
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { viewModel.setTotemTerminalProvedor(code) },
+                                    label = { Text(label, fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Color(0xFF00ACC1).copy(alpha = 0.25f),
+                                        selectedLabelColor = Color.White,
+                                        containerColor = Color(0xFF2A2A2A),
+                                        labelColor = Color.White.copy(alpha = 0.7f)
+                                    )
+                                )
+                            }
+                        }
+
+                        if (state.totemTerminalProvedor != "demo_contactless") {
+                            OutlinedTextField(
+                                value = state.totemTerminalId,
+                                onValueChange = { viewModel.setTotemTerminalId(it) },
+                                label = { Text(t("Terminal ID / Merchant Key", "Terminal ID / Merchant Key")) },
+                                placeholder = { Text("e.g. SUMUP-LON-01") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = settingsTextFieldColors()
+                            )
+                        }
                     }
                 }
             }

@@ -54,6 +54,7 @@ data class CashierOrder(
     val formaPagamento: String? = null,
     val pagamentos: List<CashierPaymentItemApi> = emptyList(),
     val pendenciaSemPagamento: Boolean = false,
+    val aguardandoLiberacaoTotem: Boolean = false,
     val mesaOrigemPendencia: Int? = null,
     val observacoes: String? = null
 )
@@ -416,6 +417,30 @@ private fun OrderCard(
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = t("SEM PAGAMENTO", "UNPAID"),
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else if (order.aguardandoLiberacaoTotem && !isPaid) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFF00ACC1)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.TouchApp,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = t("TOTEM • Pagar p/ Cozinha", "KIOSK • Pay for Kitchen"),
                             color = Color.White,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold

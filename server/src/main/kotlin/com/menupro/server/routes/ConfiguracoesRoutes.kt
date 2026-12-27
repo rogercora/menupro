@@ -37,8 +37,11 @@ import java.time.ZoneId
 import java.util.UUID
 
 private const val REGION_JSON_KEY = "regiao"
+private const val OPERATION_JSON_KEY = "operacao"
 private val configJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 private val VALID_COUNTRIES = setOf("BR", "UK")
+private val VALID_OPERATION_MODES = setOf("mesa_pos_pago", "totem_pre_pago")
+private val VALID_TERMINAL_PROVIDERS = setOf("demo_contactless", "sumup", "stripe_terminal", "dojo")
 private val VALID_PAYMENT_METHODS = setOf("pix", "dinheiro", "credito", "debito", "voucher")
 private val DEFAULT_BR_METHODS = listOf("pix", "dinheiro", "credito", "debito", "voucher")
 private val DEFAULT_UK_METHODS = listOf("credito", "debito", "dinheiro", "voucher")
@@ -54,7 +57,12 @@ data class StoreSettingsDTO(
     val fusoHorario: String = "America/Sao_Paulo",
     val metodosPagamento: List<String> = DEFAULT_BR_METHODS,
     val gorjetaPadraoSugerida: Int = 10,
-    val permiteDescontoMaximoPercentual: Double = 20.0
+    val permiteDescontoMaximoPercentual: Double = 20.0,
+    val modoOperacao: String = "mesa_pos_pago",
+    val totemPermitirPagarNoCaixa: Boolean = true,
+    val totemUsarMesasEatIn: Boolean = true,
+    val totemTerminalProvedor: String = "demo_contactless",
+    val totemTerminalId: String = ""
 )
 
 @Serializable
@@ -68,7 +76,12 @@ data class UpdateStoreSettingsRequest(
     val fusoHorario: String? = null,
     val metodosPagamento: List<String>? = null,
     val gorjetaPadraoSugerida: Int? = null,
-    val permiteDescontoMaximoPercentual: Double? = null
+    val permiteDescontoMaximoPercentual: Double? = null,
+    val modoOperacao: String? = null,
+    val totemPermitirPagarNoCaixa: Boolean? = null,
+    val totemUsarMesasEatIn: Boolean? = null,
+    val totemTerminalProvedor: String? = null,
+    val totemTerminalId: String? = null
 )
 
 private fun parseConfigJsonObject(raw: String?): JsonObject {
@@ -167,6 +180,19 @@ fun loadStoreSettings(lojaUuid: UUID): StoreSettingsDTO {
     val gorjetaPadrao = cfgRow?.get(ConfiguracoesSistema.gorjetaPadraoSugerida) ?: 10
     val descontoMax = cfgRow?.get(ConfiguracoesSistema.permiteDescontoMaximoPercentual)?.toDouble() ?: 20.0
 
+    val opObj = rootObj[OPERATION_JSON_KEY]?.let {
+        runCatching { it.jsonObject }.getOrNull()
+    }
+    val modoOperacao = opObj?.get("modo_operacao")?.jsonPrimitive?.contentOrNull?.lowercase()
+        ?.takeIf { it in VALID_OPERATION_MODES } ?: "mesa_pos_pago"
+    val permitirPagarNoCaixa = opObj?.get("totem_permitir_pagar_no_caixa")?.jsonPrimitive?.contentOrNull
+        ?.toBooleanStrictOrNull() ?: true
+    val usarMesasEatIn = opObj?.get("totem_usar_mesas_eat_in")?.jsonPrimitive?.contentOrNull
+        ?.toBooleanStrictOrNull() ?: true
+    val terminalProvedor = opObj?.get("totem_terminal_provedor")?.jsonPrimitive?.contentOrNull?.lowercase()
+        ?.takeIf { it in VALID_TERMINAL_PROVIDERS } ?: "demo_contactless"
+    val terminalId = opObj?.get("totem_terminal_id")?.jsonPrimitive?.contentOrNull.orEmpty()
+
     return StoreSettingsDTO(
         nomeEstabelecimento = nomeEstabelecimento,
         mensagemRodapeTicket = mensagemRodape,
@@ -177,7 +203,12 @@ fun loadStoreSettings(lojaUuid: UUID): StoreSettingsDTO {
         fusoHorario = fusoHorario,
         metodosPagamento = metodosPagamento,
         gorjetaPadraoSugerida = gorjetaPadrao,
-        permiteDescontoMaximoPercentual = descontoMax
+        permiteDescontoMaximoPercentual = descontoMax,
+        modoOperacao = modoOperacao,
+        totemPermitirPagarNoCaixa = permitirPagarNoCaixa,
+        totemUsarMesasEatIn = usarMesasEatIn,
+        totemTerminalProvedor = terminalProvedor,
+        totemTerminalId = terminalId
     )
 }
 
@@ -283,7 +314,25 @@ fun Route.configuracoesRoutes() {
                         val targetRodape = req.mensagemRodapeTicket?.trim()?.takeIf { it.isNotBlank() }
                             ?: if (countryChanged) preset.mensagemRodapeTicket else current.mensagemRodapeTicket
 
-                        // CRITICAL: Merge only "regiao" inside integracoes_json to preserve other keys
+                        val targetModoOperacao = req.modoOperacao?.trim()?.lowercase() ?: current.modoOperacao
+                        if (targetModoOperacao !in VALID_OPERATION_MODES) {
+                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "Modo de operação inválido. Use mesa_pos_pago ou totem_pre_pago."
+                            )
+                        }
+                        val targetPermitirCaixa = req.totemPermitirPagarNoCaixa ?: current.totemPermitirPagarNoCaixa
+                        val targetUsarMesasEatIn = req.totemUsarMesasEatIn ?: current.totemUsarMesasEatIn
+                        val targetTerminalProvedor = req.totemTerminalProvedor?.trim()?.lowercase() ?: current.totemTerminalProvedor
+                        if (targetTerminalProvedor !in VALID_TERMINAL_PROVIDERS) {
+                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "Provedor de terminal inválido."
+                            )
+                        }
+                        val targetTerminalId = req.totemTerminalId?.trim() ?: current.totemTerminalId
+
+                        // CRITICAL: Merge only "regiao" and "operacao" inside integracoes_json to preserve other keys
                         val existing = ConfiguracoesSistema.selectAll()
                             .where { ConfiguracoesSistema.lojaId eq lojaUuid }
                             .singleOrNull()
@@ -298,6 +347,14 @@ fun Route.configuracoesRoutes() {
                             "metodos_pagamento" to JsonArray(targetMethods.map { JsonPrimitive(it) })
                         )
                         merged[REGION_JSON_KEY] = JsonObject(regionMap)
+                        val operationMap = linkedMapOf<String, JsonElement>(
+                            "modo_operacao" to JsonPrimitive(targetModoOperacao),
+                            "totem_permitir_pagar_no_caixa" to JsonPrimitive(targetPermitirCaixa),
+                            "totem_usar_mesas_eat_in" to JsonPrimitive(targetUsarMesasEatIn),
+                            "totem_terminal_provedor" to JsonPrimitive(targetTerminalProvedor),
+                            "totem_terminal_id" to JsonPrimitive(targetTerminalId)
+                        )
+                        merged[OPERATION_JSON_KEY] = JsonObject(operationMap)
                         val serialized = configJson.encodeToString(JsonObject(merged))
                         val now = Instant.now()
                         val maxDiscBd = BigDecimal.valueOf(targetMaxDiscount).setScale(2, RoundingMode.HALF_UP)
@@ -340,7 +397,7 @@ fun Route.configuracoesRoutes() {
                             it[usuarioId] = userUuid
                             it[usuarioNome] = principal.getNome()
                             it[perfilUsuario] = principal.getPerfil()
-                            it[descricao] = "Configurações atualizadas: $targetPais ($targetIdioma / $targetMoeda / $targetFuso)"
+                            it[descricao] = "Configurações atualizadas: $targetPais ($targetIdioma / $targetMoeda / $targetFuso / $targetModoOperacao)"
                             it[createdAt] = now
                         }
 
@@ -354,7 +411,12 @@ fun Route.configuracoesRoutes() {
                             fusoHorario = targetFuso,
                             metodosPagamento = targetMethods,
                             gorjetaPadraoSugerida = targetTip,
-                            permiteDescontoMaximoPercentual = maxDiscBd.toDouble()
+                            permiteDescontoMaximoPercentual = maxDiscBd.toDouble(),
+                            modoOperacao = targetModoOperacao,
+                            totemPermitirPagarNoCaixa = targetPermitirCaixa,
+                            totemUsarMesasEatIn = targetUsarMesasEatIn,
+                            totemTerminalProvedor = targetTerminalProvedor,
+                            totemTerminalId = targetTerminalId
                         )
                         HttpStatusCode.OK to ApiResponse(
                             success = true,
@@ -374,7 +436,8 @@ fun Route.configuracoesRoutes() {
                                     "pais" to d.pais,
                                     "idioma" to d.idioma,
                                     "moeda" to d.moeda,
-                                    "simboloMoeda" to d.simboloMoeda
+                                    "simboloMoeda" to d.simboloMoeda,
+                                    "modoOperacao" to d.modoOperacao
                                 )
                             ),
                             targetRoles = null

@@ -223,6 +223,7 @@ class CashierViewModel @Inject constructor(
                             formaPagamento = order.formaPagamento,
                             pagamentos = order.pagamentos,
                             pendenciaSemPagamento = order.pendenciaSemPagamento,
+                            aguardandoLiberacaoTotem = order.aguardandoLiberacaoTotem,
                             mesaOrigemPendencia = order.mesaOrigemPendencia,
                             observacoes = order.observacoes
                         )
@@ -230,7 +231,10 @@ class CashierViewModel @Inject constructor(
 
                     val pending = allOrders
                         .filter { it.status == "pendente" }
-                        .sortedByDescending { it.pendenciaSemPagamento }
+                        .sortedWith(
+                            compareByDescending<CashierOrder> { it.pendenciaSemPagamento }
+                                .thenByDescending { it.aguardandoLiberacaoTotem }
+                        )
                     val paid = allOrders.filter { it.status == "pago" }
                     val totalToday = paid.sumOf { it.total }
                     val refreshedSelected = keepSelectedId?.let { id ->

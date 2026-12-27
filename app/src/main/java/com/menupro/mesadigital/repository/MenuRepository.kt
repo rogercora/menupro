@@ -17,6 +17,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
+data class OrderCreationResult(
+    val pedidoId: String,
+    val numeroPedido: Int = 0,
+    val awaitingTill: Boolean = false,
+    val loyaltyCode: String? = null,
+    val loyaltyEarned: Int? = null,
+    val loyaltyBalance: Int? = null
+)
+
 class MenuRepository @Inject constructor(
     private val apiClient: ApiClient,
     private val menuDao: MenuDao,
@@ -61,8 +70,43 @@ class MenuRepository @Inject constructor(
         subtotal: Double,
         serviceFee: Double,
         total: Double,
-        observacoes: String? = null
+        observacoes: String? = null,
+        tipoPedido: String = "mesa",
+        fluxoTotem: Boolean = false,
+        pagamentoTotem: String? = null,
+        formaPagamentoTotem: String? = null,
+        fidelidadeCodigo: String? = null
     ): Result<String> {
+        return createOrderDetailed(
+            clienteNome = clienteNome,
+            mesaNumero = mesaNumero,
+            items = items,
+            subtotal = subtotal,
+            serviceFee = serviceFee,
+            total = total,
+            observacoes = observacoes,
+            tipoPedido = tipoPedido,
+            fluxoTotem = fluxoTotem,
+            pagamentoTotem = pagamentoTotem,
+            formaPagamentoTotem = formaPagamentoTotem,
+            fidelidadeCodigo = fidelidadeCodigo
+        ).map { it.pedidoId }
+    }
+
+    suspend fun createOrderDetailed(
+        clienteNome: String,
+        mesaNumero: Int?,
+        items: List<CartItem>,
+        subtotal: Double,
+        serviceFee: Double,
+        total: Double,
+        observacoes: String? = null,
+        tipoPedido: String = "mesa",
+        fluxoTotem: Boolean = false,
+        pagamentoTotem: String? = null,
+        formaPagamentoTotem: String? = null,
+        fidelidadeCodigo: String? = null
+    ): Result<OrderCreationResult> {
         val request = CriarPedidoRequest(
             clienteNome = clienteNome,
             mesaNumero = mesaNumero,
@@ -89,14 +133,37 @@ class MenuRepository @Inject constructor(
             subtotal = subtotal,
             taxaServico = serviceFee,
             total = total,
-            observacoes = observacoes
+            observacoes = observacoes,
+            tipoPedido = tipoPedido,
+            fluxoTotem = fluxoTotem,
+            pagamentoTotem = pagamentoTotem,
+            formaPagamentoTotem = formaPagamentoTotem,
+            fidelidadeCodigo = fidelidadeCodigo
         )
 
         val response = apiClient.createOrder(request)
         return if (response.success && response.data != null) {
-            Result.success(response.data["pedidoId"] ?: "")
+            Result.success(
+                OrderCreationResult(
+                    pedidoId = response.data["pedidoId"] ?: "",
+                    numeroPedido = response.data["numeroPedido"]?.toIntOrNull() ?: 0,
+                    awaitingTill = response.data["aguardandoPagamentoCaixa"] == "true",
+                    loyaltyCode = response.data["fidelidadeCodigo"],
+                    loyaltyEarned = response.data["fidelidadePontosGanhos"]?.toIntOrNull(),
+                    loyaltyBalance = response.data["fidelidadeSaldo"]?.toIntOrNull()
+                )
+            )
         } else {
             Result.failure(Exception(response.error ?: "Falha ao enviar pedido"))
+        }
+    }
+
+    suspend fun getActiveTableNumbers(): List<Int> {
+        val response = apiClient.getTables()
+        return if (response.success && response.data != null) {
+            response.data.filter { it.ativa }.map { it.numero }.sorted()
+        } else {
+            emptyList()
         }
     }
 
