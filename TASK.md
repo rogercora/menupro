@@ -20,9 +20,9 @@ Documento vivo com todas as decisões combinadas e o progresso das 7 etapas do p
 
 ## Próxima Sessão (Ao Retornar)
 
-- [ ] **1. Testar Modo Totem / Balcão Pré-Pago (`London Met` ou Brasil):** em **Configurações**, mudar **Modo de Operação** para **`Totem Pré-Pago`**, abrir **Totem (Autoatendimento)** no Admin e testar **Eat In** (mesa obrigatória), **Takeaway**, **Pagar Agora (Demo Contactless)** e **Pagar no Till**.
-- [ ] **2. Próximo passo — C: Etapa 6 (Segurança SaaS & Nuvem):** ativar **Supabase RLS**, blindar `JWT_SECRET` / `login` rate limit / CORS / HTTPS release e preparar deploy Docker do Ktor 24h na nuvem.
-- [ ] **3. Preparar a demo no Galaxy Tab S10 Ultra:** instalar o APK no tablet físico e conectar ao servidor via IP da rede Wi-Fi (ou `./scripts/start-tunnel.sh`) pelo botão **Server URL** (engrenagem) na tela de Login.
+- [ ] **1. Auditoria de Pedidos Cancelados (`Pedidos (Admin)`):** devolver `motivoCancelamento`, `canceladoPorNome`, `canceladoPorPerfil` e `canceladoEm` em `GET /api/pedidos` (`PedidosRoutes.kt` + `DTOs.kt`, usando o fuso da loja) e exibir o quadro vermelho de cancelamento no card e no modal (`OrdersManagementScreen.kt`, bilíngue PT-BR/EN-GB + rolagem) — opcionalmente incluir também nos Relatórios — e recompilar `app-debug.apk`.
+- [ ] **2. Concluir teste no Galaxy Tab S10 Ultra (Wi-Fi):** validar `curl http://localhost:8080/health` no MacBook, liberar porta `8080` no firewall (`sudo ufw allow 8080/tcp`) se necessário e conectar o tablet em `http://192.168.1.83:8080` (ou `./scripts/start-tunnel.sh`).
+- [ ] **3. Próximo passo — C: Etapa 6 (Segurança SaaS & Nuvem):** 6A (Supabase RLS, `JWT_SECRET` estrito, rate limit no login, CORS, HTTPS/Keystore release, testes multi-tenant) e 6B (Docker 24h na nuvem + upload de fotos no Supabase Storage).
 
 ---
 
