@@ -1,0 +1,1192 @@
+package com.menupro.mesadigital.ui.admin
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.network.RelatorioBreakdownApi
+import com.menupro.mesadigital.network.RelatorioCategoriaApi
+import com.menupro.mesadigital.network.RelatorioCompletoApi
+import com.menupro.mesadigital.network.RelatorioEquipeApi
+import com.menupro.mesadigital.network.RelatorioOperacaoApi
+import com.menupro.mesadigital.network.RelatorioProdutoApi
+import com.menupro.mesadigital.network.RelatorioSerieDiariaApi
+import com.menupro.mesadigital.network.RelatorioStaffApi
+import com.menupro.mesadigital.printer.EscPosBuilder
+import com.menupro.mesadigital.printer.EscPosDocument
+import com.menupro.mesadigital.printer.PrintResult
+import com.menupro.mesadigital.printer.PrinterConfig
+import com.menupro.mesadigital.printer.ReportBreakdownLine
+import com.menupro.mesadigital.printer.ThermalPrinterManager
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.t
+import com.menupro.mesadigital.ui.printer.PrintPreviewDialog
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+private val AccentOrange = Color(0xFFFF6B35)
+private val CardBg = Color(0xFF222222)
+private val TrackBg = Color(0xFF333333)
+private val GreenOk = Color(0xFF4CAF50)
+private val BlueInfo = Color(0xFF2196F3)
+private val AmberWarn = Color(0xFFFFB300)
+private val RedAlert = Color(0xFFEF5350)
+private val TealAccent = Color(0xFF00BCD4)
+
+data class ReportsUiState(
+    val isLoading: Boolean = false,
+    val selectedPeriodo: String = "hoje",
+    val selectedTab: Int = 0,
+    val report: RelatorioCompletoApi? = null,
+    val printerConfig: PrinterConfig = PrinterConfig(),
+    val previewDocument: EscPosDocument? = null,
+    val isPrinting: Boolean = false,
+    val printStatusMessage: String? = null,
+    val error: String? = null
+)
+
+@HiltViewModel
+class ReportsViewModel @Inject constructor(
+    private val apiClient: ApiClient,
+    private val realtimeClient: RealtimeClient,
+    private val printerManager: ThermalPrinterManager
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(ReportsUiState())
+    val uiState: StateFlow<ReportsUiState> = _uiState.asStateFlow()
+
+    init {
+        loadReport("hoje")
+        viewModelScope.launch {
+            printerManager.preferences.configFlow.collect { cfg ->
+                _uiState.value = _uiState.value.copy(printerConfig = cfg)
+            }
+        }
+        viewModelScope.launch {
+            realtimeClient.events.collect { event ->
+                if (
+                    _uiState.value.selectedPeriodo == "hoje" &&
+                    event.type in setOf(
+                        "payment_registered",
+                        "order_created",
+                        "order_status_updated",
+                        "day_closed"
+                    )
+                ) {
+                    loadReport("hoje", showSpinner = false)
+                }
+            }
+        }
+    }
+
+    fun selectTab(index: Int) {
+        _uiState.value = _uiState.value.copy(selectedTab = index)
+    }
+
+    fun loadReport(periodo: String = _uiState.value.selectedPeriodo, showSpinner: Boolean = true) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isLoading = showSpinner,
+                selectedPeriodo = periodo,
+                error = null
+            )
+            val resp = apiClient.getCompleteReport(periodo)
+            if (resp.success && resp.data != null) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    report = resp.data
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = resp.error ?: AppLocaleManager.t(
+                        "Erro ao carregar relatórios",
+                        "Failed to load reports"
+                    )
+                )
+            }
+        }
+    }
+
+    private fun periodLabel(code: String): String = when (code) {
+        "hoje" -> AppLocaleManager.t("Hoje", "Today")
+        "7d" -> AppLocaleManager.t("7 dias", "7 days")
+        "30d" -> AppLocaleManager.t("30 dias", "30 days")
+        "mes_anterior" -> AppLocaleManager.t("Mês Anterior", "Last Month")
+        "todos" -> AppLocaleManager.t("Todos", "All Time")
+        else -> code
+    }
+
+    private fun channelLabel(code: String): String = when (code.lowercase()) {
+        "mesa" -> AppLocaleManager.t("Mesa", "Table")
+        "para_levar" -> AppLocaleManager.t("Para Levar", "Takeaway")
+        "delivery" -> "Delivery"
+        else -> code.replaceFirstChar { it.uppercase() }
+    }
+
+    fun openPrintSummary() {
+        val r = _uiState.value.report ?: return
+        val enabledMethods = AppLocaleManager.current.metodosPagamento
+            .map { it.trim().lowercase() }
+            .toSet()
+
+        val paymentLines = r.porFormaPagamento
+            .filter { row ->
+                val code = row.codigo.trim().lowercase()
+                code != "pix" || "pix" in enabledMethods || row.valor > 0.0
+            }
+            .map { row ->
+                ReportBreakdownLine(
+                    label = AppLocaleManager.paymentMethodLabel(row.codigo),
+                    count = row.quantidade,
+                    amount = row.valor
+                )
+            }
+
+        val channelLines = r.porCanal.map { row ->
+            ReportBreakdownLine(
+                label = channelLabel(row.codigo),
+                count = row.quantidade,
+                amount = row.valor
+            )
+        }
+
+        val topProducts = r.topProdutos.take(10).map { prod ->
+            ReportBreakdownLine(
+                label = prod.nome,
+                count = prod.quantidade,
+                amount = prod.receita
+            )
+        }
+
+        val doc = EscPosBuilder.buildPeriodSummaryReport(
+            config = _uiState.value.printerConfig,
+            periodLabel = periodLabel(r.periodo),
+            dateRangeLabel = "${r.dataInicioLabel} - ${r.dataFimLabel}",
+            grossSales = r.resumo.faturamentoBruto,
+            discounts = r.resumo.totalDescontos,
+            netSales = r.resumo.faturamentoLiquido,
+            serviceCharge = r.resumo.totalTaxasServico,
+            deliveryFees = r.resumo.totalTaxasEntrega,
+            tipsTotal = r.resumo.totalGorjetas,
+            paidOrders = r.resumo.pedidosPagos,
+            averageTicket = r.resumo.ticketMedio,
+            cancelledOrders = r.resumo.pedidosCancelados,
+            walkoutLossesCount = r.resumo.evasoesPerdasCount,
+            walkoutLossesAmount = r.resumo.evasoesPerdasValor,
+            paymentLines = paymentLines,
+            channelLines = channelLines,
+            topProducts = topProducts
+        )
+
+        _uiState.value = _uiState.value.copy(
+            previewDocument = doc,
+            printStatusMessage = null
+        )
+    }
+
+    fun printCurrentDocument() {
+        val doc = _uiState.value.previewDocument ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isPrinting = true, printStatusMessage = null)
+            val msg = when (val res = printerManager.printDocument(doc)) {
+                is PrintResult.Success -> res.message
+                is PrintResult.PreviewOnly -> res.message
+                is PrintResult.Failure -> res.error
+            }
+            _uiState.value = _uiState.value.copy(isPrinting = false, printStatusMessage = msg)
+        }
+    }
+
+    fun dismissPreview() {
+        _uiState.value = _uiState.value.copy(previewDocument = null, printStatusMessage = null)
+    }
+
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(error = null)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReportsScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: ReportsViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.error) {
+        uiState.error?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearError()
+        }
+    }
+
+    val periodos = listOf(
+        "hoje" to t("Hoje", "Today"),
+        "7d" to t("7 dias", "7 days"),
+        "30d" to t("30 dias", "30 days"),
+        "mes_anterior" to t("Mês Anterior", "Last Month"),
+        "todos" to t("Todos", "All Time")
+    )
+
+    val tabs = listOf(
+        t("Resumo", "Overview"),
+        t("Produtos", "Menu"),
+        t("Equipe", "Staff"),
+        t("Operação", "Operations")
+    )
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(t("Relatórios", "Reports"), fontWeight = FontWeight.Bold)
+                        val subtitle = uiState.report?.let { r ->
+                            "${r.dataInicioLabel} – ${r.dataFimLabel}"
+                        } ?: t("Análise gerencial", "Management analytics")
+                        Text(subtitle, fontSize = 12.sp, color = Color.Gray)
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = t("Voltar", "Back"),
+                            tint = Color.White
+                        )
+                    }
+                },
+                actions = {
+                    Button(
+                        onClick = { viewModel.openPrintSummary() },
+                        enabled = uiState.report != null && !uiState.isLoading,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AccentOrange,
+                            disabledContainerColor = Color(0xFF3A3A3A)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Print,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = Color.White
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            t("Imprimir X/Z", "Print X/Z"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    IconButton(onClick = { viewModel.loadReport() }) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = t("Atualizar", "Refresh"),
+                            tint = Color.White
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF1A1A1A),
+                    titleContentColor = Color.White
+                )
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xFF1A1A1A), Color(0xFF121212))))
+                .padding(padding)
+        ) {
+            // Period filter chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                periodos.forEach { (code, label) ->
+                    val selected = uiState.selectedPeriodo == code
+                    FilterChip(
+                        selected = selected,
+                        onClick = { viewModel.loadReport(code) },
+                        label = {
+                            Text(
+                                label,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) Color.White else Color.LightGray
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AccentOrange,
+                            containerColor = CardBg
+                        )
+                    )
+                }
+            }
+
+            // Tab row
+            TabRow(
+                selectedTabIndex = uiState.selectedTab,
+                containerColor = Color(0xFF1A1A1A),
+                contentColor = AccentOrange
+            ) {
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = uiState.selectedTab == index,
+                        onClick = { viewModel.selectTab(index) },
+                        text = {
+                            Text(
+                                title,
+                                fontWeight = if (uiState.selectedTab == index) FontWeight.Bold else FontWeight.Normal,
+                                color = if (uiState.selectedTab == index) AccentOrange else Color.LightGray,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+            }
+
+            when {
+                uiState.isLoading && uiState.report == null -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = AccentOrange)
+                    }
+                }
+                uiState.report == null -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.BarChart, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(48.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                t("Nenhum dado disponível.", "No report data available."),
+                                color = Color.Gray
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                onClick = { viewModel.loadReport() },
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
+                            ) {
+                                Text(t("Tentar novamente", "Try again"), color = Color.White)
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val report = uiState.report!!
+                    if (uiState.isLoading) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = AccentOrange,
+                            trackColor = TrackBg
+                        )
+                    }
+                    when (uiState.selectedTab) {
+                        0 -> OverviewTab(report)
+                        1 -> ProductsTab(report)
+                        2 -> StaffTab(report.equipe)
+                        3 -> OperationsTab(report.operacao)
+                    }
+                }
+            }
+        }
+    }
+
+    uiState.previewDocument?.let { doc ->
+        PrintPreviewDialog(
+            document = doc,
+            config = uiState.printerConfig,
+            isPrinting = uiState.isPrinting,
+            statusMessage = uiState.printStatusMessage,
+            onPrint = { viewModel.printCurrentDocument() },
+            onDismiss = { viewModel.dismissPreview() }
+        )
+    }
+}
+
+@Composable
+private fun OverviewTab(report: RelatorioCompletoApi) {
+    val r = report.resumo
+    val appLocale = LocalAppLocale.current
+    val enabledMethods = remember(appLocale.metodosPagamento) {
+        appLocale.metodosPagamento.map { it.trim().lowercase() }.toSet()
+    }
+    val visiblePaymentMethods = remember(report.porFormaPagamento, enabledMethods) {
+        report.porFormaPagamento.filter { row ->
+            val code = row.codigo.trim().lowercase()
+            code != "pix" || "pix" in enabledMethods || row.valor > 0.0
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // KPI Grid — 2 rows x 3 cards
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ReportKpiCard(
+                    label = t("Faturamento", "Net Revenue"),
+                    value = formatMoney(r.faturamentoLiquido),
+                    subtitle = t("Bruto: ${formatMoney(r.faturamentoBruto)}", "Gross: ${formatMoney(r.faturamentoBruto)}"),
+                    icon = Icons.Default.AttachMoney,
+                    color = GreenOk,
+                    modifier = Modifier.weight(1f)
+                )
+                ReportKpiCard(
+                    label = t("Pedidos Pagos", "Paid Orders"),
+                    value = r.pedidosPagos.toString(),
+                    subtitle = t("${r.pedidosPendentes} pendente(s)", "${r.pedidosPendentes} pending"),
+                    icon = Icons.Default.ReceiptLong,
+                    color = BlueInfo,
+                    modifier = Modifier.weight(1f)
+                )
+                ReportKpiCard(
+                    label = t("Ticket Médio", "Average Ticket"),
+                    value = formatMoney(r.ticketMedio),
+                    subtitle = t("${r.totalPedidos} ativos", "${r.totalPedidos} active"),
+                    icon = Icons.Default.TrendingUp,
+                    color = AccentOrange,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ReportKpiCard(
+                    label = t("Gorjetas", "Tips"),
+                    value = formatMoney(r.totalGorjetas),
+                    subtitle = t("Taxa serv.: ${formatMoney(r.totalTaxasServico)}", "Service: ${formatMoney(r.totalTaxasServico)}"),
+                    icon = Icons.Default.VolunteerActivism,
+                    color = TealAccent,
+                    modifier = Modifier.weight(1f)
+                )
+                ReportKpiCard(
+                    label = t("Descontos", "Discounts"),
+                    value = formatMoney(r.totalDescontos),
+                    subtitle = t("Recebido: ${formatMoney(r.totalRecebido)}", "Received: ${formatMoney(r.totalRecebido)}"),
+                    icon = Icons.Default.Percent,
+                    color = AmberWarn,
+                    modifier = Modifier.weight(1f)
+                )
+                ReportKpiCard(
+                    label = t("Cancelados / Perdas", "Cancelled / Losses"),
+                    value = "${r.pedidosCancelados} / ${r.evasoesPerdasCount}",
+                    subtitle = formatMoney(r.valorCancelados + r.evasoesPerdasValor),
+                    icon = Icons.Default.Warning,
+                    color = RedAlert,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Payment Methods breakdown
+        item {
+            SectionCard(title = t("Por Forma de Pagamento", "Payment Methods"), icon = Icons.Default.Payment) {
+                if (visiblePaymentMethods.isEmpty()) {
+                    EmptySectionHint(t("Nenhum pagamento confirmado no período.", "No confirmed payments in this period."))
+                } else {
+                    visiblePaymentMethods.forEachIndexed { idx, row ->
+                        BreakdownBarRow(
+                            label = AppLocaleManager.paymentMethodLabel(row.codigo, appLocale.isEnglish),
+                            countText = t("${row.quantidade} pag.", "${row.quantidade} txn"),
+                            valueText = formatMoney(row.valor),
+                            percent = row.percentual,
+                            color = methodColor(row.codigo, idx)
+                        )
+                        if (idx < visiblePaymentMethods.lastIndex) Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+        }
+
+        // Channel breakdown
+        item {
+            SectionCard(title = t("Por Canal de Venda", "Sales Channels"), icon = Icons.Default.Storefront) {
+                if (report.porCanal.isEmpty()) {
+                    EmptySectionHint(t("Nenhum pedido ativo no período.", "No active orders in this period."))
+                } else {
+                    report.porCanal.forEachIndexed { idx, row ->
+                        val chLabel = when (row.codigo.lowercase()) {
+                            "mesa" -> t("Mesa", "Table")
+                            "para_levar" -> t("Para Levar", "Takeaway")
+                            "delivery" -> "Delivery"
+                            else -> row.codigo.replaceFirstChar { it.uppercase() }
+                        }
+                        val chColor = when (row.codigo.lowercase()) {
+                            "mesa" -> BlueInfo
+                            "para_levar" -> AmberWarn
+                            "delivery" -> AccentOrange
+                            else -> TealAccent
+                        }
+                        BreakdownBarRow(
+                            label = chLabel,
+                            countText = t("${row.quantidade} ped.", "${row.quantidade} ord"),
+                            valueText = formatMoney(row.valor),
+                            percent = row.percentual,
+                            color = chColor
+                        )
+                        if (idx < report.porCanal.lastIndex) Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+        }
+
+        // Daily trend
+        item {
+            SectionCard(title = t("Evolução Diária", "Daily Trend"), icon = Icons.Default.ShowChart) {
+                if (report.evolucaoDiaria.isEmpty()) {
+                    EmptySectionHint(t("Sem movimentação diária no período.", "No daily activity in this period."))
+                } else {
+                    DailyTrendBars(report.evolucaoDiaria)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductsTab(report: RelatorioCompletoApi) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            SectionCard(title = t("Top Produtos Mais Vendidos", "Top Selling Products"), icon = Icons.Default.Star) {
+                if (report.topProdutos.isEmpty()) {
+                    EmptySectionHint(t("Nenhum item vendido no período.", "No items sold in this period."))
+                } else {
+                    val maxQty = report.topProdutos.maxOf { it.quantidade }.coerceAtLeast(1)
+                    report.topProdutos.forEachIndexed { idx, prod ->
+                        ProductRankRow(rank = idx + 1, prod = prod, maxQty = maxQty)
+                        if (idx < report.topProdutos.lastIndex) Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionCard(title = t("Receita por Categoria", "Revenue by Category"), icon = Icons.Default.Category) {
+                if (report.porCategoria.isEmpty()) {
+                    EmptySectionHint(t("Nenhuma categoria registrada no período.", "No categories recorded in this period."))
+                } else {
+                    report.porCategoria.forEachIndexed { idx, cat ->
+                        CategoryBreakdownRow(cat = cat, index = idx)
+                        if (idx < report.porCategoria.lastIndex) Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaffTab(equipe: RelatorioEquipeApi) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = AccentOrange.copy(alpha = 0.16f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Timer, contentDescription = null, tint = AccentOrange, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                t("Tempo Médio de Preparo na Cozinha", "Avg Kitchen Prep Time"),
+                                color = Color.LightGray,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                t("Do pedido até ficar pronto", "From order placed to ready"),
+                                color = Color.Gray,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Text(
+                        text = equipe.tempoMedioPreparoMin?.let {
+                            t("${it} min", "${it} min")
+                        } ?: "--",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 22.sp
+                    )
+                }
+            }
+        }
+
+        item {
+            StaffSectionCard(
+                title = t("Atendentes / Garçons", "Waiters / Servers"),
+                icon = Icons.Default.Person,
+                color = GreenOk,
+                items = equipe.atendentes,
+                unitLabel = t("pedidos", "orders"),
+                emptyText = t("Sem registros de atendente no período.", "No waiter activity in this period.")
+            )
+        }
+
+        item {
+            StaffSectionCard(
+                title = t("Cozinha / Chefs", "Kitchen / Chefs"),
+                icon = Icons.Default.Restaurant,
+                color = AmberWarn,
+                items = equipe.cozinha,
+                unitLabel = t("pedidos", "orders"),
+                emptyText = t("Sem registros da cozinha no período.", "No kitchen activity in this period."),
+                showAvgTime = true
+            )
+        }
+
+        item {
+            StaffSectionCard(
+                title = t("Operadores do Caixa", "Till Operators"),
+                icon = Icons.Default.PointOfSale,
+                color = BlueInfo,
+                items = equipe.caixaOperadores,
+                unitLabel = t("cobranças", "payments"),
+                emptyText = t("Sem cobranças registradas por operador no período.", "No till operator payments in this period.")
+            )
+        }
+
+        item {
+            StaffSectionCard(
+                title = t("Entregadores", "Couriers"),
+                icon = Icons.Default.DeliveryDining,
+                color = AccentOrange,
+                items = equipe.entregadores,
+                unitLabel = t("entregas", "deliveries"),
+                emptyText = t("Sem entregas registradas no período.", "No courier deliveries in this period."),
+                showAvgTime = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun OperationsTab(op: RelatorioOperacaoApi) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Delivery Card
+        item {
+            SectionCard(title = "Delivery", icon = Icons.Default.DeliveryDining) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MiniStatTile(t("Pedidos", "Orders"), op.deliveryTotalPedidos.toString(), AccentOrange, Modifier.weight(1f))
+                    MiniStatTile(t("Receita", "Revenue"), formatMoney(op.deliveryReceita), GreenOk, Modifier.weight(1f))
+                    MiniStatTile(t("Taxas Entrega", "Delivery Fees"), formatMoney(op.deliveryTaxaTotal), BlueInfo, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MiniStatTile(t("Entrega Própria", "Own Fleet"), op.deliveryProprioCount.toString(), TealAccent, Modifier.weight(1f))
+                    MiniStatTile(t("Apps Externos", "External Apps"), op.deliveryAppsCount.toString(), AmberWarn, Modifier.weight(1f))
+                    MiniStatTile(
+                        t("Tempo Médio", "Avg Delivery"),
+                        op.deliveryTempoMedioMin?.let { "${it} min" } ?: "--",
+                        Color.LightGray,
+                        Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Reservations Card
+        item {
+            SectionCard(title = t("Reservas", "Reservations"), icon = Icons.Default.EventSeat) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MiniStatTile(t("Total", "Total"), op.reservasTotal.toString(), BlueInfo, Modifier.weight(1f))
+                    MiniStatTile(t("Confirmadas", "Confirmed"), op.reservasConfirmadas.toString(), TealAccent, Modifier.weight(1f))
+                    MiniStatTile(t("Concluídas", "Completed"), op.reservasConcluidas.toString(), GreenOk, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MiniStatTile(t("Canceladas", "Cancelled"), op.reservasCanceladas.toString(), AmberWarn, Modifier.weight(1f))
+                    MiniStatTile(t("Não Compareceu", "No-Show"), op.reservasNoShow.toString(), RedAlert, Modifier.weight(1f))
+                    MiniStatTile(t("Pessoas", "Total Guests"), op.reservasTotalPessoas.toString(), AccentOrange, Modifier.weight(1f))
+                }
+            }
+        }
+
+        // Customer Reviews Card
+        item {
+            SectionCard(title = t("Avaliações dos Clientes", "Customer Reviews"), icon = Icons.Default.Star) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (op.avaliacoesTotal > 0) "%.1f".format(op.avaliacoesMedia) else "--",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 32.sp
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Default.Star, contentDescription = null, tint = AmberWarn, modifier = Modifier.size(28.dp))
+                        }
+                        Text(
+                            t(
+                                "${op.avaliacoesTotal} avaliação(ões) no período",
+                                "${op.avaliacoesTotal} review(s) in this period"
+                            ),
+                            color = Color.Gray,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val maxCount = op.avaliacoesDistribuicao.values.maxOrNull()?.coerceAtLeast(1) ?: 1
+                        for (star in 5 downTo 1) {
+                            val count = op.avaliacoesDistribuicao[star] ?: 0
+                            val fraction = count.toFloat() / maxCount.toFloat()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "$star★",
+                                    color = AmberWarn,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.width(28.dp)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(TrackBg)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(fraction)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(AmberWarn)
+                                    )
+                                }
+                                Text(
+                                    count.toString(),
+                                    color = Color.LightGray,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(start = 8.dp).width(24.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportKpiCard(
+    label: String,
+    value: String,
+    subtitle: String,
+    icon: ImageVector,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CardBg)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    label,
+                    color = Color.Gray,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                value,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 19.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                subtitle,
+                color = Color.LightGray.copy(alpha = 0.75f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(
+    title: String,
+    icon: ImageVector,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CardBg),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = AccentOrange, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+            Spacer(Modifier.height(14.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun EmptySectionHint(text: String) {
+    Text(text, color = Color.Gray, fontSize = 13.sp)
+}
+
+@Composable
+private fun BreakdownBarRow(
+    label: String,
+    countText: String,
+    valueText: String,
+    percent: Double,
+    color: Color
+) {
+    val fraction = (percent / 100.0).toFloat().coerceIn(0f, 1f)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("$label  ·  $countText", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(
+                "$valueText  (${String.format("%.1f", percent)}%)",
+                color = Color.LightGray,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(TrackBg)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(color)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DailyTrendBars(items: List<RelatorioSerieDiariaApi>) {
+    val maxVal = items.maxOfOrNull { it.faturamento }?.takeIf { it > 0.0 } ?: 1.0
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { day ->
+            val fraction = (day.faturamento / maxVal).toFloat().coerceIn(0f, 1f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    day.data,
+                    color = Color.LightGray,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.width(48.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(TrackBg)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(AccentOrange)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    t("${day.pedidos}p · ${formatMoney(day.faturamento)}", "${day.pedidos}o · ${formatMoney(day.faturamento)}"),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductRankRow(rank: Int, prod: RelatorioProdutoApi, maxQty: Int) {
+    val fraction = (prod.quantidade.toFloat() / maxQty.toFloat()).coerceIn(0f, 1f)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (rank <= 3) AccentOrange.copy(alpha = 0.25f) else TrackBg
+                ) {
+                    Text(
+                        "#$rank",
+                        color = if (rank <= 3) AccentOrange else Color.LightGray,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        prod.nome,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        prod.categoria.ifBlank { t("Sem categoria", "Uncategorised") },
+                        color = Color.Gray,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(formatMoney(prod.receita), color = GreenOk, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(t("${prod.quantidade} un.", "${prod.quantidade} sold"), color = Color.LightGray, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(TrackBg)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (rank <= 3) AccentOrange else BlueInfo)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CategoryBreakdownRow(cat: RelatorioCategoriaApi, index: Int) {
+    val palette = listOf(AccentOrange, BlueInfo, GreenOk, AmberWarn, TealAccent, Color(0xFF9C27B0))
+    val label = cat.nome.ifBlank { t("Sem categoria", "Uncategorised") }
+    BreakdownBarRow(
+        label = label,
+        countText = t("${cat.itensVendidos} itens", "${cat.itensVendidos} items"),
+        valueText = formatMoney(cat.receita),
+        percent = cat.percentual,
+        color = palette[index % palette.size]
+    )
+}
+
+@Composable
+private fun StaffSectionCard(
+    title: String,
+    icon: ImageVector,
+    color: Color,
+    items: List<RelatorioStaffApi>,
+    unitLabel: String,
+    emptyText: String,
+    showAvgTime: Boolean = false
+) {
+    SectionCard(title = title, icon = icon) {
+        if (items.isEmpty()) {
+            EmptySectionHint(emptyText)
+        } else {
+            items.forEachIndexed { idx, s ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = color.copy(alpha = 0.2f),
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    s.nome.firstOrNull()?.uppercase() ?: "?",
+                                    color = color,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(s.nome, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            val meta = buildString {
+                                append("${s.quantidade} $unitLabel")
+                                if (showAvgTime && s.tempoMedioMin != null) {
+                                    append(" · ${s.tempoMedioMin} min")
+                                }
+                            }
+                            Text(meta, color = Color.Gray, fontSize = 12.sp)
+                        }
+                    }
+                    Text(
+                        formatMoney(s.valorTotal),
+                        color = color,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+                if (idx < items.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = Color(0xFF333333)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniStatTile(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0xFF2B2B2B)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(label, color = Color.Gray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            Text(value, color = color, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private fun methodColor(code: String, index: Int): Color = when (code.trim().lowercase()) {
+    "pix" -> TealAccent
+    "credito" -> BlueInfo
+    "debito" -> Color(0xFF5C6BC0)
+    "dinheiro" -> GreenOk
+    "voucher" -> AmberWarn
+    else -> listOf(AccentOrange, BlueInfo, GreenOk, AmberWarn)[index % 4]
+}
+

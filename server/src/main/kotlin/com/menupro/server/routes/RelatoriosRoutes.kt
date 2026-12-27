@@ -1,0 +1,655 @@
+package com.menupro.server.routes
+
+import com.menupro.server.database.DatabaseFactory.dbQuery
+import com.menupro.server.database.tables.Categorias
+import com.menupro.server.database.tables.Entregadores
+import com.menupro.server.database.tables.FeedbackPedido
+import com.menupro.server.database.tables.ItensPedido
+import com.menupro.server.database.tables.Mesas
+import com.menupro.server.database.tables.Pagamentos
+import com.menupro.server.database.tables.Pedidos
+import com.menupro.server.database.tables.Produtos
+import com.menupro.server.database.tables.Reservas
+import com.menupro.server.database.tables.RotasEntrega
+import com.menupro.server.database.tables.Usuarios
+import com.menupro.server.models.ApiResponse
+import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.requireRoles
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.auth.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import kotlinx.serialization.Serializable
+import org.jetbrains.exposed.sql.*
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+@Serializable
+data class RelatorioResumoDTO(
+    val faturamentoBruto: Double = 0.0,
+    val faturamentoLiquido: Double = 0.0,
+    val totalRecebido: Double = 0.0,
+    val totalDescontos: Double = 0.0,
+    val totalTaxasServico: Double = 0.0,
+    val totalTaxasEntrega: Double = 0.0,
+    val totalGorjetas: Double = 0.0,
+    val totalPedidos: Int = 0,
+    val pedidosPagos: Int = 0,
+    val pedidosPendentes: Int = 0,
+    val pedidosCancelados: Int = 0,
+    val valorCancelados: Double = 0.0,
+    val evasoesPerdasCount: Int = 0,
+    val evasoesPerdasValor: Double = 0.0,
+    val ticketMedio: Double = 0.0
+)
+
+@Serializable
+data class RelatorioBreakdownDTO(
+    val codigo: String,
+    val quantidade: Int,
+    val valor: Double,
+    val percentual: Double
+)
+
+@Serializable
+data class RelatorioSerieDiariaDTO(
+    val data: String,
+    val dataIso: String,
+    val pedidos: Int,
+    val faturamento: Double
+)
+
+@Serializable
+data class RelatorioProdutoDTO(
+    val produtoId: String? = null,
+    val nome: String,
+    val categoria: String = "",
+    val quantidade: Int,
+    val receita: Double
+)
+
+@Serializable
+data class RelatorioCategoriaDTO(
+    val nome: String,
+    val itensVendidos: Int,
+    val receita: Double,
+    val percentual: Double
+)
+
+@Serializable
+data class RelatorioStaffDTO(
+    val id: String,
+    val nome: String,
+    val quantidade: Int,
+    val valorTotal: Double,
+    val tempoMedioMin: Double? = null
+)
+
+@Serializable
+data class RelatorioEquipeDTO(
+    val tempoMedioPreparoMin: Double? = null,
+    val atendentes: List<RelatorioStaffDTO> = emptyList(),
+    val cozinha: List<RelatorioStaffDTO> = emptyList(),
+    val caixaOperadores: List<RelatorioStaffDTO> = emptyList(),
+    val entregadores: List<RelatorioStaffDTO> = emptyList()
+)
+
+@Serializable
+data class RelatorioOperacaoDTO(
+    val deliveryTotalPedidos: Int = 0,
+    val deliveryReceita: Double = 0.0,
+    val deliveryTaxaTotal: Double = 0.0,
+    val deliveryProprioCount: Int = 0,
+    val deliveryAppsCount: Int = 0,
+    val deliveryTempoMedioMin: Double? = null,
+    val reservasTotal: Int = 0,
+    val reservasConfirmadas: Int = 0,
+    val reservasConcluidas: Int = 0,
+    val reservasCanceladas: Int = 0,
+    val reservasNoShow: Int = 0,
+    val reservasTotalPessoas: Int = 0,
+    val avaliacoesTotal: Int = 0,
+    val avaliacoesMedia: Double = 0.0,
+    val avaliacoesDistribuicao: Map<Int, Int> = emptyMap()
+)
+
+@Serializable
+data class RelatorioCompletoDTO(
+    val periodo: String,
+    val dataInicioLabel: String,
+    val dataFimLabel: String,
+    val geradoEm: String,
+    val resumo: RelatorioResumoDTO = RelatorioResumoDTO(),
+    val porFormaPagamento: List<RelatorioBreakdownDTO> = emptyList(),
+    val porCanal: List<RelatorioBreakdownDTO> = emptyList(),
+    val evolucaoDiaria: List<RelatorioSerieDiariaDTO> = emptyList(),
+    val topProdutos: List<RelatorioProdutoDTO> = emptyList(),
+    val porCategoria: List<RelatorioCategoriaDTO> = emptyList(),
+    val equipe: RelatorioEquipeDTO = RelatorioEquipeDTO(),
+    val operacao: RelatorioOperacaoDTO = RelatorioOperacaoDTO()
+)
+
+private fun round2(value: Double): Double =
+    BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
+
+private fun round2(value: BigDecimal): Double =
+    value.setScale(2, RoundingMode.HALF_UP).toDouble()
+
+private fun round1(value: Double): Double =
+    BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP).toDouble()
+
+private fun pct(part: Double, total: Double): Double =
+    if (total <= 0.0) 0.0 else round1((part / total) * 100.0)
+
+private fun normalizeReportPaymentMethod(raw: String?): String =
+    when (raw?.trim()?.lowercase()) {
+        "cartao_credito", "credito" -> "credito"
+        "cartao_debito", "debito" -> "debito"
+        "pix_online", "pix" -> "pix"
+        "dinheiro" -> "dinheiro"
+        "voucher" -> "voucher"
+        null, "" -> "outro"
+        else -> raw.trim().lowercase()
+    }
+
+private fun minutesBetween(start: Instant?, end: Instant?): Double? {
+    if (start == null || end == null) return null
+    val seconds = Duration.between(start, end).seconds
+    if (seconds < 0) return null
+    return seconds / 60.0
+}
+
+private fun inRange(ts: Instant, start: Instant?, end: Instant?): Boolean {
+    val afterStart = start == null || !ts.isBefore(start)
+    val beforeEnd = end == null || ts.isBefore(end)
+    return afterStart && beforeEnd
+}
+
+private fun reportDateFmt(zone: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(zone)
+
+private fun reportDayFmt(zone: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM").withZone(zone)
+
+private fun reportDateTimeFmt(zone: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zone)
+
+fun Route.relatoriosRoutes() {
+    authenticate("auth-jwt") {
+        route("/api/relatorios") {
+
+            // GET /api/relatorios/completo?periodo=hoje|7d|30d|mes_anterior|todos
+            // Strictly restricted to admin and gerente
+            get("/completo") {
+                val principal = call.requireRoles("admin", "gerente") ?: return@get
+                val lojaUuid = UUID.fromString(principal.getLojaId())
+                val periodoRaw = call.request.queryParameters["periodo"]?.trim()?.lowercase() ?: "hoje"
+                val periodo = when (periodoRaw) {
+                    "hoje", "7d", "30d", "mes_anterior", "todos" -> periodoRaw
+                    else -> "hoje"
+                }
+
+                try {
+                    val report = dbQuery {
+                        val storeZone = loadStoreZone(lojaUuid)
+                        val today = LocalDate.now(storeZone)
+                        val nowInstant = Instant.now()
+                        val dateFmt = reportDateFmt(storeZone)
+                        val dayFmt = reportDayFmt(storeZone)
+                        val dtFmt = reportDateTimeFmt(storeZone)
+
+                        val (startInstant, endInstant) = when (periodo) {
+                            "hoje" -> resolveExpedienteStart(lojaUuid, storeZone) to null
+                            "7d" -> today.minusDays(6).atStartOfDay(storeZone).toInstant() to null
+                            "30d" -> today.minusDays(29).atStartOfDay(storeZone).toInstant() to null
+                            "mes_anterior" -> {
+                                val prevMonth = YearMonth.now(storeZone).minusMonths(1)
+                                prevMonth.atDay(1).atStartOfDay(storeZone).toInstant() to
+                                    prevMonth.plusMonths(1).atDay(1).atStartOfDay(storeZone).toInstant()
+                            }
+                            else -> null to null
+                        }
+
+                        // Load all store orders once and filter safely in memory with store timezone
+                        val allOrders = Pedidos
+                            .leftJoin(Mesas, { Pedidos.mesaId }, { Mesas.id })
+                            .selectAll()
+                            .where { Pedidos.lojaId eq lojaUuid }
+                            .toList()
+
+                        val periodOrders = allOrders.filter { row ->
+                            inRange(row[Pedidos.horaPedido], startInstant, endInstant)
+                        }
+
+                        val activeOrders = periodOrders.filter { it[Pedidos.status] != "cancelado" }
+                        val cancelledOrders = periodOrders.filter { it[Pedidos.status] == "cancelado" }
+                        val paidPeriodOrders = activeOrders.filter { it[Pedidos.statusPagamento] == "pago" }
+                        val pendingPeriodOrders = activeOrders.filter { it[Pedidos.statusPagamento] == "pendente" }
+
+                        val walkoutOrLossIds = mutableSetOf<UUID>()
+                        var evasoesPerdasValor = BigDecimal.ZERO
+                        periodOrders.forEach { row ->
+                            val id = row[Pedidos.id].value
+                            val obs = row[Pedidos.observacoesGerais] ?: ""
+                            val motivo = row[Pedidos.motivoCancelamento]?.lowercase() ?: ""
+                            val statusPag = row[Pedidos.statusPagamento]
+                            val mesaStatus = row.getOrNull(Mesas.status)
+                            val markedLoss = obs.contains("[PENDENCIA_EVASAO") ||
+                                obs.contains("[BAIXA_PERDA") ||
+                                motivo.contains("perda") ||
+                                motivo.contains("evas") ||
+                                isWalkoutPending(obs, statusPag, mesaStatus)
+                            if (markedLoss && walkoutOrLossIds.add(id)) {
+                                evasoesPerdasValor += row[Pedidos.valorTotal]
+                            }
+                        }
+
+                        // Confirmed payments inside the selected period
+                        val allConfirmedPayments = Pagamentos.selectAll()
+                            .where {
+                                (Pagamentos.lojaId eq lojaUuid) and (Pagamentos.status eq "confirmado")
+                            }
+                            .toList()
+
+                        val periodPayments = allConfirmedPayments.filter { pRow ->
+                            val ts = pRow[Pagamentos.horaConfirmacao] ?: pRow[Pagamentos.horaSolicitacao]
+                            inRange(ts, startInstant, endInstant)
+                        }
+
+                        val pedidoIdsWithAnyPayment = allConfirmedPayments.map { it[Pagamentos.pedidoId] }.toSet()
+                        val ordersById = allOrders.associateBy { it[Pedidos.id].value }
+
+                        // Legacy paid orders (no row in `pagamentos`) whose payment/order timestamp falls in period
+                        val legacyPaidInPeriod = allOrders.filter { row ->
+                            val pId = row[Pedidos.id].value
+                            if (pId in pedidoIdsWithAnyPayment) return@filter false
+                            if (row[Pedidos.status] == "cancelado" || row[Pedidos.statusPagamento] != "pago") return@filter false
+                            val ts = row[Pedidos.pagoEm] ?: row[Pedidos.horaPedido]
+                            inRange(ts, startInstant, endInstant)
+                        }
+
+                        // Monetary summary
+                        val faturamentoBrutoBd = paidPeriodOrders.fold(BigDecimal.ZERO) { acc, r ->
+                            acc + r[Pedidos.subtotalItens] + r[Pedidos.taxaServicoValor] + r[Pedidos.taxaEntrega]
+                        }
+                        val totalDescontosBd = paidPeriodOrders.fold(BigDecimal.ZERO) { acc, r ->
+                            acc + r[Pedidos.descontoValor]
+                        }
+                        val totalTaxasServicoBd = paidPeriodOrders.fold(BigDecimal.ZERO) { acc, r ->
+                            acc + r[Pedidos.taxaServicoValor]
+                        }
+                        val totalTaxasEntregaBd = paidPeriodOrders.fold(BigDecimal.ZERO) { acc, r ->
+                            acc + r[Pedidos.taxaEntrega]
+                        }
+                        val faturamentoLiquidoBd = paidPeriodOrders.fold(BigDecimal.ZERO) { acc, r ->
+                            acc + r[Pedidos.valorTotal]
+                        }
+                        val valorCanceladosBd = cancelledOrders.fold(BigDecimal.ZERO) { acc, r ->
+                            acc + r[Pedidos.valorTotal]
+                        }
+
+                        val receivedFromPayments = periodPayments.fold(BigDecimal.ZERO) { acc, p -> acc + p[Pagamentos.valor] }
+                        val receivedFromLegacy = legacyPaidInPeriod.fold(BigDecimal.ZERO) { acc, o -> acc + o[Pedidos.valorTotal] }
+                        val totalRecebidoBd = receivedFromPayments + receivedFromLegacy
+                        val totalGorjetasBd = periodPayments.fold(BigDecimal.ZERO) { acc, p -> acc + p[Pagamentos.gorjetaIncluida] }
+
+                        val ticketMedio = if (paidPeriodOrders.isNotEmpty()) {
+                            round2(faturamentoLiquidoBd.toDouble() / paidPeriodOrders.size)
+                        } else 0.0
+
+                        // Payment methods breakdown
+                        val methodTotals = mutableMapOf<String, Pair<Int, BigDecimal>>()
+                        periodPayments.forEach { p ->
+                            val code = normalizeReportPaymentMethod(p[Pagamentos.forma])
+                            val prev = methodTotals[code] ?: (0 to BigDecimal.ZERO)
+                            methodTotals[code] = (prev.first + 1) to (prev.second + p[Pagamentos.valor])
+                        }
+                        legacyPaidInPeriod.forEach { o ->
+                            val code = normalizeReportPaymentMethod(o[Pedidos.formaPagamento])
+                            val prev = methodTotals[code] ?: (0 to BigDecimal.ZERO)
+                            methodTotals[code] = (prev.first + 1) to (prev.second + o[Pedidos.valorTotal])
+                        }
+                        val totalMethodsDouble = totalRecebidoBd.toDouble()
+                        val porFormaPagamento = methodTotals.entries
+                            .map { (code, pair) ->
+                                val value = round2(pair.second)
+                                RelatorioBreakdownDTO(
+                                    codigo = code,
+                                    quantidade = pair.first,
+                                    valor = value,
+                                    percentual = pct(value, totalMethodsDouble)
+                                )
+                            }
+                            .sortedByDescending { it.valor }
+
+                        // Channel breakdown (mesa, delivery, para_levar) using active non-cancelled orders
+                        val totalActiveValueDouble = activeOrders.sumOf { it[Pedidos.valorTotal].toDouble() }
+                        val porCanal = activeOrders
+                            .groupBy { it[Pedidos.tipo] }
+                            .entries
+                            .map { (codigo, rows) ->
+                                val value = round2(rows.fold(BigDecimal.ZERO) { acc, r -> acc + r[Pedidos.valorTotal] })
+                                RelatorioBreakdownDTO(
+                                    codigo = codigo,
+                                    quantidade = rows.size,
+                                    valor = value,
+                                    percentual = pct(value, totalActiveValueDouble)
+                                )
+                            }
+                            .sortedByDescending { it.valor }
+
+                        // Daily evolution series
+                        val dailyMap = mutableMapOf<LocalDate, Pair<Int, BigDecimal>>()
+                        activeOrders.forEach { row ->
+                            val day = row[Pedidos.horaPedido].atZone(storeZone).toLocalDate()
+                            val prev = dailyMap[day] ?: (0 to BigDecimal.ZERO)
+                            val addRevenue = if (row[Pedidos.statusPagamento] == "pago") row[Pedidos.valorTotal] else BigDecimal.ZERO
+                            dailyMap[day] = (prev.first + 1) to (prev.second + addRevenue)
+                        }
+                        val evolucaoDiaria = dailyMap.entries
+                            .sortedBy { it.key }
+                            .map { (day, pair) ->
+                                val dayInstant = day.atStartOfDay(storeZone).toInstant()
+                                RelatorioSerieDiariaDTO(
+                                    data = dayFmt.format(dayInstant),
+                                    dataIso = day.toString(),
+                                    pedidos = pair.first,
+                                    faturamento = round2(pair.second)
+                                )
+                            }
+
+                        // Products & categories breakdown from active non-cancelled orders in period
+                        val activeOrderIds = activeOrders.map { it[Pedidos.id].value }
+                        val orderItems = if (activeOrderIds.isNotEmpty()) {
+                            ItensPedido.selectAll()
+                                .where { ItensPedido.pedidoId inList activeOrderIds }
+                                .toList()
+                        } else emptyList()
+
+                        val productIds = orderItems.mapNotNull { it[ItensPedido.produtoId] }.distinct()
+                        val categoryIdByProductId = if (productIds.isNotEmpty()) {
+                            Produtos.selectAll()
+                                .where { (Produtos.lojaId eq lojaUuid) and (Produtos.id inList productIds) }
+                                .associate { it[Produtos.id].value to it[Produtos.categoriaId] }
+                        } else emptyMap()
+
+                        val categoryIds = categoryIdByProductId.values.filterNotNull().distinct()
+                        val categoryNameById = if (categoryIds.isNotEmpty()) {
+                            Categorias.selectAll()
+                                .where { (Categorias.lojaId eq lojaUuid) and (Categorias.id inList categoryIds) }
+                                .associate { it[Categorias.id].value to it[Categorias.nome] }
+                        } else emptyMap()
+
+                        data class ProdAcc(val produtoId: String?, val nome: String, val categoria: String, val qty: Int, val revenue: BigDecimal)
+                        val prodMap = mutableMapOf<String, ProdAcc>()
+                        val catMap = mutableMapOf<String, Pair<Int, BigDecimal>>()
+
+                        orderItems.forEach { item ->
+                            val pUuid = item[ItensPedido.produtoId]
+                            val catName = pUuid?.let { categoryIdByProductId[it] }?.let { categoryNameById[it] } ?: ""
+                            val prodKey = pUuid?.toString() ?: "name:${item[ItensPedido.nomeProduto].lowercase()}"
+                            val qty = item[ItensPedido.quantidade]
+                            val rev = item[ItensPedido.precoTotal]
+
+                            val prevProd = prodMap[prodKey]
+                            prodMap[prodKey] = if (prevProd == null) {
+                                ProdAcc(pUuid?.toString(), item[ItensPedido.nomeProduto], catName, qty, rev)
+                            } else {
+                                prevProd.copy(qty = prevProd.qty + qty, revenue = prevProd.revenue + rev)
+                            }
+
+                            val prevCat = catMap[catName] ?: (0 to BigDecimal.ZERO)
+                            catMap[catName] = (prevCat.first + qty) to (prevCat.second + rev)
+                        }
+
+                        val topProdutos = prodMap.values
+                            .sortedWith(compareByDescending<ProdAcc> { it.qty }.thenByDescending { it.revenue })
+                            .take(15)
+                            .map {
+                                RelatorioProdutoDTO(
+                                    produtoId = it.produtoId,
+                                    nome = it.nome,
+                                    categoria = it.categoria,
+                                    quantidade = it.qty,
+                                    receita = round2(it.revenue)
+                                )
+                            }
+
+                        val totalCatDouble = catMap.values.sumOf { it.second.toDouble() }
+                        val porCategoria = catMap.entries
+                            .map { (name, pair) ->
+                                val valRounded = round2(pair.second)
+                                RelatorioCategoriaDTO(
+                                    nome = name,
+                                    itensVendidos = pair.first,
+                                    receita = valRounded,
+                                    percentual = pct(valRounded, totalCatDouble)
+                                )
+                            }
+                            .sortedByDescending { it.receita }
+
+                        // Staff lookups (batched, no N+1)
+                        val usuarioIds = buildSet {
+                            activeOrders.forEach {
+                                it[Pedidos.garcomResponsavelId]?.let(::add)
+                                it[Pedidos.cheffResponsavelId]?.let(::add)
+                            }
+                            periodPayments.forEach {
+                                it[Pagamentos.caixaResponsavelId]?.let(::add)
+                            }
+                        }
+                        val userNameById = if (usuarioIds.isNotEmpty()) {
+                            Usuarios.selectAll()
+                                .where { Usuarios.id inList usuarioIds.toList() }
+                                .associate { it[Usuarios.id].value to it[Usuarios.nome] }
+                        } else emptyMap()
+
+                        val courierIds = activeOrders.mapNotNull { it[Pedidos.entregadorId] }.distinct()
+                        val courierNameById = if (courierIds.isNotEmpty()) {
+                            Entregadores.selectAll()
+                                .where { Entregadores.id inList courierIds }
+                                .associate { it[Entregadores.id].value to it[Entregadores.nome] }
+                        } else emptyMap()
+
+                        val prepDurations = activeOrders.mapNotNull {
+                            val start = it[Pedidos.horaInicioPreparo] ?: it[Pedidos.horaPedido]
+                            minutesBetween(start, it[Pedidos.horaPronto])
+                        }
+                        val tempoMedioPreparoMin = if (prepDurations.isNotEmpty()) round1(prepDurations.average()) else null
+
+                        val atendentes = activeOrders
+                            .filter { it[Pedidos.garcomResponsavelId] != null }
+                            .groupBy { it[Pedidos.garcomResponsavelId]!! }
+                            .map { (uid, rows) ->
+                                RelatorioStaffDTO(
+                                    id = uid.toString(),
+                                    nome = userNameById[uid] ?: "Staff",
+                                    quantidade = rows.size,
+                                    valorTotal = round2(rows.fold(BigDecimal.ZERO) { acc, r -> acc + r[Pedidos.valorTotal] })
+                                )
+                            }
+                            .sortedByDescending { it.quantidade }
+
+                        val cozinha = activeOrders
+                            .filter { it[Pedidos.cheffResponsavelId] != null }
+                            .groupBy { it[Pedidos.cheffResponsavelId]!! }
+                            .map { (uid, rows) ->
+                                val durs = rows.mapNotNull {
+                                    val start = it[Pedidos.horaInicioPreparo] ?: it[Pedidos.horaPedido]
+                                    minutesBetween(start, it[Pedidos.horaPronto])
+                                }
+                                RelatorioStaffDTO(
+                                    id = uid.toString(),
+                                    nome = userNameById[uid] ?: "Chef",
+                                    quantidade = rows.size,
+                                    valorTotal = round2(rows.fold(BigDecimal.ZERO) { acc, r -> acc + r[Pedidos.valorTotal] }),
+                                    tempoMedioMin = if (durs.isNotEmpty()) round1(durs.average()) else null
+                                )
+                            }
+                            .sortedByDescending { it.quantidade }
+
+                        val caixaOperadores = periodPayments
+                            .filter { it[Pagamentos.caixaResponsavelId] != null }
+                            .groupBy { it[Pagamentos.caixaResponsavelId]!! }
+                            .map { (uid, rows) ->
+                                RelatorioStaffDTO(
+                                    id = uid.toString(),
+                                    nome = userNameById[uid] ?: "Till",
+                                    quantidade = rows.size,
+                                    valorTotal = round2(rows.fold(BigDecimal.ZERO) { acc, p -> acc + p[Pagamentos.valor] })
+                                )
+                            }
+                            .sortedByDescending { it.valorTotal }
+
+                        val entregadoresStaff = activeOrders
+                            .filter { it[Pedidos.entregadorId] != null }
+                            .groupBy { it[Pedidos.entregadorId]!! }
+                            .map { (cid, rows) ->
+                                val durs = rows.mapNotNull { minutesBetween(it[Pedidos.horaSaidaEntrega], it[Pedidos.horaEntregue]) }
+                                RelatorioStaffDTO(
+                                    id = cid.toString(),
+                                    nome = courierNameById[cid] ?: "Courier",
+                                    quantidade = rows.size,
+                                    valorTotal = round2(rows.fold(BigDecimal.ZERO) { acc, r -> acc + r[Pedidos.valorTotal] }),
+                                    tempoMedioMin = if (durs.isNotEmpty()) round1(durs.average()) else null
+                                )
+                            }
+                            .sortedByDescending { it.quantidade }
+
+                        // Operations: Delivery
+                        val deliveryOrders = activeOrders.filter { it[Pedidos.tipo] == "delivery" }
+                        val deliveryOrderIds = deliveryOrders.map { it[Pedidos.id].value }
+                        val rotasByPedido = if (deliveryOrderIds.isNotEmpty()) {
+                            RotasEntrega.selectAll()
+                                .where { (RotasEntrega.lojaId eq lojaUuid) and (RotasEntrega.pedidoId inList deliveryOrderIds) }
+                                .associateBy { it[RotasEntrega.pedidoId] }
+                        } else emptyMap()
+
+                        val deliveryAppsCount = deliveryOrders.count { row ->
+                            val orig = row[Pedidos.origem].lowercase()
+                            val obs = row[Pedidos.observacoesGerais]?.lowercase() ?: ""
+                            orig in setOf("ifood", "uber_eats") || obs.contains("externa=true")
+                        }
+                        val deliveryProprioCount = (deliveryOrders.size - deliveryAppsCount).coerceAtLeast(0)
+                        val deliveryDurations = deliveryOrders.mapNotNull { row ->
+                            val rota = rotasByPedido[row[Pedidos.id].value]
+                            minutesBetween(
+                                rota?.get(RotasEntrega.horaSaida) ?: row[Pedidos.horaSaidaEntrega],
+                                rota?.get(RotasEntrega.horaConclusao) ?: row[Pedidos.horaEntregue]
+                            )
+                        }
+                        val deliveryTempoMedioMin = if (deliveryDurations.isNotEmpty()) round1(deliveryDurations.average()) else null
+
+                        // Operations: Reservations
+                        val periodReservations = Reservas.selectAll()
+                            .where { Reservas.lojaId eq lojaUuid }
+                            .toList()
+                            .filter { inRange(it[Reservas.dataHora], startInstant, endInstant) }
+
+                        val resConfirmadas = periodReservations.count { it[Reservas.status] == "confirmada" }
+                        val resConcluidas = periodReservations.count { it[Reservas.status] in setOf("concluida", "em_andamento") }
+                        val resCanceladas = periodReservations.count { it[Reservas.status] == "cancelada" }
+                        val resNoShow = periodReservations.count { it[Reservas.status] == "nao_compareceu" }
+                        val resPessoas = periodReservations
+                            .filter { it[Reservas.status] != "cancelada" && it[Reservas.status] != "nao_compareceu" }
+                            .sumOf { it[Reservas.quantidadePessoas] }
+
+                        // Operations: Feedback
+                        val periodFeedback = FeedbackPedido.selectAll()
+                            .where { FeedbackPedido.lojaId eq lojaUuid }
+                            .toList()
+                            .filter { inRange(it[FeedbackPedido.createdAt], startInstant, endInstant) }
+
+                        val fbDist = (1..5).associateWith { star ->
+                            periodFeedback.count { it[FeedbackPedido.nota] == star }
+                        }
+                        val fbMedia = if (periodFeedback.isNotEmpty()) {
+                            round1(periodFeedback.map { it[FeedbackPedido.nota] }.average())
+                        } else 0.0
+
+                        // Period labels
+                        val dataInicioLabel = when {
+                            startInstant != null -> dateFmt.format(startInstant)
+                            allOrders.isNotEmpty() -> dateFmt.format(allOrders.minOf { it[Pedidos.horaPedido] })
+                            else -> dateFmt.format(nowInstant)
+                        }
+                        val dataFimLabel = when {
+                            endInstant != null -> dateFmt.format(endInstant.minusSeconds(1))
+                            else -> dateFmt.format(nowInstant)
+                        }
+
+                        RelatorioCompletoDTO(
+                            periodo = periodo,
+                            dataInicioLabel = dataInicioLabel,
+                            dataFimLabel = dataFimLabel,
+                            geradoEm = dtFmt.format(nowInstant),
+                            resumo = RelatorioResumoDTO(
+                                faturamentoBruto = round2(faturamentoBrutoBd),
+                                faturamentoLiquido = round2(faturamentoLiquidoBd),
+                                totalRecebido = round2(totalRecebidoBd),
+                                totalDescontos = round2(totalDescontosBd),
+                                totalTaxasServico = round2(totalTaxasServicoBd),
+                                totalTaxasEntrega = round2(totalTaxasEntregaBd),
+                                totalGorjetas = round2(totalGorjetasBd),
+                                totalPedidos = activeOrders.size,
+                                pedidosPagos = paidPeriodOrders.size,
+                                pedidosPendentes = pendingPeriodOrders.size,
+                                pedidosCancelados = cancelledOrders.size,
+                                valorCancelados = round2(valorCanceladosBd),
+                                evasoesPerdasCount = walkoutOrLossIds.size,
+                                evasoesPerdasValor = round2(evasoesPerdasValor),
+                                ticketMedio = ticketMedio
+                            ),
+                            porFormaPagamento = porFormaPagamento,
+                            porCanal = porCanal,
+                            evolucaoDiaria = evolucaoDiaria,
+                            topProdutos = topProdutos,
+                            porCategoria = porCategoria,
+                            equipe = RelatorioEquipeDTO(
+                                tempoMedioPreparoMin = tempoMedioPreparoMin,
+                                atendentes = atendentes,
+                                cozinha = cozinha,
+                                caixaOperadores = caixaOperadores,
+                                entregadores = entregadoresStaff
+                            ),
+                            operacao = RelatorioOperacaoDTO(
+                                deliveryTotalPedidos = deliveryOrders.size,
+                                deliveryReceita = round2(deliveryOrders.fold(BigDecimal.ZERO) { acc, r -> acc + r[Pedidos.valorTotal] }),
+                                deliveryTaxaTotal = round2(deliveryOrders.fold(BigDecimal.ZERO) { acc, r -> acc + r[Pedidos.taxaEntrega] }),
+                                deliveryProprioCount = deliveryProprioCount,
+                                deliveryAppsCount = deliveryAppsCount,
+                                deliveryTempoMedioMin = deliveryTempoMedioMin,
+                                reservasTotal = periodReservations.size,
+                                reservasConfirmadas = resConfirmadas,
+                                reservasConcluidas = resConcluidas,
+                                reservasCanceladas = resCanceladas,
+                                reservasNoShow = resNoShow,
+                                reservasTotalPessoas = resPessoas,
+                                avaliacoesTotal = periodFeedback.size,
+                                avaliacoesMedia = fbMedia,
+                                avaliacoesDistribuicao = fbDist
+                            )
+                        )
+                    }
+
+                    call.respond(ApiResponse(success = true, data = report))
+                } catch (e: Exception) {
+                    call.application.log.error("Error generating complete report", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<RelatorioCompletoDTO>(success = false, error = "Erro ao gerar relatório")
+                    )
+                }
+            }
+        }
+    }
+}
+

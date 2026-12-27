@@ -162,5 +162,98 @@ class EscPosBuilderTest {
             AppLocaleManager.update(previous)
         }
     }
+
+    @Test
+    fun buildPeriodSummaryReport_supportsPtBrAndUkGbp() {
+        val previous = AppLocaleManager.current
+        try {
+            // PT-BR
+            AppLocaleManager.update(
+                StoreLocaleState(
+                    pais = "BR",
+                    idioma = "pt-BR",
+                    moeda = "BRL",
+                    simboloMoeda = "R$",
+                    fusoHorario = "America/Sao_Paulo"
+                )
+            )
+            val brCfg = PrinterConfig(
+                connectionType = PrinterConfig.MODE_TCP,
+                paperWidthCols = 48,
+                storeHeader = "Restaurante Brasil",
+                autoCut = true
+            )
+            val brDoc = EscPosBuilder.buildPeriodSummaryReport(
+                config = brCfg,
+                periodLabel = "Hoje",
+                dateRangeLabel = "27/12/2026 - 27/12/2026",
+                grossSales = 220.0,
+                discounts = 20.0,
+                netSales = 200.0,
+                serviceCharge = 15.0,
+                deliveryFees = 10.0,
+                tipsTotal = 18.0,
+                paidOrders = 4,
+                averageTicket = 50.0,
+                cancelledOrders = 1,
+                walkoutLossesCount = 1,
+                walkoutLossesAmount = 35.0,
+                paymentLines = listOf(ReportBreakdownLine("PIX", 3, 150.0)),
+                channelLines = listOf(ReportBreakdownLine("Mesa", 3, 150.0)),
+                topProducts = listOf(ReportBreakdownLine("Classic Burger", 5, 160.0))
+            )
+            assertEquals(0x1B.toByte(), brDoc.bytes[0])
+            assertEquals(0x40.toByte(), brDoc.bytes[1])
+            val n = brDoc.bytes.size
+            assertArrayEquals(
+                byteArrayOf(0x1D, 0x56, 0x41, 0x03),
+                brDoc.bytes.copyOfRange(n - 4, n)
+            )
+            assertTrue(brDoc.previewText.contains("RELATORIO GERENCIAL (X/Z)"))
+            assertTrue(brDoc.previewText.contains("R$ 200.00"))
+            assertTrue(brDoc.previewText.contains("Classic Burger"))
+
+            // EN-GB / UK GBP
+            AppLocaleManager.update(
+                StoreLocaleState(
+                    pais = "UK",
+                    idioma = "en-GB",
+                    moeda = "GBP",
+                    simboloMoeda = "£",
+                    fusoHorario = "Europe/London"
+                )
+            )
+            val ukCfg = PrinterConfig(
+                connectionType = PrinterConfig.MODE_TCP,
+                paperWidthCols = 32,
+                storeHeader = "London Met",
+                autoCut = true
+            )
+            val ukDoc = EscPosBuilder.buildPeriodSummaryReport(
+                config = ukCfg,
+                periodLabel = "Today",
+                dateRangeLabel = "27/12/2026 - 27/12/2026",
+                grossSales = 105.0,
+                discounts = 5.0,
+                netSales = 100.0,
+                serviceCharge = 0.0,
+                deliveryFees = 0.0,
+                tipsTotal = 8.5,
+                paidOrders = 5,
+                averageTicket = 20.0,
+                cancelledOrders = 0,
+                walkoutLossesCount = 0,
+                walkoutLossesAmount = 0.0,
+                paymentLines = listOf(ReportBreakdownLine("Debit Card", 5, 100.0)),
+                channelLines = listOf(ReportBreakdownLine("Takeaway", 5, 100.0)),
+                topProducts = listOf(ReportBreakdownLine("Flat White", 12, 45.6))
+            )
+            assertTrue(ukDoc.previewText.contains("PERIOD SUMMARY REPORT (X/Z)"))
+            assertTrue(ukDoc.previewText.contains("GBP 100.00"))
+            assertTrue(ukDoc.previewText.contains("Flat White"))
+        } finally {
+            AppLocaleManager.update(previous)
+        }
+    }
 }
 

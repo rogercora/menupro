@@ -29,6 +29,12 @@ data class ReceiptPaymentLine(
     val tip: Double = 0.0
 )
 
+data class ReportBreakdownLine(
+    val label: String,
+    val count: Int,
+    val amount: Double
+)
+
 /**
  * Pure Kotlin ESC/POS command builder compatible with Epson, Elgin, Bematech,
  * Daruma, Tanca and Sweda thermal printers (58mm / 80mm).
@@ -419,6 +425,90 @@ object EscPosBuilder {
 
         return EscPosDocument(
             title = tr("Etiqueta Entrega - Pedido #$orderNumber", "Delivery Label - Order #$orderNumber"),
+            bytes = w.finish(config.autoCut),
+            previewText = w.preview.toString(),
+            paperWidthCols = cols
+        )
+    }
+
+    fun buildPeriodSummaryReport(
+        config: PrinterConfig,
+        periodLabel: String,
+        dateRangeLabel: String,
+        grossSales: Double,
+        discounts: Double,
+        netSales: Double,
+        serviceCharge: Double,
+        deliveryFees: Double,
+        tipsTotal: Double,
+        paidOrders: Int,
+        averageTicket: Double,
+        cancelledOrders: Int,
+        walkoutLossesCount: Int,
+        walkoutLossesAmount: Double,
+        paymentLines: List<ReportBreakdownLine>,
+        channelLines: List<ReportBreakdownLine>,
+        topProducts: List<ReportBreakdownLine>
+    ): EscPosDocument {
+        val cols = if (config.paperWidthCols <= 32) 32 else 48
+        val w = Writer(cols)
+
+        w.centerBold(config.storeHeader, doubleHeight = true)
+        w.centerBold(tr("RELATORIO GERENCIAL (X/Z)", "PERIOD SUMMARY REPORT (X/Z)"))
+        w.divider('=')
+        w.pair(tr("Periodo", "Period"), periodLabel, bold = true)
+        w.line(tr("Faixa: $dateRangeLabel", "Range: $dateRangeLabel"))
+        w.line(tr("Emitido: ${nowFormatted()}", "Issued: ${nowFormatted()}"))
+        w.divider('-')
+
+        w.line(tr("RESUMO FINANCEIRO:", "FINANCIAL SUMMARY:"), bold = true)
+        w.pair(tr("Vendas brutas", "Gross sales"), money(grossSales))
+        if (discounts > 0.0) w.pair(tr("Descontos", "Discounts"), "-${money(discounts)}")
+        w.pair(tr("Faturamento liq.", "Net revenue"), money(netSales), bold = true)
+        if (serviceCharge > 0.0) w.pair(tr("Taxa servico", "Service charge"), money(serviceCharge))
+        if (deliveryFees > 0.0) w.pair(tr("Taxas entrega", "Delivery fees"), money(deliveryFees))
+        w.pair(tr("Gorjetas", "Tips"), money(tipsTotal))
+        w.pair(tr("Pedidos pagos", "Paid orders"), paidOrders.toString())
+        w.pair(tr("Ticket medio", "Avg ticket"), money(averageTicket))
+        if (cancelledOrders > 0) {
+            w.pair(tr("Cancelados", "Cancelled"), cancelledOrders.toString())
+        }
+        if (walkoutLossesCount > 0) {
+            w.pair(
+                tr("Evasao/Perdas ($walkoutLossesCount)", "Walkout/Loss ($walkoutLossesCount)"),
+                money(walkoutLossesAmount)
+            )
+        }
+
+        if (paymentLines.isNotEmpty()) {
+            w.divider('-')
+            w.line(tr("POR FORMA DE PAGAMENTO:", "BY PAYMENT METHOD:"), bold = true)
+            paymentLines.forEach { line ->
+                w.pair("${line.label} (${line.count})", money(line.amount))
+            }
+        }
+
+        if (channelLines.isNotEmpty()) {
+            w.divider('-')
+            w.line(tr("POR CANAL:", "BY CHANNEL:"), bold = true)
+            channelLines.forEach { line ->
+                w.pair("${line.label} (${line.count})", money(line.amount))
+            }
+        }
+
+        if (topProducts.isNotEmpty()) {
+            w.divider('-')
+            w.line(tr("TOP PRODUTOS:", "TOP PRODUCTS:"), bold = true)
+            topProducts.take(10).forEach { line ->
+                w.pair("${line.count}x ${line.label}", money(line.amount))
+            }
+        }
+
+        w.divider('=')
+        w.center(tr("Conferencia gerencial interna", "Internal management report"))
+
+        return EscPosDocument(
+            title = tr("Relatório X/Z - $periodLabel", "X/Z Report - $periodLabel"),
             bytes = w.finish(config.autoCut),
             previewText = w.preview.toString(),
             paperWidthCols = cols

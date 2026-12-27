@@ -12,6 +12,7 @@ import com.menupro.server.routes.mesasExtrasRoutes
 import com.menupro.server.routes.mesasRoutes
 import com.menupro.server.routes.pedidosRoutes
 import com.menupro.server.routes.produtosRoutes
+import com.menupro.server.routes.relatoriosRoutes
 import com.menupro.server.routes.reservasRoutes
 import com.menupro.server.routes.segurancaRoutes
 import com.menupro.server.routes.usuariosRoutes
@@ -51,5 +52,6 @@ fun Application.configureRouting() {
         reservasRoutes()    // Módulo de Reservas (garcom/caixa/gerente/admin)
         deliveryRoutes()    // Módulo de Delivery e Entregadores (caixa/gerente/admin)
         configuracoesRoutes() // Configurações regionais / idioma / moeda / fuso por loja
+        relatoriosRoutes()    // Relatórios gerenciais completos (admin/gerente)
     }
 }

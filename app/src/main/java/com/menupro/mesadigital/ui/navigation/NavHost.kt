@@ -47,6 +47,7 @@ import com.menupro.mesadigital.data.model.UserProfile
 import com.menupro.mesadigital.ui.admin.AdminScreen
 import com.menupro.mesadigital.ui.admin.KioskSecurityScreen
 import com.menupro.mesadigital.ui.admin.PrinterSettingsScreen
+import com.menupro.mesadigital.ui.admin.ReportsScreen
 import com.menupro.mesadigital.ui.admin.TipsManagementScreen
 import com.menupro.mesadigital.ui.admin.UsersManagementScreen
 import com.menupro.mesadigital.ui.admin.TablesManagementScreen
@@ -624,9 +625,8 @@ fun MesaDigitalNavHost(
             )
         }
         
-        // Remaining placeholder route: Reports
         composable(Routes.ADMIN_REPORTS) {
-            PlaceholderScreen(title = t("Relatórios", "Reports"), onBack = { navController.popBackStack() })
+            ReportsScreen(onNavigateBack = { navController.popBackStack() })
         }
         composable(Routes.ADMIN_SETTINGS) {
             SettingsScreen(onNavigateBack = { navController.popBackStack() })
@@ -656,44 +656,6 @@ fun MesaDigitalNavHost(
             )
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PlaceholderScreen(title: String, onBack: () -> Unit) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(t("$title - Em desenvolvimento", "$title - Coming soon"))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TopAppBar(
-    title: @Composable () -> Unit,
-    navigationIcon: @Composable () -> Unit
-) {
-    androidx.compose.material3.TopAppBar(
-        title = title,
-        navigationIcon = navigationIcon
-    )
 }
 
 @Composable

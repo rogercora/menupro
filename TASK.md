@@ -1,6 +1,6 @@
 # MesaDigital Pro — Controle de Tarefas (TASK.md)
 
-Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do projeto.
+Documento vivo com todas as decisões combinadas e o progresso das 7 etapas do projeto.
 
 ---
 
@@ -9,9 +9,23 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
 - **Banco de Dados:** PostgreSQL na nuvem via **Supabase** (`Session Pooler`, porta `5432`, IPv4), usando o schema de 23 tabelas em `database/schema.sql` e dados iniciais em `database/seed.sql`.
 - **Tempo Real:** **WebSockets nativos do Ktor** (`/ws` autenticado com JWT) em vez de MQTT/Mosquitto.
 - **Testes no Linux (sem Android Studio):** Emulador CLI ultra-leve `mesadigital_tablet_lite` (Android 13 AOSP puro, `1280×800 @ 160dpi`, teclado físico ativado, `GPU_MODE=swiftshader_indirect`).
-- **Escopo Final:** Escopo completo da spec original (6 perfis, Kiosk real em tablet, variações/adicionais, divisão de conta, impressora ESC/POS, reservas, delivery, fidelidade e nuvem), entregue em 6 etapas validadas.
-- **Contas demo (senha padrão `admin123`):** `admin@restaurante.com`, `gerente@restaurante.com`, `cozinha@restaurante.com`, `garcom@restaurante.com`, `caixa@restaurante.com`, `mesa@restaurante.com`, `entregador@restaurante.com`.
+- **Escopo Final:** Escopo completo da spec original (7 perfis, Kiosk real em tablet, variações/adicionais, divisão de conta, impressora ESC/POS, reservas, delivery, fidelidade e nuvem), entregue em 7 etapas validadas.
+- **Contas demo — Loja Brasil (`PT-BR` / `R$` / `America/Sao_Paulo`, senha padrão `admin123`):** `admin@restaurante.com`, `gerente@restaurante.com`, `cozinha@restaurante.com`, `garcom@restaurante.com`, `caixa@restaurante.com`, `mesa@restaurante.com`, `entregador@restaurante.com`.
+- **Contas demo — Loja UK `London Met` (`en-GB` / `£` / `Europe/London`, sem produtos pré-cadastrados, senha padrão `admin123`):** `admin@londonmet.co.uk`, `manager@londonmet.co.uk`, `kitchen@londonmet.co.uk`, `waiter@londonmet.co.uk`, `cashier@londonmet.co.uk`, `table@londonmet.co.uk`, `courier@londonmet.co.uk`.
+- **Convenção Britânica (`en-GB`):** `Caixa` deve aparecer sempre como **`Till`** (nunca `Cashier`) em toda a interface e recibos.
+- **Arquitetura SaaS Dual-Mode (mesmo repositório):** em vez de duplicar projetos no GitHub, cada loja terá futuramente um `modo_operacao` em Configurações (`mesa_pos_pago` para **Table Service / Pay Later** — Brasil e dine-in UK — vs. `totem_pre_pago` para **Self-Order Kiosk / Pay First** — cafeterias UK e fast-food). Ao fechar o marco atual de mesa pós-pago, criaremos a tag/release **`v1.0-table-service`** no GitHub.
 - **Visão Global (pós-lançamento):** Preparar o produto na Etapa 7 para venda internacional com multi-idioma (PT-BR / EN), fuso horário dinâmico por loja e suporte multi-moeda.
+
+---
+
+## Próxima Sessão (Ao Retornar)
+
+- [ ] **1. Testar Relatórios (`Admin` / `Gerente`) + `EN-GB` / `£` / `Till` (`London Met`):** validar as 4 abas de Relatórios, a impressão **X/Z** em `PT-BR` e `EN-GB` (`£`) e cadastrar os produtos reais da cafeteria em inglês.
+- [ ] **2. Próximo passo de código (escolher antes de codar):**
+  - **Modo Totem / Balcão Pré-Pago (`totem_pre_pago`):** ideal para demo em cafeterias de Londres (**Eat In / Takeaway → Paga Primeiro → Senha na Cozinha**) + criação da tag `v1.0-table-service`; ou
+  - **Parte 5B-3 — Programa de Fidelidade** (pontos + resgate de desconto no Till); ou
+  - **Etapa 6 — Blindagem de Segurança SaaS, Nuvem e estratégia Web/PWA para iPhones (iOS)**.
+- [ ] **3. Preparar a demo no Galaxy Tab S10 Ultra:** instalar o APK no tablet físico e conectar ao servidor via IP da rede Wi-Fi (ou `./scripts/start-tunnel.sh`) pelo botão **Server URL** (engrenagem) na tela de Login.
 
 ---
 
@@ -141,7 +155,7 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
   - [ ] `sslmode=require` explícito no HikariCP, **testes automatizados de isolamento Multi-Tenant** (Loja A vs. Loja B) e compliance LGPD/GDPR.
 - [ ] Deploy do servidor Ktor na nuvem (Docker — Render / Railway / Fly.io / Oracle Cloud Free) para operação 24h fora do Wi-Fi local (incluindo entregadores no 4G/5G sem túnel manual).
 - [ ] Upload de fotos reais de produtos via **Supabase Storage** (e estratégia de backup na nuvem).
-- [ ] Telas reais de **Relatórios** e **Configurações** no Admin (`configuracoes_sistema`).
+- [x] Tela real de **Relatórios (`Reports`)** no **Admin** e **Gerente** (RBAC estrito `admin`/`gerente` via `GET /api/relatorios/completo`, 100% bilíngue `PT-BR`/`EN-GB`, moeda dinâmica `R$`/`£`, fuso dinâmico por loja, filtros `hoje`/`7d`/`30d`/`mes_anterior`/`todos`, 4 abas: **Resumo**, **Produtos**, **Equipe** e **Operação** — cobrindo Mesa, Para Levar e Delivery — e impressão térmica ESC/POS **Relatório X/Z** com teste unitário) — *(Configurações já concluída na 7A)*.
 - [ ] Testes automatizados (Ktor server + ViewModels Android).
 - [ ] Regras ProGuard (`kotlinx.serialization`), limpeza de warnings Material 3 e build Release (`assembleRelease` / `.aab`).
 - [ ] Publicação oficial na **Google Play Store** + **PWA Web Mobile** leve (ex.: Vercel) para entregadores no **iPhone (iOS)** e acompanhamento web de pedidos pelo cliente.
@@ -156,6 +170,7 @@ Documento vivo com todas as decisões combinadas e o progresso das 6 etapas do p
   - [x] Fuso horário dinâmico por loja (`loadStoreZone(lojaUuid)`) aplicado em `ExpedientesRoutes`, `CaixaRoutes`, `GorjetasRoutes`, `ReservasRoutes`, `DeliveryRoutes` e `SegurancaRoutes`.
   - [x] Motor reativo de idioma/moeda no Android (`AppLocaleManager` + `LocalAppLocale`), seletor rápido `PT | EN` + **Endereço do Servidor** no Login (para conectar **Galaxy Tab S10 Ultra** em LAN/túnel sem recompilar o APK), nova tela **`SettingsScreen`** e tradução `PT-BR / EN-GB` + moeda `R$ / £` de **Login**, **Admin**, **Configurações**, **Categorias**, **Produtos & Variações**, **Gerente / Fechamento do Dia**, **Navegação / Pedido Enviado** e **Recibos ESC/POS** (com teste unitário UK).
 - [x] **7B — Tradução `EN-GB` & `£` de 100% das telas operacionais restantes + `Caixa` → `Till`:** Mesa/Cardápio/Carrinho/Meus Pedidos/Split Bill/Avaliação, Cozinha, Garçom/Chamar Garçom, Till (`Cashier` renomeado globalmente para **`Till`**)/Transações/Pool de Gorjetas, Reservas, Delivery/Entregador (com `Postcode`, `Flat / Unit`, template WhatsApp UK e `Pending Till Settlement`), Mesas/Usuários/Pedidos/Avaliações/Gorjetas/Segurança Kiosk/Impressora/Pré-visualização e ocultação automática de `PIX` fora do modo Brasil.
+- [ ] **Modo Totem / Balcão Pré-Pago (`totem_pre_pago` — Self-Order Kiosk / Pay First) + Tag `v1.0-table-service`:** chavinha de `modo_operacao` em `configuracoes_sistema` mantendo um único repositório (`mesa_pos_pago` vs. `totem_pre_pago`). No modo Totem, o cliente escolhe **Eat In / Takeaway**, monta o pedido, **paga primeiro** (cartão/contactless ou senha no Till) e **somente após pago** o pedido entra na Cozinha e imprime o ticket com número da senha (ex.: `#42`). Antes de abrir esse fluxo, congelar o marco atual com a tag/release `v1.0-table-service` no GitHub.
 - [ ] **Painel Super-Admin Multi-Tenant (SaaS):** novo perfil `super_admin` gerenciando múltiplas lojas (Restaurante, Cafeteria, Mercado, Bar) no mesmo banco e servidor (já isolado por `loja_id`) com **Feature Flags / Planos** (`configuracoes_sistema.integracoes_json["modulos_ativos"]`) para ligar/desligar módulos por cliente (ex.: Mesas, Cozinha, Garçom, Reservas, Delivery, Kiosk, Fidelidade, Gorjetas).
 - [ ] Mensagens da API e erros localizáveis (códigos de erro ou suporte a `Accept-Language` no servidor Ktor).
 - [ ] Integração oficial de Marketplaces via Webhooks / Hub Agregador (iFood no Brasil; Deliveroo, Uber Eats e Just Eat no UK/Europa via Deliverect/Otter), aproveitando os campos `origem` e `entregaExterna` já preparados na 5B-2.

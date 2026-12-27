@@ -1358,6 +1358,21 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = e.message)
         }
     }
+
+    // ==================== REPORTS ENDPOINTS ====================
+
+    suspend fun getCompleteReport(periodo: String = "hoje"): ApiResponse<RelatorioCompletoApi> {
+        return try {
+            client.get("$baseUrl/api/relatorios/completo") {
+                addAuthHeader()
+                url {
+                    parameters.append("periodo", periodo)
+                }
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
 }
 
 @Serializable
@@ -2206,4 +2221,111 @@ data class ConcluirEntregaBody(
     val formaPagamentoReal: String? = null,
     val gorjetaIncluida: Double = 0.0,
     val observacao: String? = null
+)
+
+// ==================== REPORTS DTOs ====================
+
+@Serializable
+data class RelatorioResumoApi(
+    val faturamentoBruto: Double = 0.0,
+    val faturamentoLiquido: Double = 0.0,
+    val totalRecebido: Double = 0.0,
+    val totalDescontos: Double = 0.0,
+    val totalTaxasServico: Double = 0.0,
+    val totalTaxasEntrega: Double = 0.0,
+    val totalGorjetas: Double = 0.0,
+    val totalPedidos: Int = 0,
+    val pedidosPagos: Int = 0,
+    val pedidosPendentes: Int = 0,
+    val pedidosCancelados: Int = 0,
+    val valorCancelados: Double = 0.0,
+    val evasoesPerdasCount: Int = 0,
+    val evasoesPerdasValor: Double = 0.0,
+    val ticketMedio: Double = 0.0
+)
+
+@Serializable
+data class RelatorioBreakdownApi(
+    val codigo: String = "",
+    val quantidade: Int = 0,
+    val valor: Double = 0.0,
+    val percentual: Double = 0.0
+)
+
+@Serializable
+data class RelatorioSerieDiariaApi(
+    val data: String = "",
+    val dataIso: String = "",
+    val pedidos: Int = 0,
+    val faturamento: Double = 0.0
+)
+
+@Serializable
+data class RelatorioProdutoApi(
+    val produtoId: String? = null,
+    val nome: String = "",
+    val categoria: String = "",
+    val quantidade: Int = 0,
+    val receita: Double = 0.0
+)
+
+@Serializable
+data class RelatorioCategoriaApi(
+    val nome: String = "",
+    val itensVendidos: Int = 0,
+    val receita: Double = 0.0,
+    val percentual: Double = 0.0
+)
+
+@Serializable
+data class RelatorioStaffApi(
+    val id: String = "",
+    val nome: String = "",
+    val quantidade: Int = 0,
+    val valorTotal: Double = 0.0,
+    val tempoMedioMin: Double? = null
+)
+
+@Serializable
+data class RelatorioEquipeApi(
+    val tempoMedioPreparoMin: Double? = null,
+    val atendentes: List<RelatorioStaffApi> = emptyList(),
+    val cozinha: List<RelatorioStaffApi> = emptyList(),
+    val caixaOperadores: List<RelatorioStaffApi> = emptyList(),
+    val entregadores: List<RelatorioStaffApi> = emptyList()
+)
+
+@Serializable
+data class RelatorioOperacaoApi(
+    val deliveryTotalPedidos: Int = 0,
+    val deliveryReceita: Double = 0.0,
+    val deliveryTaxaTotal: Double = 0.0,
+    val deliveryProprioCount: Int = 0,
+    val deliveryAppsCount: Int = 0,
+    val deliveryTempoMedioMin: Double? = null,
+    val reservasTotal: Int = 0,
+    val reservasConfirmadas: Int = 0,
+    val reservasConcluidas: Int = 0,
+    val reservasCanceladas: Int = 0,
+    val reservasNoShow: Int = 0,
+    val reservasTotalPessoas: Int = 0,
+    val avaliacoesTotal: Int = 0,
+    val avaliacoesMedia: Double = 0.0,
+    val avaliacoesDistribuicao: Map<Int, Int> = emptyMap()
+)
+
+@Serializable
+data class RelatorioCompletoApi(
+    val periodo: String = "hoje",
+    val dataInicioLabel: String = "",
+    val dataFimLabel: String = "",
+    val geradoEm: String = "",
+    val resumo: RelatorioResumoApi = RelatorioResumoApi(),
+    val porFormaPagamento: List<RelatorioBreakdownApi> = emptyList(),
+    val porCanal: List<RelatorioBreakdownApi> = emptyList(),
+    val evolucaoDiaria: List<RelatorioSerieDiariaApi> = emptyList(),
+    val topProdutos: List<RelatorioProdutoApi> = emptyList(),
+    val porCategoria: List<RelatorioCategoriaApi> = emptyList(),
+    val equipe: RelatorioEquipeApi = RelatorioEquipeApi(),
+    val operacao: RelatorioOperacaoApi = RelatorioOperacaoApi()
 )
