@@ -8,6 +8,7 @@ import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.network.StoreSettingsApi
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.DEFAULT_STORE_MODULES
 import com.menupro.mesadigital.ui.i18n.StoreLocaleState
 import kotlinx.coroutines.flow.SharedFlow
 import javax.inject.Inject
@@ -37,7 +38,9 @@ class AuthRepository @Inject constructor(
                     lojaId = response.usuario.lojaId
                 )
                 realtimeClient.connect()
-                syncStoreSettings()
+                if (response.usuario.perfil != "super_admin") {
+                    syncStoreSettings()
+                }
                 Result.success(response)
             } else {
                 Result.failure(Exception(response.message ?: "Login failed"))
@@ -96,7 +99,8 @@ class AuthRepository @Inject constructor(
         totemPermitirPagarNoCaixa = totemPermitirPagarNoCaixa,
         totemUsarMesasEatIn = totemUsarMesasEatIn,
         totemTerminalProvedor = totemTerminalProvedor,
-        totemTerminalId = totemTerminalId
+        totemTerminalId = totemTerminalId,
+        modulosAtivos = DEFAULT_STORE_MODULES + modulosAtivos
     )
 
     suspend fun isLoggedIn(): Boolean {

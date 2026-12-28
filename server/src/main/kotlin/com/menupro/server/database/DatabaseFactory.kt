@@ -393,8 +393,97 @@ object DatabaseFactory {
             }
             conn.commit()
 
+            // Step 7: Multi-tenant Organizations / Networks + super_admin profile
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TYPE perfil_usuario ADD VALUE IF NOT EXISTS 'super_admin'")
+            }
+            conn.commit()
+
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS organizacoes (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        nome VARCHAR(255) NOT NULL,
+                        documento VARCHAR(40),
+                        email VARCHAR(255),
+                        telefone VARCHAR(30),
+                        ativa BOOLEAN NOT NULL DEFAULT true,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_organizacoes_ativa
+                    ON organizacoes(ativa)
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    ALTER TABLE lojas
+                    ADD COLUMN IF NOT EXISTS organizacao_id UUID REFERENCES organizacoes(id) ON DELETE SET NULL
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_lojas_organizacao
+                    ON lojas(organizacao_id)
+                    """.trimIndent()
+                )
+            }
+            conn.commit()
+
+            // Seed idempotent super_admin account (anchored to first store for FK usuarios.loja_id NOT NULL)
+            val superAdminEmail = (System.getenv("SUPER_ADMIN_EMAIL") ?: env["SUPER_ADMIN_EMAIL"])
+                ?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+                ?: "superadmin@mesadigital.pro"
+            val superAdminEnvPassword = (System.getenv("SUPER_ADMIN_PASSWORD") ?: env["SUPER_ADMIN_PASSWORD"])
+                ?.takeIf { it.isNotBlank() }
+            val superAdminHash = if (superAdminEnvPassword != null) {
+                org.mindrot.jbcrypt.BCrypt.hashpw(superAdminEnvPassword, org.mindrot.jbcrypt.BCrypt.gensalt())
+            } else {
+                demoPasswordHash
+            }
+
+            var hasSuperAdmin = false
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery(
+                    "SELECT id FROM usuarios WHERE perfil = 'super_admin'::perfil_usuario LIMIT 1"
+                ).use { rs ->
+                    hasSuperAdmin = rs.next()
+                }
+            }
+            if (!hasSuperAdmin && lojaIdStr != null) {
+                var emailTaken = false
+                conn.prepareStatement(
+                    "SELECT id FROM usuarios WHERE LOWER(email) = LOWER(?) LIMIT 1"
+                ).use { ps ->
+                    ps.setString(1, superAdminEmail)
+                    ps.executeQuery().use { rs ->
+                        emailTaken = rs.next()
+                    }
+                }
+                if (!emailTaken) {
+                    conn.prepareStatement(
+                        """
+                        INSERT INTO usuarios (id, loja_id, email, nome, perfil, senha_hash, ativo)
+                        VALUES (?::uuid, ?::uuid, ?, 'Super Admin SaaS', 'super_admin'::perfil_usuario, ?, true)
+                        """.trimIndent()
+                    ).use { ps ->
+                        ps.setString(1, java.util.UUID.randomUUID().toString())
+                        ps.setString(2, lojaIdStr)
+                        ps.setString(3, superAdminEmail)
+                        ps.setString(4, superAdminHash)
+                        ps.executeUpdate()
+                    }
+                }
+            }
+            conn.commit()
+
             val rlsTables = listOf(
-                "lojas", "usuarios", "mesas", "clientes_mesa", "categorias", "produtos",
+                "organizacoes", "lojas", "usuarios", "mesas", "clientes_mesa", "categorias", "produtos",
                 "variacoes", "opcoes_variacao", "pedidos", "itens_pedido", "fila_cozinha",
                 "pagamentos", "reservas", "gorjetas", "entregadores", "rotas_entrega",
                 "config_fidelidade", "pontos_cliente", "resgates_fidelidade",

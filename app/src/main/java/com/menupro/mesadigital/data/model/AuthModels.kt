@@ -46,7 +46,8 @@ enum class UserProfile(val value: String) {
     CAIXA("caixa"),
     GERENTE("gerente"),
     ADMIN("admin"),
-    ENTREGADOR("entregador");
+    ENTREGADOR("entregador"),
+    SUPER_ADMIN("super_admin");
     
     companion object {
         fun fromValue(value: String): UserProfile {

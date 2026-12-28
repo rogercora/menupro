@@ -99,7 +99,21 @@ fun ManagerScreen(
         ManagerMenuItem(t("Impressora", "Printer"), t("Térmica ESC/POS", "Thermal ESC/POS"), Icons.Default.Print, "printer", Color(0xFF009688)),
         ManagerMenuItem(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
         ManagerMenuItem(t("Configurações", "Settings"), t("Idioma, moeda e loja", "Language, currency & store"), Icons.Default.Settings, "settings", Color(0xFF795548)),
-    )
+    ).filter { item ->
+        when (item.route) {
+            "kitchen" -> appLocale.isModuleEnabled("cozinha")
+            "waiter", "tables" -> appLocale.isModuleEnabled("mesas")
+            "reservations" -> appLocale.isModuleEnabled("reservas")
+            "delivery" -> appLocale.isModuleEnabled("delivery")
+            "feedback" -> appLocale.isModuleEnabled("avaliacoes")
+            "tips" -> appLocale.isModuleEnabled("gorjetas")
+            "loyalty" -> appLocale.isModuleEnabled("fidelidade")
+            "kiosk" -> appLocale.isModuleEnabled("kiosk")
+            "printer" -> appLocale.isModuleEnabled("impressora")
+            "reports" -> appLocale.isModuleEnabled("relatorios")
+            else -> true
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -124,10 +138,12 @@ fun ManagerScreen(
                         Spacer(Modifier.width(4.dp))
                         Text(t("Encerrar Dia", "Close Day"), color = Color(0xFFFF6B35), fontWeight = FontWeight.SemiBold)
                     }
-                    TextButton(onClick = onNavigateToTips) {
-                        Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color(0xFF4CAF50), modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(t("Gorjetas", "Tips"), color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
+                    if (appLocale.isModuleEnabled("gorjetas")) {
+                        TextButton(onClick = onNavigateToTips) {
+                            Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color(0xFF4CAF50), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(t("Gorjetas", "Tips"), color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     IconButton(onClick = { viewModel.loadStats() }) {
                         Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"), tint = Color.White)
@@ -223,21 +239,23 @@ fun ManagerScreen(
                         color = Color(0xFF2196F3),
                         modifier = Modifier.weight(1f)
                     )
-                    val fb = uiState.feedbackSummary
-                    val ratingLabel = if (fb != null && fb.totalAvaliacoes > 0) {
-                        "%.1f (%d)".format(fb.mediaNotas, fb.totalAvaliacoes)
-                    } else {
-                        "--"
+                    if (appLocale.isModuleEnabled("avaliacoes")) {
+                        val fb = uiState.feedbackSummary
+                        val ratingLabel = if (fb != null && fb.totalAvaliacoes > 0) {
+                            "%.1f (%d)".format(fb.mediaNotas, fb.totalAvaliacoes)
+                        } else {
+                            "--"
+                        }
+                        QuickStatCard(
+                            label = t("Avaliações", "Reviews"),
+                            value = ratingLabel,
+                            icon = Icons.Default.Star,
+                            color = Color(0xFFFFD700),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateToFeedback() }
+                        )
                     }
-                    QuickStatCard(
-                        label = t("Avaliações", "Reviews"),
-                        value = ratingLabel,
-                        icon = Icons.Default.Star,
-                        color = Color(0xFFFFD700),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { onNavigateToFeedback() }
-                    )
                 }
                 
                 // Menu grid

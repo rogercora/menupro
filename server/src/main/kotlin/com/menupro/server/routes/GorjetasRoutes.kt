@@ -15,6 +15,7 @@ import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
+import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -322,6 +323,7 @@ private fun parseParticipantesSafe(
 fun Route.gorjetasRoutes() {
     authenticate("auth-jwt") {
         route("/api/gorjetas") {
+            requireModule("gorjetas")
 
             // GET /api/gorjetas - Quick daily tip pool overview (used by Cashier popup)
             get {

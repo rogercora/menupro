@@ -74,6 +74,7 @@ import com.menupro.mesadigital.ui.mesa.MenuScreen
 import com.menupro.mesadigital.ui.mesa.MenuViewModel
 import com.menupro.mesadigital.ui.mesa.WelcomeScreen
 import com.menupro.mesadigital.ui.reservations.ReservationsScreen
+import com.menupro.mesadigital.ui.superadmin.SuperAdminScreen
 import com.menupro.mesadigital.ui.waiter.WaiterScreen
 import kotlinx.coroutines.launch
 
@@ -105,6 +106,7 @@ object Routes {
     const val COURIER = "courier"
     const val MANAGER = "manager"
     const val ADMIN = "admin"
+    const val SUPER_ADMIN = "super_admin"
     
     // Admin sub-routes
     const val ADMIN_USERS = "admin/users"
@@ -177,6 +179,7 @@ fun MesaDigitalNavHost(
                         UserProfile.ENTREGADOR -> Routes.COURIER
                         UserProfile.GERENTE -> Routes.MANAGER
                         UserProfile.ADMIN -> Routes.ADMIN
+                        UserProfile.SUPER_ADMIN -> Routes.SUPER_ADMIN
                         else -> Routes.WELCOME // Default for MESA profile
                     }
                     navController.navigate(destination) {
@@ -457,6 +460,12 @@ fun MesaDigitalNavHost(
         composable(Routes.COURIER) {
             CourierMobileScreen(
                 isPreviewMode = false,
+                onLogout = performLogout
+            )
+        }
+
+        composable(Routes.SUPER_ADMIN) {
+            SuperAdminScreen(
                 onLogout = performLogout
             )
         }

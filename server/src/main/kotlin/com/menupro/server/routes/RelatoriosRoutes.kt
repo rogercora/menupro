@@ -15,6 +15,7 @@ import com.menupro.server.database.tables.RotasEntrega
 import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.models.ApiResponse
 import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -211,6 +212,7 @@ private fun reportDateTimeFmt(zone: ZoneId): DateTimeFormatter =
 fun Route.relatoriosRoutes() {
     authenticate("auth-jwt") {
         route("/api/relatorios") {
+            requireModule("relatorios")
 
             // GET /api/relatorios/completo?periodo=hoje|7d|30d|mes_anterior|todos
             // Strictly restricted to admin and gerente

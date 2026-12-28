@@ -8,6 +8,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.text.NumberFormat
 import java.util.Locale
 
+val ALL_STORE_MODULES = listOf(
+    "mesas",
+    "cozinha",
+    "delivery",
+    "reservas",
+    "fidelidade",
+    "gorjetas",
+    "kiosk",
+    "relatorios",
+    "avaliacoes",
+    "impressora"
+)
+
+val DEFAULT_STORE_MODULES: Map<String, Boolean> = ALL_STORE_MODULES.associateWith { true }
+
 data class StoreLocaleState(
     val pais: String = "BR",
     val idioma: String = "pt-BR",
@@ -23,11 +38,13 @@ data class StoreLocaleState(
     val totemPermitirPagarNoCaixa: Boolean = true,
     val totemUsarMesasEatIn: Boolean = true,
     val totemTerminalProvedor: String = "demo_contactless",
-    val totemTerminalId: String = ""
+    val totemTerminalId: String = "",
+    val modulosAtivos: Map<String, Boolean> = DEFAULT_STORE_MODULES
 ) {
     val isEnglish: Boolean get() = idioma.startsWith("en", ignoreCase = true)
     val isTotemMode: Boolean get() = modoOperacao.equals("totem_pre_pago", ignoreCase = true)
     val javaLocale: Locale get() = if (isEnglish) Locale.UK else Locale("pt", "BR")
+    fun isModuleEnabled(module: String): Boolean = modulosAtivos[module] != false
 }
 
 object AppLocaleManager {

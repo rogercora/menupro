@@ -13,6 +13,7 @@ import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
+import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -132,6 +133,7 @@ data class AtualizarPinKioskRequest(
 fun Route.segurancaRoutes() {
     authenticate("auth-jwt") {
         route("/api/seguranca") {
+            requireModule("kiosk")
 
             // POST /api/seguranca/alertas - Persist Kiosk security alert and notify staff via WS
             post("/alertas") {

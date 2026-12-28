@@ -1,7 +1,7 @@
 -- =====================================================================
 -- MesaDigital Pro — Supabase Row Level Security (RLS) Hardening
 -- =====================================================================
--- Enables RLS on all 26 application tables with default-deny for public
+-- Enables RLS on all 27 application tables with default-deny for public
 -- PostgREST roles (anon / authenticated).
 --
 -- IMPORTANT:
@@ -11,6 +11,7 @@
 -- using anon/authenticated keys are completely blocked.
 -- =====================================================================
 
+ALTER TABLE IF EXISTS public.organizacoes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.lojas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.usuarios ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.mesas ENABLE ROW LEVEL SECURITY;

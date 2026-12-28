@@ -16,6 +16,7 @@ import com.menupro.server.routes.produtosRoutes
 import com.menupro.server.routes.relatoriosRoutes
 import com.menupro.server.routes.reservasRoutes
 import com.menupro.server.routes.segurancaRoutes
+import com.menupro.server.routes.superAdminRoutes
 import com.menupro.server.routes.usuariosRoutes
 import com.menupro.server.routes.variacoesRoutes
 import io.ktor.server.application.*
@@ -55,5 +56,6 @@ fun Application.configureRouting() {
         configuracoesRoutes() // Configurações regionais / idioma / moeda / fuso por loja
         relatoriosRoutes()    // Relatórios gerenciais completos (admin/gerente)
         fidelidadeRoutes()    // Programa de Fidelidade (cartão anônimo / telefone / e-mail)
+        superAdminRoutes()    // Painel Super-Admin Multi-Tenant (organizações, lojas, módulos)
     }
 }

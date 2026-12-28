@@ -4,8 +4,8 @@ import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.Entregadores
 import com.menupro.server.database.tables.SessoesRefresh
 import com.menupro.server.database.tables.Usuarios
+import com.menupro.server.plugins.STORE_MANAGED_PERFIS
 import com.menupro.server.plugins.SessionSecurityGuard
-import com.menupro.server.plugins.VALID_PERFIS
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.requireRoles
@@ -89,7 +89,7 @@ fun Route.usuariosRoutes() {
                             .toSet()
 
                         Usuarios.selectAll()
-                            .where { Usuarios.lojaId eq lojaUuid }
+                            .where { (Usuarios.lojaId eq lojaUuid) and (Usuarios.perfil neq "super_admin") }
                             .orderBy(Usuarios.nome)
                             .map { row ->
                                 val idStr = row[Usuarios.id].toString()
@@ -130,7 +130,11 @@ fun Route.usuariosRoutes() {
                             .toSet()
 
                         Usuarios.selectAll()
-                            .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }
+                            .where {
+                                (Usuarios.id eq userUuid) and
+                                    (Usuarios.lojaId eq lojaUuid) and
+                                    (Usuarios.perfil neq "super_admin")
+                            }
                             .singleOrNull()
                             ?.let { row ->
                                 val idStr = row[Usuarios.id].toString()
@@ -194,7 +198,7 @@ fun Route.usuariosRoutes() {
                         return@post
                     }
 
-                    if (request.perfil !in VALID_PERFIS) {
+                    if (request.perfil !in STORE_MANAGED_PERFIS) {
                         call.respond(
                             HttpStatusCode.BadRequest,
                             ApiGenericResponse(success = false, error = "Perfil inválido: ${request.perfil}")
@@ -212,10 +216,7 @@ fun Route.usuariosRoutes() {
 
                     val exists = dbQuery {
                         Usuarios.selectAll()
-                            .where {
-                                (Usuarios.lojaId eq lojaUuid) and
-                                    (Usuarios.email.lowerCase() eq emailNormalized)
-                            }
+                            .where { Usuarios.email.lowerCase() eq emailNormalized }
                             .count() > 0
                     }
 
@@ -308,7 +309,7 @@ fun Route.usuariosRoutes() {
                     val request = call.receive<UpdateUserRequest>()
                     val emailNormalized = request.email.trim().lowercase()
 
-                    if (request.perfil !in VALID_PERFIS) {
+                    if (request.perfil !in STORE_MANAGED_PERFIS) {
                         call.respond(
                             HttpStatusCode.BadRequest,
                             ApiGenericResponse(success = false, error = "Perfil inválido: ${request.perfil}")
@@ -318,12 +319,32 @@ fun Route.usuariosRoutes() {
 
                     val target = dbQuery {
                         Usuarios.selectAll()
-                            .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }
+                            .where {
+                                (Usuarios.id eq userUuid) and
+                                    (Usuarios.lojaId eq lojaUuid) and
+                                    (Usuarios.perfil neq "super_admin")
+                            }
                             .singleOrNull()
                     } ?: return@put call.respond(
                         HttpStatusCode.NotFound,
                         ApiGenericResponse(success = false, error = "Usuário não encontrado")
                     )
+
+                    val emailConflict = dbQuery {
+                        Usuarios.selectAll()
+                            .where {
+                                (Usuarios.email.lowerCase() eq emailNormalized) and
+                                    (Usuarios.id neq userUuid)
+                            }
+                            .count() > 0
+                    }
+                    if (emailConflict) {
+                        call.respond(
+                            HttpStatusCode.Conflict,
+                            ApiGenericResponse(success = false, message = "Email já cadastrado", error = "Email já cadastrado")
+                        )
+                        return@put
+                    }
 
                     if ((target[Usuarios.perfil] == "admin" || request.perfil == "admin") &&
                         principal.getPerfil() != "admin"
@@ -411,7 +432,11 @@ fun Route.usuariosRoutes() {
                 try {
                     val target = dbQuery {
                         Usuarios.selectAll()
-                            .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }
+                            .where {
+                                (Usuarios.id eq userUuid) and
+                                    (Usuarios.lojaId eq lojaUuid) and
+                                    (Usuarios.perfil neq "super_admin")
+                            }
                             .singleOrNull()
                     } ?: return@delete call.respond(
                         HttpStatusCode.NotFound,

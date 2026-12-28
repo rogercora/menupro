@@ -19,6 +19,7 @@ import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
+import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -550,6 +551,7 @@ fun Route.deliveryRoutes() {
 
         // ==================== ENTREGADORES ====================
         route("/api/entregadores") {
+            requireModule("delivery")
             get {
                 val principal = call.requireRoles("caixa", "gerente", "admin", "entregador") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
@@ -748,6 +750,7 @@ fun Route.deliveryRoutes() {
 
         // ==================== DELIVERY ROTAS & PEDIDOS ====================
         route("/api/delivery") {
+            requireModule("delivery")
             get("/clientes/buscar") {
                 val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())

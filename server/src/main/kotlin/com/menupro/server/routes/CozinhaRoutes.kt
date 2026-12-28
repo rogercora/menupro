@@ -9,6 +9,7 @@ import com.menupro.server.plugins.RealtimeHub
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getUserId
+import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -55,6 +56,7 @@ data class UpdateStatusRequest(
 fun Route.cozinhaRoutes() {
     authenticate("auth-jwt") {
         route("/api/cozinha") {
+            requireModule("cozinha")
 
             // GET /api/cozinha/fila - SQL-filtered kitchen queue with batched item loading
             get("/fila") {

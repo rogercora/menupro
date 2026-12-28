@@ -11,6 +11,7 @@ import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
+import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -39,6 +40,7 @@ data class LiberarComPendenciaRequest(
 fun Route.mesasExtrasRoutes() {
     authenticate("auth-jwt") {
         route("/api/mesas") {
+            requireModule("mesas")
 
             // POST /api/mesas/{id}/pedir-conta - marca mesa como conta_pedida e notifica via WebSocket
             post("/{id}/pedir-conta") {

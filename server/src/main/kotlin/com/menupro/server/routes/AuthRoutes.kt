@@ -43,12 +43,12 @@ fun Route.authRoutes() {
 
             val usuario = dbQuery {
                 Usuarios
-                    .innerJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
+                    .leftJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
                     .selectAll()
                     .where {
                         (Usuarios.email.lowerCase() eq emailNormalized) and
                             (Usuarios.ativo eq true) and
-                            (Lojas.ativa eq true)
+                            ((Usuarios.perfil eq "super_admin") or (Lojas.ativa eq true))
                     }
                     .singleOrNull()
             }
@@ -152,13 +152,13 @@ fun Route.authRoutes() {
                 val lojaUuid = sessionRow[SessoesRefresh.lojaId]
 
                 val activeUser = Usuarios
-                    .innerJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
+                    .leftJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
                     .selectAll()
                     .where {
                         (Usuarios.id eq userUuid) and
                             (Usuarios.lojaId eq lojaUuid) and
                             (Usuarios.ativo eq true) and
-                            (Lojas.ativa eq true)
+                            ((Usuarios.perfil eq "super_admin") or (Lojas.ativa eq true))
                     }
                     .singleOrNull()
 
@@ -354,7 +354,7 @@ fun Route.authRoutes() {
                     return@post
                 }
 
-                if (request.perfil !in VALID_PERFIS) {
+                if (request.perfil !in STORE_MANAGED_PERFIS) {
                     call.respond(
                         HttpStatusCode.BadRequest,
                         ApiResponse<UsuarioDTO>(success = false, error = "Perfil inválido: ${request.perfil}")
@@ -374,10 +374,7 @@ fun Route.authRoutes() {
 
                 val existingUser = dbQuery {
                     Usuarios.selectAll()
-                        .where {
-                            (Usuarios.lojaId eq lojaUuid) and
-                                (Usuarios.email.lowerCase() eq emailNormalized)
-                        }
+                        .where { Usuarios.email.lowerCase() eq emailNormalized }
                         .singleOrNull()
                 }
 
@@ -438,7 +435,7 @@ fun Route.authRoutes() {
 
             val usuarios = dbQuery {
                 Usuarios.selectAll()
-                    .where { Usuarios.lojaId eq lojaUuid }
+                    .where { (Usuarios.lojaId eq lojaUuid) and (Usuarios.perfil neq "super_admin") }
                     .map { row ->
                         UsuarioDTO(
                             id = row[Usuarios.id].toString(),

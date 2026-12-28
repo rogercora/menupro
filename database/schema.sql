@@ -9,10 +9,27 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- =====================================================
+-- 0. TABELA: ORGANIZAÇÕES / REDES (Multi-filial SaaS)
+-- =====================================================
+CREATE TABLE organizacoes (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    nome VARCHAR(255) NOT NULL,
+    documento VARCHAR(40),
+    email VARCHAR(255),
+    telefone VARCHAR(30),
+    ativa BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_organizacoes_ativa ON organizacoes(ativa);
+
+-- =====================================================
 -- 1. TABELA: LOJAS (Multi-tenancy desde o início)
 -- =====================================================
 CREATE TABLE lojas (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    organizacao_id UUID REFERENCES organizacoes(id) ON DELETE SET NULL,
     nome VARCHAR(255) NOT NULL,
     endereco TEXT,
     telefone VARCHAR(20),
@@ -27,6 +44,7 @@ CREATE TABLE lojas (
 );
 
 CREATE INDEX idx_lojas_ativa ON lojas(ativa);
+CREATE INDEX idx_lojas_organizacao ON lojas(organizacao_id);
 
 -- =====================================================
 -- 2. TABELA: USUÁRIOS (7 perfis de acesso)
@@ -38,7 +56,8 @@ CREATE TYPE perfil_usuario AS ENUM (
     'caixa',
     'gerente',
     'admin',
-    'entregador'
+    'entregador',
+    'super_admin'
 );
 
 CREATE TABLE usuarios (

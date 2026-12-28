@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.menupro.mesadigital.ui.i18n.DEFAULT_STORE_MODULES
 import com.menupro.mesadigital.ui.i18n.StoreLocaleState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -47,6 +48,7 @@ class AuthDataStore @Inject constructor(
         private val STORE_TOTEM_USE_TABLES_KEY = booleanPreferencesKey("store_totem_use_tables")
         private val STORE_TOTEM_TERMINAL_KEY = stringPreferencesKey("store_totem_terminal")
         private val STORE_TOTEM_TERMINAL_ID_KEY = stringPreferencesKey("store_totem_terminal_id")
+        private val STORE_MODULOS_KEY = stringPreferencesKey("store_modulos_ativos")
     }
     
     // Save auth data after login (tokens encrypted via Android Keystore AES-256-GCM)
@@ -131,6 +133,8 @@ class AuthDataStore @Inject constructor(
             prefs[STORE_TOTEM_USE_TABLES_KEY] = state.totemUsarMesasEatIn
             prefs[STORE_TOTEM_TERMINAL_KEY] = state.totemTerminalProvedor
             prefs[STORE_TOTEM_TERMINAL_ID_KEY] = state.totemTerminalId
+            prefs[STORE_MODULOS_KEY] = (DEFAULT_STORE_MODULES + state.modulosAtivos)
+                .entries.joinToString(",") { "${it.key}=${if (it.value) "1" else "0"}" }
         }
     }
 
@@ -140,6 +144,19 @@ class AuthDataStore @Inject constructor(
         val methodsRaw = prefs[STORE_METODOS_KEY].orEmpty()
         val methods = methodsRaw.split(",").map { it.trim() }.filter { it.isNotBlank() }
             .ifEmpty { StoreLocaleState().metodosPagamento }
+        val modulosRaw = prefs[STORE_MODULOS_KEY].orEmpty()
+        val parsedModulos = DEFAULT_STORE_MODULES.toMutableMap()
+        if (modulosRaw.isNotBlank()) {
+            modulosRaw.split(",").forEach { entry ->
+                val parts = entry.split("=")
+                if (parts.size == 2) {
+                    val key = parts[0].trim()
+                    if (key in parsedModulos) {
+                        parsedModulos[key] = parts[1].trim() == "1"
+                    }
+                }
+            }
+        }
         return StoreLocaleState(
             pais = prefs[STORE_PAIS_KEY] ?: "BR",
             idioma = idioma,
@@ -155,7 +172,8 @@ class AuthDataStore @Inject constructor(
             totemPermitirPagarNoCaixa = prefs[STORE_TOTEM_PAY_TILL_KEY] ?: true,
             totemUsarMesasEatIn = prefs[STORE_TOTEM_USE_TABLES_KEY] ?: true,
             totemTerminalProvedor = prefs[STORE_TOTEM_TERMINAL_KEY] ?: "demo_contactless",
-            totemTerminalId = prefs[STORE_TOTEM_TERMINAL_ID_KEY] ?: ""
+            totemTerminalId = prefs[STORE_TOTEM_TERMINAL_ID_KEY] ?: "",
+            modulosAtivos = parsedModulos
         )
     }
     

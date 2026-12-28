@@ -116,26 +116,30 @@ fun CashierScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = onNavigateToDelivery) {
-                        Icon(
-                            Icons.Default.DeliveryDining,
-                            contentDescription = null,
-                            tint = Color(0xFFFF8A65),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(t("Delivery", "Delivery"), color = Color(0xFFFF8A65), fontWeight = FontWeight.SemiBold)
+                    if (appLocale.isModuleEnabled("delivery")) {
+                        TextButton(onClick = onNavigateToDelivery) {
+                            Icon(
+                                Icons.Default.DeliveryDining,
+                                contentDescription = null,
+                                tint = Color(0xFFFF8A65),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(t("Delivery", "Delivery"), color = Color(0xFFFF8A65), fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
-                    TextButton(onClick = onNavigateToReservations) {
-                        Icon(
-                            Icons.Default.EventSeat,
-                            contentDescription = null,
-                            tint = Color(0xFF90CAF9),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(t("Reservas", "Bookings"), color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
+                    if (appLocale.isModuleEnabled("reservas")) {
+                        TextButton(onClick = onNavigateToReservations) {
+                            Icon(
+                                Icons.Default.EventSeat,
+                                contentDescription = null,
+                                tint = Color(0xFF90CAF9),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(t("Reservas", "Bookings"), color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
                     TextButton(onClick = onNavigateToTransactions) {
@@ -149,15 +153,17 @@ fun CashierScreen(
                         Text(t("Transações", "Transactions"), color = Color(0xFF00BCD4), fontWeight = FontWeight.SemiBold)
                     }
 
-                    TextButton(onClick = { viewModel.openTipsDialog() }) {
-                        Icon(
-                            Icons.Default.VolunteerActivism,
-                            contentDescription = null,
-                            tint = Color(0xFF4CAF50),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(t("Gorjetas", "Tips"), color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
+                    if (appLocale.isModuleEnabled("gorjetas")) {
+                        TextButton(onClick = { viewModel.openTipsDialog() }) {
+                            Icon(
+                                Icons.Default.VolunteerActivism,
+                                contentDescription = null,
+                                tint = Color(0xFF4CAF50),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(t("Gorjetas", "Tips"), color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(6.dp))

@@ -188,7 +188,16 @@ fun AdminScreen(
         AdminMenuItem(t("Delivery", "Delivery"), t("Entregas e entregadores", "Dispatch & couriers"), Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
         AdminMenuItem(t("Entregador (Celular)", "Courier (Mobile)"), t("Pré-visualizar entregas", "Preview courier view"), Icons.Default.TwoWheeler, "courier_preview", Color(0xFF00BFA5)),
         AdminMenuItem(t("Gerente", "Manager"), t("Painel operacional", "Operations panel"), Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
-    )
+    ).filter { item ->
+        when (item.route) {
+            "mesa_preview" -> isTotem || appLocale.isModuleEnabled("mesas")
+            "kitchen" -> appLocale.isModuleEnabled("cozinha")
+            "waiter" -> appLocale.isModuleEnabled("mesas")
+            "reservations" -> appLocale.isModuleEnabled("reservas")
+            "delivery", "courier_preview" -> appLocale.isModuleEnabled("delivery")
+            else -> true
+        }
+    }
     
     // Admin items (configuration)
     val adminItems = listOf(
@@ -204,7 +213,18 @@ fun AdminScreen(
         AdminMenuItem(t("Impressora", "Printer"), t("Térmica ESC/POS", "Thermal ESC/POS"), Icons.Default.Print, "printer", Color(0xFF009688)),
         AdminMenuItem(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
         AdminMenuItem(t("Configurações", "Settings"), t("Idioma, moeda e loja", "Language, currency & store"), Icons.Default.Settings, "settings", Color(0xFF795548)),
-    )
+    ).filter { item ->
+        when (item.route) {
+            "tables" -> appLocale.isModuleEnabled("mesas")
+            "feedback" -> appLocale.isModuleEnabled("avaliacoes")
+            "tips" -> appLocale.isModuleEnabled("gorjetas")
+            "loyalty" -> appLocale.isModuleEnabled("fidelidade")
+            "kiosk" -> appLocale.isModuleEnabled("kiosk")
+            "printer" -> appLocale.isModuleEnabled("impressora")
+            "reports" -> appLocale.isModuleEnabled("relatorios")
+            else -> true
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },

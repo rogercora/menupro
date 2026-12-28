@@ -386,6 +386,11 @@ fun LoginScreen(
                             fontSize = 11.sp,
                             color = Color.White.copy(alpha = 0.6f)
                         )
+                        Text(
+                            text = "Super-Admin: superadmin@mesadigital.pro / admin123",
+                            fontSize = 11.sp,
+                            color = Color(0xFF80DEEA)
+                        )
                     }
                 }
             }

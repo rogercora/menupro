@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
 import kotlinx.coroutines.delay
@@ -47,6 +48,7 @@ fun WaiterScreen(
     viewModel: WaiterViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val appLocale = LocalAppLocale.current
     
     // Auto-refresh
     LaunchedEffect(Unit) {
@@ -85,15 +87,17 @@ fun WaiterScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = onNavigateToReservations) {
-                        Icon(
-                            Icons.Default.EventSeat,
-                            contentDescription = null,
-                            tint = Color(0xFF90CAF9),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(t("Reservas", "Bookings"), color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
+                    if (appLocale.isModuleEnabled("reservas")) {
+                        TextButton(onClick = onNavigateToReservations) {
+                            Icon(
+                                Icons.Default.EventSeat,
+                                contentDescription = null,
+                                tint = Color(0xFF90CAF9),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(t("Reservas", "Bookings"), color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
                     // Filter for tables calling waiter

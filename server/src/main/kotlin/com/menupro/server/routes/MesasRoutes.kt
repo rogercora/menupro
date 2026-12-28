@@ -6,6 +6,7 @@ import com.menupro.server.database.tables.Pedidos
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
 import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -71,6 +72,7 @@ data class TableSingleResponse(
 fun Route.mesasRoutes() {
     authenticate("auth-jwt") {
         route("/api/mesas") {
+            requireModule("mesas")
 
             // GET all tables (any authenticated role, scoped to loja)
             get {

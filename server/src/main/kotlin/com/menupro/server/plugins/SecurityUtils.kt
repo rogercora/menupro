@@ -7,7 +7,7 @@ import com.menupro.server.database.tables.Usuarios
 import io.ktor.server.application.*
 import io.ktor.server.plugins.*
 import org.jetbrains.exposed.sql.and
-import org.jetbrains.exposed.sql.innerJoin
+import org.jetbrains.exposed.sql.leftJoin
 import org.jetbrains.exposed.sql.selectAll
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -232,6 +232,10 @@ object SessionSecurityGuard {
         userActiveCache.remove(userId)
     }
 
+    fun invalidateStore(lojaId: UUID) {
+        userActiveCache.entries.removeIf { it.value.lojaId == lojaId }
+    }
+
     suspend fun isUserAndStoreActive(userId: UUID, lojaId: UUID): Boolean {
         val now = System.currentTimeMillis()
         val cached = userActiveCache[userId]
@@ -241,16 +245,20 @@ object SessionSecurityGuard {
 
         val active = try {
             dbQuery {
-                Usuarios
-                    .innerJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
+                val row = Usuarios
+                    .leftJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
                     .selectAll()
                     .where {
                         (Usuarios.id eq userId) and
                             (Usuarios.lojaId eq lojaId) and
-                            (Usuarios.ativo eq true) and
-                            (Lojas.ativa eq true)
+                            (Usuarios.ativo eq true)
                     }
-                    .count() > 0
+                    .singleOrNull()
+                when {
+                    row == null -> false
+                    row[Usuarios.perfil] == "super_admin" -> true
+                    else -> row.getOrNull(Lojas.ativa) == true
+                }
             }
         } catch (_: Exception) {
             return false

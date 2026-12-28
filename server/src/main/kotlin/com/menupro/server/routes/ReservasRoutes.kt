@@ -12,6 +12,7 @@ import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
+import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -148,6 +149,7 @@ private fun rowToReservaDTO(row: ResultRow, mesaNumeroById: Map<UUID, Int>, zone
 fun Route.reservasRoutes() {
     authenticate("auth-jwt") {
         route("/api/reservas") {
+            requireModule("reservas")
 
             // GET /api/reservas - Accessible to garcom, caixa, gerente, admin
             get {

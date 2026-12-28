@@ -5,8 +5,10 @@ import com.menupro.server.database.tables.Auditoria
 import com.menupro.server.database.tables.ConfiguracoesSistema
 import com.menupro.server.database.tables.Lojas
 import com.menupro.server.models.ApiResponse
+import com.menupro.server.plugins.DEFAULT_STORE_MODULES
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
+import com.menupro.server.plugins.StorePresets
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
@@ -62,7 +64,8 @@ data class StoreSettingsDTO(
     val totemPermitirPagarNoCaixa: Boolean = true,
     val totemUsarMesasEatIn: Boolean = true,
     val totemTerminalProvedor: String = "demo_contactless",
-    val totemTerminalId: String = ""
+    val totemTerminalId: String = "",
+    val modulosAtivos: Map<String, Boolean> = DEFAULT_STORE_MODULES
 )
 
 @Serializable
@@ -192,6 +195,7 @@ fun loadStoreSettings(lojaUuid: UUID): StoreSettingsDTO {
     val terminalProvedor = opObj?.get("totem_terminal_provedor")?.jsonPrimitive?.contentOrNull?.lowercase()
         ?.takeIf { it in VALID_TERMINAL_PROVIDERS } ?: "demo_contactless"
     val terminalId = opObj?.get("totem_terminal_id")?.jsonPrimitive?.contentOrNull.orEmpty()
+    val modulosAtivos = StorePresets.parseModulesFromIntegracoes(cfgRow?.get(ConfiguracoesSistema.integracoesJson))
 
     return StoreSettingsDTO(
         nomeEstabelecimento = nomeEstabelecimento,
@@ -208,7 +212,8 @@ fun loadStoreSettings(lojaUuid: UUID): StoreSettingsDTO {
         totemPermitirPagarNoCaixa = permitirPagarNoCaixa,
         totemUsarMesasEatIn = usarMesasEatIn,
         totemTerminalProvedor = terminalProvedor,
-        totemTerminalId = terminalId
+        totemTerminalId = terminalId,
+        modulosAtivos = modulosAtivos
     )
 }
 
@@ -416,7 +421,8 @@ fun Route.configuracoesRoutes() {
                             totemPermitirPagarNoCaixa = targetPermitirCaixa,
                             totemUsarMesasEatIn = targetUsarMesasEatIn,
                             totemTerminalProvedor = targetTerminalProvedor,
-                            totemTerminalId = targetTerminalId
+                            totemTerminalId = targetTerminalId,
+                            modulosAtivos = current.modulosAtivos
                         )
                         HttpStatusCode.OK to ApiResponse(
                             success = true,

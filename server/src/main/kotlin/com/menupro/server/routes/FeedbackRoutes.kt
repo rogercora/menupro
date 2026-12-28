@@ -8,6 +8,7 @@ import com.menupro.server.models.ApiResponse
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
 import com.menupro.server.plugins.getLojaId
+import com.menupro.server.plugins.requireModuleEnabled
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -59,6 +60,7 @@ fun Route.feedbackRoutes() {
         // POST /api/pedidos/{id}/feedback - Submit post-payment customer rating (upsert per order)
         post("/api/pedidos/{id}/feedback") {
             val principal = call.requireRoles("cliente_mesa", "garcom", "caixa", "gerente", "admin") ?: return@post
+            if (!call.requireModuleEnabled(principal, "avaliacoes")) return@post
             val lojaUuid = UUID.fromString(principal.getLojaId())
             val pedidoUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                 ?: return@post call.respond(
@@ -153,6 +155,7 @@ fun Route.feedbackRoutes() {
         // GET /api/feedback - Feedback summary for manager/admin
         get("/api/feedback") {
             val principal = call.requireRoles("gerente", "admin") ?: return@get
+            if (!call.requireModuleEnabled(principal, "avaliacoes")) return@get
             val lojaUuid = UUID.fromString(principal.getLojaId())
 
             try {

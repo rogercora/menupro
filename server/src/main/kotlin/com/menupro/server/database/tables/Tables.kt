@@ -181,8 +181,20 @@ object FeedbackPedido : UUIDTable("feedback_pedido") {
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
 }
 
+// Organizacoes table (multi-branch networks / franchises)
+object Organizacoes : UUIDTable("organizacoes") {
+    val nome = varchar("nome", 255)
+    val documento = varchar("documento", 40).nullable()
+    val email = varchar("email", 255).nullable()
+    val telefone = varchar("telefone", 30).nullable()
+    val ativa = bool("ativa").default(true)
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+    val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)
+}
+
 // Lojas table (multi-tenant stores)
 object Lojas : UUIDTable("lojas") {
+    val organizacaoId = uuid("organizacao_id").nullable()
     val nome = varchar("nome", 255)
     val endereco = text("endereco").nullable()
     val telefone = varchar("telefone", 20).nullable()

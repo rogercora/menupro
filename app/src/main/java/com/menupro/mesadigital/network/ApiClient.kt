@@ -1561,6 +1561,78 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = e.message)
         }
     }
+
+    // ==================== SUPER-ADMIN MULTI-TENANT ENDPOINTS ====================
+
+    suspend fun getSuperAdminOverview(): ApiResponse<SuperAdminOverviewApi> {
+        return try {
+            client.get("$baseUrl/api/superadmin/overview") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun createOrganization(body: CreateOrganizacaoBody): ApiResponse<OrganizacaoApi> {
+        return try {
+            client.post("$baseUrl/api/superadmin/organizacoes") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateOrganization(id: String, body: UpdateOrganizacaoBody): ApiResponse<OrganizacaoApi> {
+        return try {
+            client.put("$baseUrl/api/superadmin/organizacoes/$id") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun createStore(body: CreateLojaBody): ApiResponse<SuperAdminLojaApi> {
+        return try {
+            client.post("$baseUrl/api/superadmin/lojas") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun updateStore(id: String, body: UpdateLojaBody): ApiResponse<SuperAdminLojaApi> {
+        return try {
+            client.put("$baseUrl/api/superadmin/lojas/$id") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun resetStoreAdminPassword(lojaId: String, body: ResetAdminPasswordBody): ApiResponse<Map<String, String>> {
+        return try {
+            client.post("$baseUrl/api/superadmin/lojas/$lojaId/reset-admin-senha") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
 }
 
 @Serializable
@@ -1579,7 +1651,8 @@ data class StoreSettingsApi(
     val totemPermitirPagarNoCaixa: Boolean = true,
     val totemUsarMesasEatIn: Boolean = true,
     val totemTerminalProvedor: String = "demo_contactless",
-    val totemTerminalId: String = ""
+    val totemTerminalId: String = "",
+    val modulosAtivos: Map<String, Boolean> = emptyMap()
 )
 
 @Serializable
@@ -2659,4 +2732,119 @@ data class FidelidadeResumoAdminApi(
     val totalResgates: Int = 0,
     val clientes: List<ClienteFidelidadeApi> = emptyList(),
     val resgatesRecentes: List<ResgateFidelidadeApi> = emptyList()
+)
+
+// ==================== SUPER-ADMIN MULTI-TENANT DTOs ====================
+
+@Serializable
+data class StorePresetApi(
+    val code: String = "",
+    val modoOperacao: String = "mesa_pos_pago",
+    val totemUsarMesasEatIn: Boolean = true,
+    val quantidadeMesasSugerida: Int = 8,
+    val modulosAtivos: Map<String, Boolean> = emptyMap()
+)
+
+@Serializable
+data class OrganizacaoApi(
+    val id: String = "",
+    val nome: String = "",
+    val documento: String? = null,
+    val email: String? = null,
+    val telefone: String? = null,
+    val ativa: Boolean = true,
+    val totalLojas: Int = 0,
+    val createdAt: String = ""
+)
+
+@Serializable
+data class SuperAdminLojaApi(
+    val id: String = "",
+    val nome: String = "",
+    val organizacaoId: String? = null,
+    val organizacaoNome: String? = null,
+    val endereco: String? = null,
+    val telefone: String? = null,
+    val email: String? = null,
+    val ativa: Boolean = true,
+    val pais: String = "BR",
+    val idioma: String = "pt-BR",
+    val moeda: String = "BRL",
+    val simboloMoeda: String = "R$",
+    val fusoHorario: String = "America/Sao_Paulo",
+    val modoOperacao: String = "mesa_pos_pago",
+    val modulosAtivos: Map<String, Boolean> = emptyMap(),
+    val totalUsuarios: Int = 0,
+    val totalPedidos: Int = 0,
+    val adminPrincipalId: String? = null,
+    val adminPrincipalNome: String? = null,
+    val adminPrincipalEmail: String? = null,
+    val createdAt: String = ""
+)
+
+@Serializable
+data class SuperAdminOverviewApi(
+    val totalLojas: Int = 0,
+    val lojasAtivas: Int = 0,
+    val lojasSuspensas: Int = 0,
+    val totalOrganizacoes: Int = 0,
+    val totalUsuarios: Int = 0,
+    val totalPedidos: Int = 0,
+    val organizacoes: List<OrganizacaoApi> = emptyList(),
+    val lojas: List<SuperAdminLojaApi> = emptyList(),
+    val presets: List<StorePresetApi> = emptyList()
+)
+
+@Serializable
+data class CreateOrganizacaoBody(
+    val nome: String,
+    val documento: String? = null,
+    val email: String? = null,
+    val telefone: String? = null
+)
+
+@Serializable
+data class UpdateOrganizacaoBody(
+    val nome: String? = null,
+    val documento: String? = null,
+    val email: String? = null,
+    val telefone: String? = null,
+    val ativa: Boolean? = null
+)
+
+@Serializable
+data class CreateLojaBody(
+    val nome: String,
+    val organizacaoId: String? = null,
+    val endereco: String? = null,
+    val telefone: String? = null,
+    val email: String? = null,
+    val pais: String = "BR",
+    val modoOperacao: String? = null,
+    val preset: String? = "restaurante_completo",
+    val modulosAtivos: Map<String, Boolean>? = null,
+    val quantidadeMesas: Int? = null,
+    val adminNome: String,
+    val adminEmail: String,
+    val adminSenha: String
+)
+
+@Serializable
+data class UpdateLojaBody(
+    val nome: String? = null,
+    val organizacaoId: String? = null,
+    val limparOrganizacao: Boolean = false,
+    val endereco: String? = null,
+    val telefone: String? = null,
+    val email: String? = null,
+    val ativa: Boolean? = null,
+    val pais: String? = null,
+    val modoOperacao: String? = null,
+    val modulosAtivos: Map<String, Boolean>? = null
+)
+
+@Serializable
+data class ResetAdminPasswordBody(
+    val novaSenha: String,
+    val usuarioId: String? = null
 )

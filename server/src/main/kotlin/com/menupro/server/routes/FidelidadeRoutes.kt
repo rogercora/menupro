@@ -14,6 +14,7 @@ import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
+import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -390,6 +391,7 @@ fun creditLoyaltyPointsOnPayment(
 fun Route.fidelidadeRoutes() {
     authenticate("auth-jwt") {
         route("/api/fidelidade") {
+            requireModule("fidelidade")
 
             // GET /api/fidelidade/config - Accessible to all authenticated store users (including Table/Customer view)
             get("/config") {
