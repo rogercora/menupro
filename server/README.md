@@ -32,6 +32,20 @@ gradlew.bat run
 ./gradlew run
 ```
 
+## Deploy Gratuito (Docker / Render Free)
+
+1. **Testar Docker localmente:**
+```bash
+cd server
+docker build -t mesadigital-pro-api .
+docker run --rm -p 8080:8080 --env-file .env mesadigital-pro-api
+```
+
+2. **Publicar no Render Free (£0, sem cartão):**
+   - Crie uma conta grátis no Render e conecte o repositório GitHub (`render.yaml` na raiz já configura tudo).
+   - Preencha as variáveis secretas no painel: `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `JWT_SECRET`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`.
+   - Opcional: crie um monitor grátis no UptimeRobot fazendo ping em `https://<seu-app>.onrender.com/health` a cada 14 min para evitar hibernação.
+
 ## Endpoints da API
 
 ### Produtos

@@ -1,6 +1,13 @@
 package com.menupro.mesadigital.ui.admin
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,11 +37,14 @@ import com.menupro.mesadigital.network.VariacaoApi
 import com.menupro.mesadigital.ui.i18n.currencySymbol
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
+import com.menupro.mesadigital.util.ImageCompressor
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class ProductDto(
@@ -67,7 +78,9 @@ data class ProductsUiState(
     val showVariationsDialog: Boolean = false,
     val variationsProduct: ProductDto? = null,
     val variations: List<VariacaoApi> = emptyList(),
-    val isLoadingVariations: Boolean = false
+    val isLoadingVariations: Boolean = false,
+    val isUploadingImage: Boolean = false,
+    val uploadError: String? = null
 )
 
 @HiltViewModel
@@ -134,15 +147,15 @@ class ProductsViewModel @Inject constructor(
     }
     
     fun hideAddDialog() {
-        _uiState.value = _uiState.value.copy(showAddDialog = false)
+        _uiState.value = _uiState.value.copy(showAddDialog = false, uploadError = null)
     }
     
     fun showEditDialog(product: ProductDto) {
-        _uiState.value = _uiState.value.copy(showEditDialog = true, selectedProduct = product)
+        _uiState.value = _uiState.value.copy(showEditDialog = true, selectedProduct = product, uploadError = null)
     }
     
     fun hideEditDialog() {
-        _uiState.value = _uiState.value.copy(showEditDialog = false, selectedProduct = null)
+        _uiState.value = _uiState.value.copy(showEditDialog = false, selectedProduct = null, uploadError = null)
     }
     
     fun createProduct(
@@ -201,7 +214,70 @@ class ProductsViewModel @Inject constructor(
     }
     
     fun clearError() {
-        _uiState.value = _uiState.value.copy(error = null)
+        _uiState.value = _uiState.value.copy(error = null, uploadError = null)
+    }
+
+    fun uploadProductImageFromUri(
+        context: Context,
+        uri: Uri,
+        previousUrl: String?,
+        onSuccess: (url: String, sizeKb: Int) -> Unit
+    ) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isUploadingImage = true, uploadError = null)
+            val compressed = withContext(Dispatchers.IO) {
+                runCatching { ImageCompressor.compressUri(context, uri) }.getOrNull()
+            }
+            if (compressed == null) {
+                _uiState.value = _uiState.value.copy(
+                    isUploadingImage = false,
+                    uploadError = "Não foi possível ler ou comprimir a imagem selecionada."
+                )
+                return@launch
+            }
+            performImageUpload(compressed.bytes, compressed.contentType, previousUrl, onSuccess)
+        }
+    }
+
+    fun uploadProductImageFromBitmap(
+        bitmap: Bitmap,
+        previousUrl: String?,
+        onSuccess: (url: String, sizeKb: Int) -> Unit
+    ) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isUploadingImage = true, uploadError = null)
+            val compressed = withContext(Dispatchers.IO) {
+                runCatching { ImageCompressor.compressBitmap(bitmap) }.getOrNull()
+            }
+            if (compressed == null) {
+                _uiState.value = _uiState.value.copy(
+                    isUploadingImage = false,
+                    uploadError = "Não foi possível comprimir a foto capturada."
+                )
+                return@launch
+            }
+            performImageUpload(compressed.bytes, compressed.contentType, previousUrl, onSuccess)
+        }
+    }
+
+    private suspend fun performImageUpload(
+        bytes: ByteArray,
+        contentType: String,
+        previousUrl: String?,
+        onSuccess: (url: String, sizeKb: Int) -> Unit
+    ) {
+        val resp = apiClient.uploadProductImage(bytes, contentType, previousUrl)
+        val uploadedUrl = resp.data?.get("url")
+        if (resp.success && !uploadedUrl.isNullOrBlank()) {
+            val sizeKb = (bytes.size / 1024).coerceAtLeast(1)
+            _uiState.value = _uiState.value.copy(isUploadingImage = false, uploadError = null)
+            onSuccess(uploadedUrl, sizeKb)
+        } else {
+            _uiState.value = _uiState.value.copy(
+                isUploadingImage = false,
+                uploadError = resp.error ?: "Erro ao enviar imagem."
+            )
+        }
     }
 
     fun openVariationsDialog(product: ProductDto) {
@@ -411,6 +487,10 @@ fun ProductsManagementScreen(
     if (uiState.showAddDialog) {
         AddProductDialog(
             categories = uiState.categories,
+            isUploadingImage = uiState.isUploadingImage,
+            uploadError = uiState.uploadError,
+            onUploadUri = { ctx, uri, prev, onOk -> viewModel.uploadProductImageFromUri(ctx, uri, prev, onOk) },
+            onUploadBitmap = { bmp, prev, onOk -> viewModel.uploadProductImageFromBitmap(bmp, prev, onOk) },
             onDismiss = { viewModel.hideAddDialog() },
             onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque ->
                 viewModel.createProduct(nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque)
@@ -422,6 +502,10 @@ fun ProductsManagementScreen(
         EditProductDialog(
             product = uiState.selectedProduct!!,
             categories = uiState.categories,
+            isUploadingImage = uiState.isUploadingImage,
+            uploadError = uiState.uploadError,
+            onUploadUri = { ctx, uri, prev, onOk -> viewModel.uploadProductImageFromUri(ctx, uri, prev, onOk) },
+            onUploadBitmap = { bmp, prev, onOk -> viewModel.uploadProductImageFromBitmap(bmp, prev, onOk) },
             onDismiss = { viewModel.hideEditDialog() },
             onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, disponivel, ativo, destaque ->
                 viewModel.updateProduct(
@@ -470,15 +554,32 @@ private fun ProductCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Image
-            AsyncImage(
-                model = product.imagemUrl,
-                contentDescription = product.nome,
-                modifier = Modifier
-                    .size(80.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-                contentScale = ContentScale.Crop
-            )
+            // Image (with clean fallback when empty)
+            if (product.imagemUrl.isNotBlank()) {
+                AsyncImage(
+                    model = product.imagemUrl,
+                    contentDescription = product.nome,
+                    modifier = Modifier
+                        .size(80.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(80.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.08f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Restaurant,
+                        contentDescription = product.nome,
+                        tint = Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+            }
             
             Spacer(modifier = Modifier.width(12.dp))
             
@@ -595,10 +696,183 @@ private fun ProductCard(
     }
 }
 
+@Composable
+private fun ProductImagePickerSection(
+    imageUrl: String,
+    isUploading: Boolean,
+    uploadError: String?,
+    lastSizeKb: Int?,
+    textFieldColors: TextFieldColors,
+    onUploadUri: (Context, Uri, String?, (String, Int) -> Unit) -> Unit,
+    onUploadBitmap: (Bitmap, String?, (String, Int) -> Unit) -> Unit,
+    onImageUrlChange: (String, Int?) -> Unit
+) {
+    val context = LocalContext.current
+    var showManualUrl by remember { mutableStateOf(false) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onUploadUri(context, uri, imageUrl.takeIf { it.isNotBlank() }) { url, sizeKb ->
+                onImageUrlChange(url, sizeKb)
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            onUploadBitmap(bitmap, imageUrl.takeIf { it.isNotBlank() }) { url, sizeKb ->
+                onImageUrlChange(url, sizeKb)
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = t("Foto do Produto (WebP leve máx. 600px)", "Product Photo (Light WebP max 600px)"),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.White.copy(alpha = 0.85f)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(88.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (imageUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = imageUrl,
+                        contentDescription = t("Prévia da foto", "Photo preview"),
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.AddPhotoAlternate,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                if (isUploading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.6f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            color = Color(0xFFFF6B35),
+                            strokeWidth = 3.dp
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            galleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !isUploading,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(t("Galeria", "Gallery"), fontSize = 12.sp, color = Color.White)
+                    }
+                    OutlinedButton(
+                        onClick = { cameraLauncher.launch(null) },
+                        enabled = !isUploading,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(t("Câmera", "Camera"), fontSize = 12.sp, color = Color.White)
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (imageUrl.isNotBlank()) {
+                        TextButton(
+                            onClick = { onImageUrlChange("", null) },
+                            enabled = !isUploading,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFEF5350), modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(t("Remover", "Remove"), fontSize = 12.sp, color = Color(0xFFEF5350))
+                        }
+                    }
+                    TextButton(
+                        onClick = { showManualUrl = !showManualUrl },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            if (showManualUrl) t("Ocultar link", "Hide link") else t("Colar link", "Paste URL"),
+                            fontSize = 12.sp,
+                            color = Color(0xFFFFB74D)
+                        )
+                    }
+                }
+                if (lastSizeKb != null) {
+                    Text(
+                        text = t("Foto otimizada: ${lastSizeKb} KB (WebP)", "Optimised photo: ${lastSizeKb} KB (WebP)"),
+                        fontSize = 11.sp,
+                        color = Color(0xFF81C784)
+                    )
+                }
+                if (!uploadError.isNullOrBlank()) {
+                    Text(
+                        text = uploadError,
+                        fontSize = 11.sp,
+                        color = Color(0xFFEF5350)
+                    )
+                }
+            }
+        }
+
+        if (showManualUrl) {
+            OutlinedTextField(
+                value = imageUrl,
+                onValueChange = { onImageUrlChange(it, null) },
+                label = { Text(t("URL da Imagem (opcional)", "Image URL (optional)")) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = textFieldColors
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddProductDialog(
     categories: List<CategoryDto>,
+    isUploadingImage: Boolean,
+    uploadError: String?,
+    onUploadUri: (Context, Uri, String?, (String, Int) -> Unit) -> Unit,
+    onUploadBitmap: (Bitmap, String?, (String, Int) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (nome: String, descricao: String, preco: Double, categoriaId: String, imagemUrl: String, tempoPreparo: Int, destaque: Boolean) -> Unit
 ) {
@@ -607,6 +881,7 @@ private fun AddProductDialog(
     var preco by remember { mutableStateOf("") }
     var categoriaId by remember { mutableStateOf(categories.firstOrNull()?.id ?: "") }
     var imagemUrl by remember { mutableStateOf("") }
+    var lastSizeKb by remember { mutableStateOf<Int?>(null) }
     var tempoPreparo by remember { mutableStateOf("15") }
     var destaque by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
@@ -679,13 +954,18 @@ private fun AddProductDialog(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = imagemUrl,
-                    onValueChange = { imagemUrl = it },
-                    label = { Text(t("URL da Imagem", "Image URL")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                ProductImagePickerSection(
+                    imageUrl = imagemUrl,
+                    isUploading = isUploadingImage,
+                    uploadError = uploadError,
+                    lastSizeKb = lastSizeKb,
+                    textFieldColors = textFieldColors,
+                    onUploadUri = onUploadUri,
+                    onUploadBitmap = onUploadBitmap,
+                    onImageUrlChange = { url, sizeKb ->
+                        imagemUrl = url
+                        lastSizeKb = sizeKb
+                    }
                 )
                 OutlinedTextField(
                     value = tempoPreparo,
@@ -720,7 +1000,7 @@ private fun AddProductDialog(
                         destaque
                     )
                 },
-                enabled = nome.isNotBlank() && preco.isNotBlank() && categoriaId.isNotBlank(),
+                enabled = nome.isNotBlank() && preco.isNotBlank() && categoriaId.isNotBlank() && !isUploadingImage,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
                 Text(t("Criar", "Create"), color = Color.White)
@@ -739,6 +1019,10 @@ private fun AddProductDialog(
 private fun EditProductDialog(
     product: ProductDto,
     categories: List<CategoryDto>,
+    isUploadingImage: Boolean,
+    uploadError: String?,
+    onUploadUri: (Context, Uri, String?, (String, Int) -> Unit) -> Unit,
+    onUploadBitmap: (Bitmap, String?, (String, Int) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (nome: String, descricao: String, preco: Double, categoriaId: String, imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean) -> Unit
 ) {
@@ -747,6 +1031,7 @@ private fun EditProductDialog(
     var preco by remember { mutableStateOf(product.preco.toString()) }
     var categoriaId by remember { mutableStateOf(product.categoriaId) }
     var imagemUrl by remember { mutableStateOf(product.imagemUrl) }
+    var lastSizeKb by remember { mutableStateOf<Int?>(null) }
     var tempoPreparo by remember { mutableStateOf(product.tempoPreparo.toString()) }
     var disponivel by remember { mutableStateOf(product.disponivel) }
     var ativo by remember { mutableStateOf(product.ativo) }
@@ -826,13 +1111,18 @@ private fun EditProductDialog(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = imagemUrl,
-                    onValueChange = { imagemUrl = it },
-                    label = { Text(t("URL da Imagem", "Image URL")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = textFieldColors
+                ProductImagePickerSection(
+                    imageUrl = imagemUrl,
+                    isUploading = isUploadingImage,
+                    uploadError = uploadError,
+                    lastSizeKb = lastSizeKb,
+                    textFieldColors = textFieldColors,
+                    onUploadUri = onUploadUri,
+                    onUploadBitmap = onUploadBitmap,
+                    onImageUrlChange = { url, sizeKb ->
+                        imagemUrl = url
+                        lastSizeKb = sizeKb
+                    }
                 )
                 OutlinedTextField(
                     value = tempoPreparo,
@@ -870,7 +1160,7 @@ private fun EditProductDialog(
                         disponivel, ativo, destaque
                     )
                 },
-                enabled = nome.isNotBlank() && preco.isNotBlank(),
+                enabled = nome.isNotBlank() && preco.isNotBlank() && !isUploadingImage,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
                 Text(t("Salvar", "Save"), color = Color.White)

@@ -6,8 +6,10 @@ import com.menupro.server.database.tables.Produtos
 import com.menupro.server.models.ApiResponse
 import com.menupro.server.models.CategoriaDTO
 import com.menupro.server.models.ProdutoDTO
+import com.menupro.server.plugins.SupabaseStorageService
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.requireRoles
+import java.util.Base64
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -58,6 +60,13 @@ data class UpdateCategoriaRequest(
     val ordemExibicao: Int = 0,
     val imagemUrl: String? = null,
     val ativa: Boolean = true
+)
+
+@Serializable
+data class UploadProductImageRequest(
+    val imageBase64: String,
+    val contentType: String = "image/webp",
+    val previousImageUrl: String? = null
 )
 
 fun Route.produtosRoutes() {
@@ -163,6 +172,70 @@ fun Route.produtosRoutes() {
                 }
             }
 
+            // POST /api/produtos/upload-imagem (admin/gerente only — Supabase Storage)
+            post("/upload-imagem") {
+                val principal = call.requireRoles("admin", "gerente") ?: return@post
+                val lojaId = principal.getLojaId()
+
+                try {
+                    val request = call.receive<UploadProductImageRequest>()
+                    val rawBase64 = request.imageBase64
+                        .substringAfter("base64,", request.imageBase64)
+                        .trim()
+
+                    val bytes = try {
+                        Base64.getDecoder().decode(rawBase64)
+                    } catch (_: Exception) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<Map<String, String>>(success = false, error = "Imagem Base64 inválida")
+                        )
+                        return@post
+                    }
+
+                    val uploadResult = SupabaseStorageService.uploadProductImage(
+                        lojaId = lojaId,
+                        bytes = bytes,
+                        contentType = request.contentType
+                    )
+
+                    val publicUrl = uploadResult.getOrElse { err ->
+                        val status = if (err is IllegalArgumentException) {
+                            HttpStatusCode.BadRequest
+                        } else {
+                            HttpStatusCode.BadGateway
+                        }
+                        call.respond(
+                            status,
+                            ApiResponse<Map<String, String>>(success = false, error = err.message ?: "Erro ao enviar imagem")
+                        )
+                        return@post
+                    }
+
+                    if (!request.previousImageUrl.isNullOrBlank() && request.previousImageUrl != publicUrl) {
+                        SupabaseStorageService.deleteManagedImage(lojaId, request.previousImageUrl)
+                    }
+
+                    call.respond(
+                        HttpStatusCode.OK,
+                        ApiResponse(
+                            success = true,
+                            data = mapOf(
+                                "url" to publicUrl,
+                                "sizeBytes" to bytes.size.toString()
+                            ),
+                            message = "Imagem enviada com sucesso"
+                        )
+                    )
+                } catch (e: Exception) {
+                    call.application.log.error("Error uploading product image", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<Map<String, String>>(success = false, error = "Erro ao enviar imagem do produto")
+                    )
+                }
+            }
+
             // POST create product (admin/gerente only)
             post {
                 val principal = call.requireRoles("admin", "gerente") ?: return@post
@@ -233,6 +306,13 @@ fun Route.produtosRoutes() {
                             )
                     }
 
+                    val previousImageUrl = dbQuery {
+                        Produtos.selectAll()
+                            .where { (Produtos.id eq produtoUuid) and (Produtos.lojaId eq lojaUuid) }
+                            .singleOrNull()
+                            ?.get(Produtos.imagemUrl)
+                    }
+
                     val updated = dbQuery {
                         Produtos.update({ (Produtos.id eq produtoUuid) and (Produtos.lojaId eq lojaUuid) }) {
                             it[categoriaId] = categoriaUuid
@@ -248,6 +328,9 @@ fun Route.produtosRoutes() {
                     }
 
                     if (updated > 0) {
+                        if (!previousImageUrl.isNullOrBlank() && previousImageUrl != request.imagemUrl) {
+                            SupabaseStorageService.deleteManagedImage(lojaUuid.toString(), previousImageUrl)
+                        }
                         call.respond(
                             ApiResponse<Map<String, String>>(
                                 success = true,

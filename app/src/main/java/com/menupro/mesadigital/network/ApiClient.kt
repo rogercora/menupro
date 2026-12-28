@@ -730,6 +730,34 @@ class ApiClient @Inject constructor(
         }
     }
     
+    suspend fun uploadProductImage(
+        bytes: ByteArray,
+        contentType: String = "image/webp",
+        previousImageUrl: String? = null
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            val response = client.post("$baseUrl/api/produtos/upload-imagem") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(
+                    UploadProductImageRequestBody(
+                        imageBase64 = base64,
+                        contentType = contentType,
+                        previousImageUrl = previousImageUrl?.takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout uploading product image")
+            ApiResponse(success = false, error = "Tempo esgotado ao enviar imagem.")
+        } catch (e: Exception) {
+            Timber.e(e, "Error uploading product image")
+            ApiResponse(success = false, error = "Erro ao enviar imagem: ${e.message}")
+        }
+    }
+
     suspend fun deleteProduct(id: String): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Deleting product: $id")
@@ -1907,6 +1935,13 @@ data class UpdateCategoryRequestBody(
     val ordemExibicao: Int = 0,
     val imagemUrl: String? = null,
     val ativa: Boolean = true
+)
+
+@Serializable
+data class UploadProductImageRequestBody(
+    val imageBase64: String,
+    val contentType: String = "image/webp",
+    val previousImageUrl: String? = null
 )
 
 @Serializable

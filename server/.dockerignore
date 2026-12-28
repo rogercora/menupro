@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+build/
+.gradle/
+.kotlin/
+*.log
+*.txt
+run-server.bat
+

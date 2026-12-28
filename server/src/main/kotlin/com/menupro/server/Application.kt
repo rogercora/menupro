@@ -8,7 +8,8 @@ import io.ktor.server.netty.*
 
 fun main() {
     val env = DatabaseFactory.loadEnv()
-    val port = System.getenv("SERVER_PORT")?.toIntOrNull()
+    val port = System.getenv("PORT")?.toIntOrNull()
+        ?: System.getenv("SERVER_PORT")?.toIntOrNull()
         ?: env["SERVER_PORT"]?.toIntOrNull()
         ?: 8080
 
@@ -32,5 +33,9 @@ fun Application.module() {
     configureAuth()      // JWT Authentication
     configureRouting()
 
-    log.info("MesaDigital Server started on port ${System.getenv("SERVER_PORT") ?: DatabaseFactory.loadEnv()["SERVER_PORT"] ?: "8080"}")
+    val effectivePort = System.getenv("PORT")
+        ?: System.getenv("SERVER_PORT")
+        ?: DatabaseFactory.loadEnv()["SERVER_PORT"]
+        ?: "8080"
+    log.info("MesaDigital Server started on port $effectivePort")
 }
