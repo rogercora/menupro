@@ -35,7 +35,9 @@ data class UsuarioDTO(
     val nome: String,
     val email: String?,
     val perfil: String,
-    val lojaId: String
+    val lojaId: String,
+    val organizacaoId: String? = null,
+    val isNetworkOwner: Boolean = false
 )
 
 // For creating new users (admin only)
@@ -53,5 +55,7 @@ data class JWTClaims(
     val userId: String,
     val lojaId: String,
     val perfil: String,
-    val nome: String
+    val nome: String,
+    val orgId: String? = null,
+    val isNetworkOwner: Boolean = false
 )

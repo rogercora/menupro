@@ -61,7 +61,19 @@ data class OrganizacaoDTO(
     val telefone: String? = null,
     val ativa: Boolean = true,
     val totalLojas: Int = 0,
+    val donoId: String? = null,
+    val donoNome: String? = null,
+    val donoEmail: String? = null,
+    val donoAtivo: Boolean = false,
     val createdAt: String = ""
+)
+
+@Serializable
+data class UpsertOrgOwnerRequest(
+    val nome: String,
+    val email: String,
+    val senha: String? = null,
+    val ativo: Boolean? = null
 )
 
 @Serializable
@@ -116,7 +128,11 @@ data class UpdateOrganizacaoRequest(
     val documento: String? = null,
     val email: String? = null,
     val telefone: String? = null,
-    val ativa: Boolean? = null
+    val ativa: Boolean? = null,
+    val donoNome: String? = null,
+    val donoEmail: String? = null,
+    val donoNovaSenha: String? = null,
+    val donoAtivo: Boolean? = null
 )
 
 @Serializable
@@ -147,7 +163,10 @@ data class UpdateLojaRequest(
     val ativa: Boolean? = null,
     val pais: String? = null,
     val modoOperacao: String? = null,
-    val modulosAtivos: Map<String, Boolean>? = null
+    val modulosAtivos: Map<String, Boolean>? = null,
+    val adminNome: String? = null,
+    val adminEmail: String? = null,
+    val adminNovaSenha: String? = null
 )
 
 @Serializable
@@ -198,7 +217,7 @@ private fun loadStoreDtoTx(lojaUuid: UUID): SuperAdminLojaDTO? {
 
     val settings = loadStoreSettings(lojaUuid)
     val userCount = Usuarios.selectAll()
-        .where { (Usuarios.lojaId eq lojaUuid) and (Usuarios.perfil neq "super_admin") }
+        .where { (Usuarios.lojaId eq lojaUuid) and (Usuarios.perfil notInList listOf("super_admin", "admin_rede")) }
         .count()
         .toInt()
     val orderCount = Pedidos.selectAll()
@@ -260,9 +279,17 @@ fun Route.superAdminRoutes() {
                             .associateBy { it[ConfiguracoesSistema.lojaId] }
 
                         val allUsers = Usuarios.selectAll()
-                            .where { Usuarios.perfil neq "super_admin" }
+                            .where { Usuarios.perfil notInList listOf("super_admin", "admin_rede") }
                             .toList()
                         val usersByLoja = allUsers.groupBy { it[Usuarios.lojaId] }
+
+                        val ownersByOrg = Usuarios.selectAll()
+                            .where { Usuarios.perfil eq "admin_rede" }
+                            .orderBy(Usuarios.ativo to SortOrder.DESC, Usuarios.createdAt to SortOrder.ASC)
+                            .toList()
+                            .mapNotNull { row -> row[Usuarios.organizacaoId]?.let { it to row } }
+                            .groupBy({ it.first }, { it.second })
+                            .mapValues { it.value.first() }
 
                         val pedidoCountExpr = Pedidos.id.count()
                         val ordersByLoja = Pedidos
@@ -277,6 +304,7 @@ fun Route.superAdminRoutes() {
 
                         val orgDtos = orgRows.map { row ->
                             val oid = row[Organizacoes.id].value
+                            val ownerRow = ownersByOrg[oid]
                             OrganizacaoDTO(
                                 id = oid.toString(),
                                 nome = row[Organizacoes.nome],
@@ -285,6 +313,10 @@ fun Route.superAdminRoutes() {
                                 telefone = row[Organizacoes.telefone],
                                 ativa = row[Organizacoes.ativa],
                                 totalLojas = storesCountByOrg[oid] ?: 0,
+                                donoId = ownerRow?.get(Usuarios.id)?.value?.toString(),
+                                donoNome = ownerRow?.get(Usuarios.nome),
+                                donoEmail = ownerRow?.get(Usuarios.email),
+                                donoAtivo = ownerRow?.get(Usuarios.ativo) ?: false,
                                 createdAt = saDateFmt.format(row[Organizacoes.createdAt])
                             )
                         }
@@ -456,11 +488,35 @@ fun Route.superAdminRoutes() {
                     )
                 }
 
+                val cleanDonoNome = req.donoNome?.trim()?.takeIf { it.isNotBlank() }
+                val cleanDonoEmail = req.donoEmail?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+                val cleanDonoSenha = req.donoNovaSenha?.takeIf { it.isNotBlank() }
+
+                if (cleanDonoEmail != null && !cleanDonoEmail.contains("@")) {
+                    return@put call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<OrganizacaoDTO>(success = false, error = "E-mail do dono da rede inválido")
+                    )
+                }
+                if (cleanDonoSenha != null) {
+                    val pwdError = validatePasswordStrength(cleanDonoSenha)
+                    if (pwdError != null) {
+                        return@put call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<OrganizacaoDTO>(success = false, error = pwdError)
+                        )
+                    }
+                }
+
                 try {
-                    val updated = dbQuery {
+                    var invalidatedOwnerId: UUID? = null
+                    val outcome = dbQuery {
                         val existing = Organizacoes.selectAll()
                             .where { Organizacoes.id eq orgUuid }
-                            .singleOrNull() ?: return@dbQuery null
+                            .singleOrNull() ?: return@dbQuery HttpStatusCode.NotFound to ApiResponse<OrganizacaoDTO>(
+                            success = false,
+                            error = "Rede não encontrada"
+                        )
 
                         val newNome = req.nome?.trim()?.takeIf { it.isNotBlank() } ?: existing[Organizacoes.nome]
                         val newDoc = if (req.documento != null) req.documento.trim().takeIf { it.isNotBlank() } else existing[Organizacoes.documento]
@@ -481,6 +537,151 @@ fun Route.superAdminRoutes() {
                             .where { Lojas.organizacaoId eq orgUuid }
                             .count()
                             .toInt()
+                        val ownerRows = Usuarios.selectAll()
+                            .where { (Usuarios.organizacaoId eq orgUuid) and (Usuarios.perfil eq "admin_rede") }
+                            .orderBy(Usuarios.ativo to SortOrder.DESC, Usuarios.createdAt to SortOrder.ASC)
+                            .toList()
+                        val existingOwner = ownerRows.firstOrNull()
+
+                        var resultDonoId = existingOwner?.get(Usuarios.id)?.value?.toString()
+                        var resultDonoNome = existingOwner?.get(Usuarios.nome)
+                        var resultDonoEmail = existingOwner?.get(Usuarios.email)
+                        var resultDonoAtivo = existingOwner?.get(Usuarios.ativo) ?: false
+
+                        val shouldTouchOwner = cleanDonoNome != null || cleanDonoEmail != null || cleanDonoSenha != null ||
+                            (req.donoAtivo != null && existingOwner != null)
+
+                        if (shouldTouchOwner) {
+                            if (existingOwner != null) {
+                                val ownerId = existingOwner[Usuarios.id].value
+                                val nextOwnerNome = cleanDonoNome ?: existingOwner[Usuarios.nome]
+                                val nextOwnerEmail = cleanDonoEmail ?: existingOwner[Usuarios.email].orEmpty()
+                                val nextOwnerAtivo = req.donoAtivo ?: existingOwner[Usuarios.ativo]
+                                val emailChanged = !nextOwnerEmail.equals(existingOwner[Usuarios.email], ignoreCase = true)
+                                val pwdChanged = cleanDonoSenha != null
+
+                                if (emailChanged) {
+                                    val conflict = Usuarios.selectAll()
+                                        .where {
+                                            (Usuarios.email.lowerCase() eq nextOwnerEmail) and
+                                                (Usuarios.id neq ownerId)
+                                        }
+                                        .count() > 0
+                                    if (conflict) {
+                                        return@dbQuery HttpStatusCode.Conflict to ApiResponse<OrganizacaoDTO>(
+                                            success = false,
+                                            error = "O e-mail '$nextOwnerEmail' já está em uso"
+                                        )
+                                    }
+                                }
+
+                                Usuarios.update({ Usuarios.id eq ownerId }) {
+                                    it[nome] = nextOwnerNome
+                                    it[email] = nextOwnerEmail
+                                    it[ativo] = nextOwnerAtivo
+                                    if (pwdChanged) {
+                                        it[senhaHash] = BCrypt.hashpw(cleanDonoSenha, BCrypt.gensalt(10))
+                                    }
+                                    it[updatedAt] = now
+                                }
+
+                                if (pwdChanged || emailChanged || !nextOwnerAtivo) {
+                                    SessoesRefresh.update({ SessoesRefresh.usuarioId eq ownerId }) {
+                                        it[revogado] = true
+                                    }
+                                    invalidatedOwnerId = ownerId
+                                }
+
+                                Auditoria.insert {
+                                    it[id] = UUID.randomUUID()
+                                    it[lojaId] = actorLojaUuid
+                                    it[tipo] = "update"
+                                    it[tabelaAfetada] = "usuarios"
+                                    it[registroId] = ownerId
+                                    it[usuarioId] = actorUuid
+                                    it[usuarioNome] = principal.getNome()
+                                    it[perfilUsuario] = principal.getPerfil()
+                                    it[descricao] = "Dono da rede atualizado via Editar Rede: $nextOwnerEmail (org=$newNome, ativo=$nextOwnerAtivo, senhaAlterada=$pwdChanged)"
+                                    it[createdAt] = now
+                                }
+
+                                resultDonoId = ownerId.toString()
+                                resultDonoNome = nextOwnerNome
+                                resultDonoEmail = nextOwnerEmail
+                                resultDonoAtivo = nextOwnerAtivo
+                            } else if (cleanDonoNome != null && cleanDonoEmail != null) {
+                                if (cleanDonoSenha == null) {
+                                    return@dbQuery HttpStatusCode.BadRequest to ApiResponse<OrganizacaoDTO>(
+                                        success = false,
+                                        error = "Informe uma senha para criar o login do Dono da Rede"
+                                    )
+                                }
+                                val conflict = Usuarios.selectAll()
+                                    .where { Usuarios.email.lowerCase() eq cleanDonoEmail }
+                                    .count() > 0
+                                if (conflict) {
+                                    return@dbQuery HttpStatusCode.Conflict to ApiResponse<OrganizacaoDTO>(
+                                        success = false,
+                                        error = "O e-mail '$cleanDonoEmail' já está em uso"
+                                    )
+                                }
+                                val anchorLojaUuid = Lojas.selectAll()
+                                    .where { Lojas.organizacaoId eq orgUuid }
+                                    .orderBy(Lojas.createdAt to SortOrder.ASC)
+                                    .limit(1)
+                                    .singleOrNull()
+                                    ?.get(Lojas.id)?.value
+                                    ?: Lojas.selectAll()
+                                        .orderBy(Lojas.createdAt to SortOrder.ASC)
+                                        .limit(1)
+                                        .singleOrNull()
+                                        ?.get(Lojas.id)?.value
+                                    ?: return@dbQuery HttpStatusCode.BadRequest to ApiResponse<OrganizacaoDTO>(
+                                        success = false,
+                                        error = "Crie ao menos uma loja antes de criar o Dono da Rede"
+                                    )
+
+                                val newOwnerId = UUID.randomUUID()
+                                val newOwnerAtivo = req.donoAtivo ?: true
+                                Usuarios.insert {
+                                    it[id] = newOwnerId
+                                    it[lojaId] = anchorLojaUuid
+                                    it[organizacaoId] = orgUuid
+                                    it[nome] = cleanDonoNome
+                                    it[email] = cleanDonoEmail
+                                    it[perfil] = "admin_rede"
+                                    it[senhaHash] = BCrypt.hashpw(cleanDonoSenha, BCrypt.gensalt(10))
+                                    it[ativo] = newOwnerAtivo
+                                    it[createdAt] = now
+                                    it[updatedAt] = now
+                                }
+
+                                Auditoria.insert {
+                                    it[id] = UUID.randomUUID()
+                                    it[lojaId] = actorLojaUuid
+                                    it[tipo] = "insert"
+                                    it[tabelaAfetada] = "usuarios"
+                                    it[registroId] = newOwnerId
+                                    it[usuarioId] = actorUuid
+                                    it[usuarioNome] = principal.getNome()
+                                    it[perfilUsuario] = principal.getPerfil()
+                                    it[descricao] = "Dono da rede criado via Editar Rede: $cleanDonoEmail (org=$newNome)"
+                                    it[createdAt] = now
+                                }
+
+                                resultDonoId = newOwnerId.toString()
+                                resultDonoNome = cleanDonoNome
+                                resultDonoEmail = cleanDonoEmail
+                                resultDonoAtivo = newOwnerAtivo
+                            }
+                        }
+
+                        if (!newAtiva && ownerRows.isNotEmpty()) {
+                            val ownerIds = ownerRows.map { it[Usuarios.id].value }
+                            SessoesRefresh.update({ SessoesRefresh.usuarioId inList ownerIds }) {
+                                it[revogado] = true
+                            }
+                        }
                         Auditoria.insert {
                             it[id] = UUID.randomUUID()
                             it[lojaId] = actorLojaUuid
@@ -493,27 +694,242 @@ fun Route.superAdminRoutes() {
                             it[descricao] = "Organização/Rede atualizada: $newNome (ativa=$newAtiva)"
                             it[createdAt] = now
                         }
-                        OrganizacaoDTO(
-                            id = orgUuid.toString(),
-                            nome = newNome,
-                            documento = newDoc,
-                            email = newEmail,
-                            telefone = newTel,
-                            ativa = newAtiva,
-                            totalLojas = totalLojas,
-                            createdAt = saDateFmt.format(existing[Organizacoes.createdAt])
+                        HttpStatusCode.OK to ApiResponse(
+                            success = true,
+                            data = OrganizacaoDTO(
+                                id = orgUuid.toString(),
+                                nome = newNome,
+                                documento = newDoc,
+                                email = newEmail,
+                                telefone = newTel,
+                                ativa = newAtiva,
+                                totalLojas = totalLojas,
+                                donoId = resultDonoId,
+                                donoNome = resultDonoNome,
+                                donoEmail = resultDonoEmail,
+                                donoAtivo = resultDonoAtivo,
+                                createdAt = saDateFmt.format(existing[Organizacoes.createdAt])
+                            ),
+                            message = "Rede atualizada"
                         )
-                    } ?: return@put call.respond(
-                        HttpStatusCode.NotFound,
-                        ApiResponse<OrganizacaoDTO>(success = false, error = "Rede não encontrada")
-                    )
+                    }
 
-                    call.respond(ApiResponse(success = true, data = updated, message = "Rede atualizada"))
+                    if (outcome.first == HttpStatusCode.OK) {
+                        if (req.ativa != null) {
+                            SessionSecurityGuard.invalidateOrganization(orgUuid)
+                        }
+                        invalidatedOwnerId?.let { SessionSecurityGuard.invalidateUser(it) }
+                    }
+
+                    call.respond(outcome.first, outcome.second)
                 } catch (e: Exception) {
                     call.application.log.error("Error updating organization", e)
                     call.respond(
                         HttpStatusCode.InternalServerError,
                         ApiResponse<OrganizacaoDTO>(success = false, error = "Erro ao atualizar rede")
+                    )
+                }
+            }
+
+            // POST /api/superadmin/organizacoes/{id}/dono - Create or update the Network Owner (admin_rede)
+            post("/organizacoes/{id}/dono") {
+                val principal = call.requireRoles("super_admin") ?: return@post
+                val actorUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
+                val actorLojaUuid = UUID.fromString(principal.getLojaId())
+                val orgUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                    ?: return@post call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<OrganizacaoDTO>(success = false, error = "ID da rede inválido")
+                    )
+
+                val req = try {
+                    call.receive<UpsertOrgOwnerRequest>()
+                } catch (_: Exception) {
+                    return@post call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<OrganizacaoDTO>(success = false, error = "Dados inválidos")
+                    )
+                }
+
+                val cleanNome = req.nome.trim()
+                val cleanEmail = req.email.trim().lowercase()
+                val cleanSenha = req.senha?.takeIf { it.isNotBlank() }
+
+                if (cleanNome.isBlank() || cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+                    return@post call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<OrganizacaoDTO>(success = false, error = "Nome e e-mail válidos são obrigatórios")
+                    )
+                }
+                if (cleanSenha != null) {
+                    val pwdError = validatePasswordStrength(cleanSenha)
+                    if (pwdError != null) {
+                        return@post call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<OrganizacaoDTO>(success = false, error = pwdError)
+                        )
+                    }
+                }
+
+                try {
+                    var invalidatedOwnerId: UUID? = null
+                    val outcome = dbQuery {
+                        val orgRow = Organizacoes.selectAll()
+                            .where { Organizacoes.id eq orgUuid }
+                            .singleOrNull() ?: return@dbQuery HttpStatusCode.NotFound to ApiResponse<OrganizacaoDTO>(
+                            success = false,
+                            error = "Rede não encontrada"
+                        )
+
+                        val existingOwner = Usuarios.selectAll()
+                            .where { (Usuarios.organizacaoId eq orgUuid) and (Usuarios.perfil eq "admin_rede") }
+                            .orderBy(Usuarios.ativo to SortOrder.DESC, Usuarios.createdAt to SortOrder.ASC)
+                            .limit(1)
+                            .singleOrNull()
+
+                        val now = Instant.now()
+                        val targetOwnerId: UUID
+                        val targetOwnerActive: Boolean
+
+                        if (existingOwner != null) {
+                            targetOwnerId = existingOwner[Usuarios.id].value
+                            val conflict = Usuarios.selectAll()
+                                .where {
+                                    (Usuarios.email.lowerCase() eq cleanEmail) and
+                                        (Usuarios.id neq targetOwnerId)
+                                }
+                                .count() > 0
+                            if (conflict) {
+                                return@dbQuery HttpStatusCode.Conflict to ApiResponse<OrganizacaoDTO>(
+                                    success = false,
+                                    error = "O e-mail '$cleanEmail' já está em uso"
+                                )
+                            }
+
+                            targetOwnerActive = req.ativo ?: existingOwner[Usuarios.ativo]
+                            Usuarios.update({ Usuarios.id eq targetOwnerId }) {
+                                it[nome] = cleanNome
+                                it[email] = cleanEmail
+                                it[ativo] = targetOwnerActive
+                                if (cleanSenha != null) {
+                                    it[senhaHash] = BCrypt.hashpw(cleanSenha, BCrypt.gensalt(10))
+                                }
+                                it[updatedAt] = now
+                            }
+
+                            if (cleanSenha != null || !targetOwnerActive) {
+                                SessoesRefresh.update({ SessoesRefresh.usuarioId eq targetOwnerId }) {
+                                    it[revogado] = true
+                                }
+                            }
+                            invalidatedOwnerId = targetOwnerId
+
+                            Auditoria.insert {
+                                it[id] = UUID.randomUUID()
+                                it[lojaId] = actorLojaUuid
+                                it[tipo] = "update"
+                                it[tabelaAfetada] = "usuarios"
+                                it[registroId] = targetOwnerId
+                                it[usuarioId] = actorUuid
+                                it[usuarioNome] = principal.getNome()
+                                it[perfilUsuario] = principal.getPerfil()
+                                it[descricao] = "Dono da rede atualizado: $cleanEmail (org=${orgRow[Organizacoes.nome]}, ativo=$targetOwnerActive, senhaAlterada=${cleanSenha != null})"
+                                it[createdAt] = now
+                            }
+                        } else {
+                            if (cleanSenha == null) {
+                                return@dbQuery HttpStatusCode.BadRequest to ApiResponse<OrganizacaoDTO>(
+                                    success = false,
+                                    error = "Senha é obrigatória ao criar o Dono da Rede"
+                                )
+                            }
+                            val conflict = Usuarios.selectAll()
+                                .where { Usuarios.email.lowerCase() eq cleanEmail }
+                                .count() > 0
+                            if (conflict) {
+                                return@dbQuery HttpStatusCode.Conflict to ApiResponse<OrganizacaoDTO>(
+                                    success = false,
+                                    error = "O e-mail '$cleanEmail' já está em uso"
+                                )
+                            }
+
+                            val anchorLojaUuid = Lojas.selectAll()
+                                .where { Lojas.organizacaoId eq orgUuid }
+                                .orderBy(Lojas.createdAt to SortOrder.ASC)
+                                .limit(1)
+                                .singleOrNull()
+                                ?.get(Lojas.id)?.value
+                                ?: Lojas.selectAll()
+                                    .orderBy(Lojas.createdAt to SortOrder.ASC)
+                                    .limit(1)
+                                    .singleOrNull()
+                                    ?.get(Lojas.id)?.value
+                                ?: return@dbQuery HttpStatusCode.BadRequest to ApiResponse<OrganizacaoDTO>(
+                                    success = false,
+                                    error = "Crie ao menos uma loja no sistema antes de criar o Dono da Rede"
+                                )
+
+                            targetOwnerId = UUID.randomUUID()
+                            targetOwnerActive = req.ativo ?: true
+                            Usuarios.insert {
+                                it[id] = targetOwnerId
+                                it[lojaId] = anchorLojaUuid
+                                it[organizacaoId] = orgUuid
+                                it[nome] = cleanNome
+                                it[email] = cleanEmail
+                                it[perfil] = "admin_rede"
+                                it[senhaHash] = BCrypt.hashpw(cleanSenha, BCrypt.gensalt(10))
+                                it[ativo] = targetOwnerActive
+                                it[createdAt] = now
+                                it[updatedAt] = now
+                            }
+
+                            Auditoria.insert {
+                                it[id] = UUID.randomUUID()
+                                it[lojaId] = actorLojaUuid
+                                it[tipo] = "insert"
+                                it[tabelaAfetada] = "usuarios"
+                                it[registroId] = targetOwnerId
+                                it[usuarioId] = actorUuid
+                                it[usuarioNome] = principal.getNome()
+                                it[perfilUsuario] = principal.getPerfil()
+                                it[descricao] = "Dono da rede criado: $cleanEmail (org=${orgRow[Organizacoes.nome]})"
+                                it[createdAt] = now
+                            }
+                        }
+
+                        val totalLojas = Lojas.selectAll()
+                            .where { Lojas.organizacaoId eq orgUuid }
+                            .count()
+                            .toInt()
+
+                        HttpStatusCode.OK to ApiResponse(
+                            success = true,
+                            data = OrganizacaoDTO(
+                                id = orgUuid.toString(),
+                                nome = orgRow[Organizacoes.nome],
+                                documento = orgRow[Organizacoes.documento],
+                                email = orgRow[Organizacoes.email],
+                                telefone = orgRow[Organizacoes.telefone],
+                                ativa = orgRow[Organizacoes.ativa],
+                                totalLojas = totalLojas,
+                                donoId = targetOwnerId.toString(),
+                                donoNome = cleanNome,
+                                donoEmail = cleanEmail,
+                                donoAtivo = targetOwnerActive,
+                                createdAt = saDateFmt.format(orgRow[Organizacoes.createdAt])
+                            ),
+                            message = if (existingOwner != null) "Dono da rede atualizado!" else "Dono da rede criado!"
+                        )
+                    }
+
+                    invalidatedOwnerId?.let { SessionSecurityGuard.invalidateUser(it) }
+                    call.respond(outcome.first, outcome.second)
+                } catch (e: Exception) {
+                    call.application.log.error("Error upserting org owner", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<OrganizacaoDTO>(success = false, error = "Erro ao salvar dono da rede")
                     )
                 }
             }
@@ -749,7 +1165,28 @@ fun Route.superAdminRoutes() {
                         )
                 }
 
+                val cleanAdminNome = req.adminNome?.trim()?.takeIf { it.isNotBlank() }
+                val cleanAdminEmail = req.adminEmail?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+                val cleanAdminSenha = req.adminNovaSenha?.takeIf { it.isNotBlank() }
+
+                if (cleanAdminEmail != null && !cleanAdminEmail.contains("@")) {
+                    return@put call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<SuperAdminLojaDTO>(success = false, error = "E-mail do admin inválido.")
+                    )
+                }
+                if (cleanAdminSenha != null) {
+                    val pwdError = validatePasswordStrength(cleanAdminSenha)
+                    if (pwdError != null) {
+                        return@put call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<SuperAdminLojaDTO>(success = false, error = pwdError)
+                        )
+                    }
+                }
+
                 try {
+                    var invalidatedAdminUuid: UUID? = null
                     val outcome = dbQuery {
                         val existingLoja = Lojas.selectAll()
                             .where { Lojas.id eq targetLojaUuid }
@@ -836,6 +1273,100 @@ fun Route.superAdminRoutes() {
                             }
                         }
 
+                        val shouldTouchAdmin = cleanAdminNome != null || cleanAdminEmail != null || cleanAdminSenha != null
+                        if (shouldTouchAdmin) {
+                            val primaryAdmin = Usuarios.selectAll()
+                                .where { (Usuarios.lojaId eq targetLojaUuid) and (Usuarios.perfil eq "admin") }
+                                .orderBy(Usuarios.ativo to SortOrder.DESC, Usuarios.createdAt to SortOrder.ASC)
+                                .limit(1)
+                                .singleOrNull()
+
+                            if (primaryAdmin != null) {
+                                val adminUuid = primaryAdmin[Usuarios.id].value
+                                val nextAdminNome = cleanAdminNome ?: primaryAdmin[Usuarios.nome]
+                                val nextAdminEmail = cleanAdminEmail ?: primaryAdmin[Usuarios.email].orEmpty()
+                                val emailChanged = !nextAdminEmail.equals(primaryAdmin[Usuarios.email], ignoreCase = true)
+                                val pwdChanged = cleanAdminSenha != null
+
+                                if (emailChanged) {
+                                    val conflict = Usuarios.selectAll()
+                                        .where {
+                                            (Usuarios.email.lowerCase() eq nextAdminEmail) and
+                                                (Usuarios.id neq adminUuid)
+                                        }
+                                        .count() > 0
+                                    if (conflict) {
+                                        return@dbQuery HttpStatusCode.Conflict to ApiResponse<SuperAdminLojaDTO>(
+                                            success = false,
+                                            error = "O e-mail '$nextAdminEmail' já está cadastrado no sistema"
+                                        )
+                                    }
+                                }
+
+                                Usuarios.update({ Usuarios.id eq adminUuid }) {
+                                    it[nome] = nextAdminNome
+                                    it[email] = nextAdminEmail
+                                    if (pwdChanged) {
+                                        it[senhaHash] = BCrypt.hashpw(cleanAdminSenha, BCrypt.gensalt(10))
+                                    }
+                                    it[updatedAt] = now
+                                }
+
+                                if (pwdChanged || emailChanged) {
+                                    SessoesRefresh.update({ SessoesRefresh.usuarioId eq adminUuid }) {
+                                        it[revogado] = true
+                                    }
+                                    invalidatedAdminUuid = adminUuid
+                                    Auditoria.insert {
+                                        it[id] = UUID.randomUUID()
+                                        it[lojaId] = actorLojaUuid
+                                        it[tipo] = "update"
+                                        it[tabelaAfetada] = "usuarios"
+                                        it[registroId] = adminUuid
+                                        it[usuarioId] = actorUuid
+                                        it[usuarioNome] = principal.getNome()
+                                        it[perfilUsuario] = principal.getPerfil()
+                                        it[descricao] = "Admin da loja atualizado: $nextAdminEmail (loja=$newNome, senhaAlterada=$pwdChanged)"
+                                        it[createdAt] = now
+                                    }
+                                }
+                            } else if (cleanAdminNome != null && cleanAdminEmail != null && cleanAdminSenha != null) {
+                                val conflict = Usuarios.selectAll()
+                                    .where { Usuarios.email.lowerCase() eq cleanAdminEmail }
+                                    .count() > 0
+                                if (conflict) {
+                                    return@dbQuery HttpStatusCode.Conflict to ApiResponse<SuperAdminLojaDTO>(
+                                        success = false,
+                                        error = "O e-mail '$cleanAdminEmail' já está cadastrado no sistema"
+                                    )
+                                }
+                                val newAdminId = UUID.randomUUID()
+                                Usuarios.insert {
+                                    it[id] = newAdminId
+                                    it[lojaId] = targetLojaUuid
+                                    it[nome] = cleanAdminNome
+                                    it[email] = cleanAdminEmail
+                                    it[perfil] = "admin"
+                                    it[senhaHash] = BCrypt.hashpw(cleanAdminSenha, BCrypt.gensalt(10))
+                                    it[ativo] = true
+                                    it[createdAt] = now
+                                    it[updatedAt] = now
+                                }
+                                Auditoria.insert {
+                                    it[id] = UUID.randomUUID()
+                                    it[lojaId] = actorLojaUuid
+                                    it[tipo] = "insert"
+                                    it[tabelaAfetada] = "usuarios"
+                                    it[registroId] = newAdminId
+                                    it[usuarioId] = actorUuid
+                                    it[usuarioNome] = principal.getNome()
+                                    it[perfilUsuario] = principal.getPerfil()
+                                    it[descricao] = "Admin criado via Editar Loja: $cleanAdminEmail (loja=$newNome)"
+                                    it[createdAt] = now
+                                }
+                            }
+                        }
+
                         Auditoria.insert {
                             it[id] = UUID.randomUUID()
                             it[lojaId] = actorLojaUuid
@@ -858,9 +1389,10 @@ fun Route.superAdminRoutes() {
 
                     if (outcome.first == HttpStatusCode.OK) {
                         StoreModuleCache.invalidate(targetLojaUuid)
-                        if (req.ativa != null) {
+                        if (req.ativa != null || req.organizacaoId != null || req.limparOrganizacao) {
                             SessionSecurityGuard.invalidateStore(targetLojaUuid)
                         }
+                        invalidatedAdminUuid?.let { SessionSecurityGuard.invalidateUser(it) }
                         outcome.second.data?.let { d ->
                             RealtimeHub.broadcast(
                                 lojaId = targetLojaUuid.toString(),

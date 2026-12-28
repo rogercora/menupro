@@ -11,6 +11,7 @@ import com.menupro.mesadigital.network.SuperAdminLojaApi
 import com.menupro.mesadigital.network.SuperAdminOverviewApi
 import com.menupro.mesadigital.network.UpdateLojaBody
 import com.menupro.mesadigital.network.UpdateOrganizacaoBody
+import com.menupro.mesadigital.network.UpsertOrgOwnerBody
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -134,6 +135,10 @@ class SuperAdminViewModel @Inject constructor(
         email: String?,
         telefone: String?,
         ativa: Boolean,
+        donoNome: String? = null,
+        donoEmail: String? = null,
+        donoNovaSenha: String? = null,
+        donoAtivo: Boolean? = null,
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
@@ -145,7 +150,11 @@ class SuperAdminViewModel @Inject constructor(
                     documento = documento?.trim().orEmpty(),
                     email = email?.trim().orEmpty(),
                     telefone = telefone?.trim().orEmpty(),
-                    ativa = ativa
+                    ativa = ativa,
+                    donoNome = donoNome?.trim()?.takeIf { it.isNotBlank() },
+                    donoEmail = donoEmail?.trim()?.lowercase()?.takeIf { it.isNotBlank() },
+                    donoNovaSenha = donoNovaSenha?.takeIf { it.isNotBlank() },
+                    donoAtivo = donoAtivo
                 )
             )
             if (resp.success) {
@@ -159,6 +168,47 @@ class SuperAdminViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isSaving = false,
                     error = resp.error ?: AppLocaleManager.t("Erro ao atualizar rede", "Failed to update network")
+                )
+            }
+        }
+    }
+
+    fun upsertOrganizationOwner(
+        orgId: String,
+        nome: String,
+        email: String,
+        senha: String?,
+        ativo: Boolean,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSaving = true, error = null)
+            val resp = apiClient.upsertOrganizationOwner(
+                orgId = orgId,
+                body = UpsertOrgOwnerBody(
+                    nome = nome.trim(),
+                    email = email.trim(),
+                    senha = senha?.takeIf { it.isNotBlank() },
+                    ativo = ativo
+                )
+            )
+            if (resp.success) {
+                _uiState.value = _uiState.value.copy(
+                    isSaving = false,
+                    successMessage = resp.message ?: AppLocaleManager.t(
+                        "Dono da rede salvo com sucesso!",
+                        "Network owner saved successfully!"
+                    )
+                )
+                onDone()
+                loadOverview()
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isSaving = false,
+                    error = resp.error ?: AppLocaleManager.t(
+                        "Erro ao salvar dono da rede",
+                        "Failed to save network owner"
+                    )
                 )
             }
         }

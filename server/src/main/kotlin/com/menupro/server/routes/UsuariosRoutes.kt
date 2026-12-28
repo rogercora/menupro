@@ -89,7 +89,10 @@ fun Route.usuariosRoutes() {
                             .toSet()
 
                         Usuarios.selectAll()
-                            .where { (Usuarios.lojaId eq lojaUuid) and (Usuarios.perfil neq "super_admin") }
+                            .where {
+                                (Usuarios.lojaId eq lojaUuid) and
+                                    (Usuarios.perfil notInList listOf("super_admin", "admin_rede"))
+                            }
                             .orderBy(Usuarios.nome)
                             .map { row ->
                                 val idStr = row[Usuarios.id].toString()
@@ -133,7 +136,7 @@ fun Route.usuariosRoutes() {
                             .where {
                                 (Usuarios.id eq userUuid) and
                                     (Usuarios.lojaId eq lojaUuid) and
-                                    (Usuarios.perfil neq "super_admin")
+                                    (Usuarios.perfil notInList listOf("super_admin", "admin_rede"))
                             }
                             .singleOrNull()
                             ?.let { row ->
@@ -322,7 +325,7 @@ fun Route.usuariosRoutes() {
                             .where {
                                 (Usuarios.id eq userUuid) and
                                     (Usuarios.lojaId eq lojaUuid) and
-                                    (Usuarios.perfil neq "super_admin")
+                                    (Usuarios.perfil notInList listOf("super_admin", "admin_rede"))
                             }
                             .singleOrNull()
                     } ?: return@put call.respond(
@@ -435,7 +438,7 @@ fun Route.usuariosRoutes() {
                             .where {
                                 (Usuarios.id eq userUuid) and
                                     (Usuarios.lojaId eq lojaUuid) and
-                                    (Usuarios.perfil neq "super_admin")
+                                    (Usuarios.perfil notInList listOf("super_admin", "admin_rede"))
                             }
                             .singleOrNull()
                     } ?: return@delete call.respond(

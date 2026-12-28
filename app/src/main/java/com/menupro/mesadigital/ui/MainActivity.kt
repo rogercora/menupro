@@ -84,14 +84,21 @@ class MainActivity : ComponentActivity() {
                 realtimeClient.setCustomServerUrl(savedServer)
             }
             authDataStore.getStoreLocale()?.let { AppLocaleManager.update(it) }
-            if (!authDataStore.getToken().isNullOrBlank()) {
+            val savedProfile = authDataStore.getUserProfile()
+            if (!authDataStore.getToken().isNullOrBlank() &&
+                savedProfile != "super_admin" &&
+                savedProfile != "admin_rede"
+            ) {
                 authRepository.syncStoreSettings()
             }
         }
 
         lifecycleScope.launch {
             realtimeClient.events.collectLatest { event ->
-                if (event.type == "settings_updated") {
+                if (event.type == "settings_updated" &&
+                    currentProfile != "super_admin" &&
+                    currentProfile != "admin_rede"
+                ) {
                     authRepository.syncStoreSettings()
                 }
             }

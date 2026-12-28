@@ -57,12 +57,14 @@ CREATE TYPE perfil_usuario AS ENUM (
     'gerente',
     'admin',
     'entregador',
-    'super_admin'
+    'super_admin',
+    'admin_rede'
 );
 
 CREATE TABLE usuarios (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+    organizacao_id UUID REFERENCES organizacoes(id) ON DELETE SET NULL,
     email VARCHAR(255),
     nome VARCHAR(255) NOT NULL,
     perfil perfil_usuario NOT NULL,
@@ -76,6 +78,7 @@ CREATE TABLE usuarios (
 );
 
 CREATE INDEX idx_usuarios_loja_perfil ON usuarios(loja_id, perfil);
+CREATE INDEX idx_usuarios_organizacao ON usuarios(organizacao_id);
 CREATE INDEX idx_usuarios_ativo ON usuarios(ativo);
 
 -- =====================================================

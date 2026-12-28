@@ -3,11 +3,11 @@ package com.menupro.server.plugins
 import com.menupro.server.database.DatabaseFactory
 import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.Lojas
+import com.menupro.server.database.tables.Organizacoes
 import com.menupro.server.database.tables.Usuarios
 import io.ktor.server.application.*
 import io.ktor.server.plugins.*
 import org.jetbrains.exposed.sql.and
-import org.jetbrains.exposed.sql.leftJoin
 import org.jetbrains.exposed.sql.selectAll
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -200,14 +200,16 @@ object WsTicketStore {
 
 object SessionSecurityGuard {
     private data class CachedUserState(
+        val userId: UUID,
         val lojaId: UUID,
+        val orgId: UUID?,
         val active: Boolean,
         val expiresAtMs: Long
     )
 
     private const val USER_CACHE_TTL_MS = 15_000L
     private val revokedJtis = ConcurrentHashMap<String, Long>()
-    private val userActiveCache = ConcurrentHashMap<UUID, CachedUserState>()
+    private val userActiveCache = ConcurrentHashMap<String, CachedUserState>()
 
     fun revokeJti(jti: String, expiresAtMs: Long) {
         if (jti.isBlank()) return
@@ -229,35 +231,70 @@ object SessionSecurityGuard {
     }
 
     fun invalidateUser(userId: UUID) {
-        userActiveCache.remove(userId)
+        userActiveCache.entries.removeIf { it.value.userId == userId }
     }
 
     fun invalidateStore(lojaId: UUID) {
         userActiveCache.entries.removeIf { it.value.lojaId == lojaId }
     }
 
-    suspend fun isUserAndStoreActive(userId: UUID, lojaId: UUID): Boolean {
+    fun invalidateOrganization(orgId: UUID) {
+        userActiveCache.entries.removeIf { it.value.orgId == orgId }
+    }
+
+    suspend fun isUserAndStoreActive(
+        userId: UUID,
+        lojaId: UUID,
+        claimedPerfil: String? = null
+    ): Boolean {
+        val cacheKey = "$userId:$lojaId:${claimedPerfil.orEmpty()}"
         val now = System.currentTimeMillis()
-        val cached = userActiveCache[userId]
-        if (cached != null && now < cached.expiresAtMs && cached.lojaId == lojaId) {
+        val cached = userActiveCache[cacheKey]
+        if (cached != null && now < cached.expiresAtMs) {
             return cached.active
         }
 
-        val active = try {
+        val (active, resolvedOrgId) = try {
             dbQuery {
-                val row = Usuarios
-                    .leftJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
-                    .selectAll()
-                    .where {
-                        (Usuarios.id eq userId) and
-                            (Usuarios.lojaId eq lojaId) and
-                            (Usuarios.ativo eq true)
+                val userRow = Usuarios.selectAll()
+                    .where { (Usuarios.id eq userId) and (Usuarios.ativo eq true) }
+                    .singleOrNull() ?: return@dbQuery false to null
+
+                val dbPerfil = userRow[Usuarios.perfil]
+                val userOrgId = userRow[Usuarios.organizacaoId]
+
+                when (dbPerfil) {
+                    "super_admin" -> {
+                        val ok = claimedPerfil == null || claimedPerfil == "super_admin"
+                        ok to null
                     }
-                    .singleOrNull()
-                when {
-                    row == null -> false
-                    row[Usuarios.perfil] == "super_admin" -> true
-                    else -> row.getOrNull(Lojas.ativa) == true
+                    "admin_rede" -> {
+                        if (userOrgId == null) return@dbQuery false to null
+                        val orgActive = Organizacoes.selectAll()
+                            .where { (Organizacoes.id eq userOrgId) and (Organizacoes.ativa eq true) }
+                            .count() > 0
+                        if (!orgActive) return@dbQuery false to userOrgId
+                        val ok = when (claimedPerfil) {
+                            null, "admin_rede" -> true
+                            "admin" -> Lojas.selectAll()
+                                .where {
+                                    (Lojas.id eq lojaId) and
+                                        (Lojas.organizacaoId eq userOrgId) and
+                                        (Lojas.ativa eq true)
+                                }
+                                .count() > 0
+                            else -> false
+                        }
+                        ok to userOrgId
+                    }
+                    else -> {
+                        if (userRow[Usuarios.lojaId] != lojaId) return@dbQuery false to null
+                        if (claimedPerfil != null && dbPerfil != claimedPerfil) return@dbQuery false to null
+                        val storeActive = Lojas.selectAll()
+                            .where { (Lojas.id eq lojaId) and (Lojas.ativa eq true) }
+                            .count() > 0
+                        storeActive to null
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -267,8 +304,10 @@ object SessionSecurityGuard {
         if (userActiveCache.size > 5_000) {
             userActiveCache.entries.removeIf { now >= it.value.expiresAtMs }
         }
-        userActiveCache[userId] = CachedUserState(
+        userActiveCache[cacheKey] = CachedUserState(
+            userId = userId,
             lojaId = lojaId,
+            orgId = resolvedOrgId,
             active = active,
             expiresAtMs = now + USER_CACHE_TTL_MS
         )

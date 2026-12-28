@@ -11,6 +11,7 @@ import com.menupro.server.routes.fidelidadeRoutes
 import com.menupro.server.routes.gorjetasRoutes
 import com.menupro.server.routes.mesasExtrasRoutes
 import com.menupro.server.routes.mesasRoutes
+import com.menupro.server.routes.networkOwnerRoutes
 import com.menupro.server.routes.pedidosRoutes
 import com.menupro.server.routes.produtosRoutes
 import com.menupro.server.routes.relatoriosRoutes
@@ -57,5 +58,6 @@ fun Application.configureRouting() {
         relatoriosRoutes()    // Relatórios gerenciais completos (admin/gerente)
         fidelidadeRoutes()    // Programa de Fidelidade (cartão anônimo / telefone / e-mail)
         superAdminRoutes()    // Painel Super-Admin Multi-Tenant (organizações, lojas, módulos)
+        networkOwnerRoutes()  // Painel do Dono de Rede Multi-Filial (dashboard consolidado + troca de filial)
     }
 }

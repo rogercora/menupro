@@ -13,7 +13,7 @@ import io.ktor.server.response.*
 import java.util.*
 
 val STORE_MANAGED_PERFIS = setOf("cliente_mesa", "garcom", "cheff", "caixa", "gerente", "admin", "entregador")
-val VALID_PERFIS = STORE_MANAGED_PERFIS + "super_admin"
+val VALID_PERFIS = STORE_MANAGED_PERFIS + setOf("super_admin", "admin_rede")
 
 // JWT Configuration
 object JWTConfig {
@@ -56,7 +56,7 @@ object JWTConfig {
     private val algorithm: Algorithm by lazy { Algorithm.HMAC256(secret) }
 
     fun generateToken(claims: JWTClaims): String {
-        return JWT.create()
+        val builder = JWT.create()
             .withJWTId(UUID.randomUUID().toString())
             .withIssuer(issuer)
             .withAudience(audience)
@@ -64,6 +64,11 @@ object JWTConfig {
             .withClaim("lojaId", claims.lojaId)
             .withClaim("perfil", claims.perfil)
             .withClaim("nome", claims.nome)
+            .withClaim("isNetworkOwner", claims.isNetworkOwner)
+        if (!claims.orgId.isNullOrBlank()) {
+            builder.withClaim("orgId", claims.orgId)
+        }
+        return builder
             .withExpiresAt(Date(System.currentTimeMillis() + accessExpirationMs))
             .sign(algorithm)
     }
@@ -94,7 +99,7 @@ fun Application.configureAuth() {
                 }
                 val userUuid = runCatching { UUID.fromString(userId) }.getOrNull() ?: return@validate null
                 val lojaUuid = runCatching { UUID.fromString(lojaId) }.getOrNull() ?: return@validate null
-                if (!SessionSecurityGuard.isUserAndStoreActive(userUuid, lojaUuid)) {
+                if (!SessionSecurityGuard.isUserAndStoreActive(userUuid, lojaUuid, perfil)) {
                     return@validate null
                 }
 
@@ -139,4 +144,6 @@ fun JWTPrincipal.getUserId(): String = payload.getClaim("userId").asString().orE
 fun JWTPrincipal.getLojaId(): String = payload.getClaim("lojaId").asString().orEmpty()
 fun JWTPrincipal.getPerfil(): String = payload.getClaim("perfil").asString().orEmpty()
 fun JWTPrincipal.getNome(): String = payload.getClaim("nome").asString().orEmpty()
+fun JWTPrincipal.getOrgId(): String? = payload.getClaim("orgId").asString()?.takeIf { it.isNotBlank() }
+fun JWTPrincipal.isNetworkOwner(): Boolean = payload.getClaim("isNetworkOwner").asBoolean() == true
 fun JWTPrincipal.getJti(): String = payload.id.orEmpty()

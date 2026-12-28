@@ -482,6 +482,34 @@ object DatabaseFactory {
             }
             conn.commit()
 
+            // Step 8: Multi-branch Network Owner ('admin_rede') profile + usuarios.organizacao_id + sessoes_refresh.perfil_sessao
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TYPE perfil_usuario ADD VALUE IF NOT EXISTS 'admin_rede'")
+            }
+            conn.commit()
+
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    ALTER TABLE usuarios
+                    ADD COLUMN IF NOT EXISTS organizacao_id UUID REFERENCES organizacoes(id) ON DELETE SET NULL
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_usuarios_organizacao
+                    ON usuarios(organizacao_id)
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    ALTER TABLE sessoes_refresh
+                    ADD COLUMN IF NOT EXISTS perfil_sessao VARCHAR(30)
+                    """.trimIndent()
+                )
+            }
+            conn.commit()
+
             val rlsTables = listOf(
                 "organizacoes", "lojas", "usuarios", "mesas", "clientes_mesa", "categorias", "produtos",
                 "variacoes", "opcoes_variacao", "pedidos", "itens_pedido", "fila_cozinha",

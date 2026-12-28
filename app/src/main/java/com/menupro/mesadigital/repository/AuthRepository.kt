@@ -10,6 +10,7 @@ import com.menupro.mesadigital.network.StoreSettingsApi
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.DEFAULT_STORE_MODULES
 import com.menupro.mesadigital.ui.i18n.StoreLocaleState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -21,11 +22,42 @@ class AuthRepository @Inject constructor(
     private val realtimeClient: RealtimeClient
 ) {
     val sessionExpired: SharedFlow<Unit> = apiClient.sessionExpired
+    val isNetworkOwnerFlow: Flow<Boolean> = authDataStore.isNetworkOwnerFlow
 
     suspend fun login(email: String, senha: String): Result<LoginResponse> {
         return try {
             val response = apiClient.login(LoginRequest(email, senha))
 
+            if (response.success && response.token != null && response.usuario != null) {
+                apiClient.setAuthToken(response.token)
+                val isOwner = response.usuario.isNetworkOwner || response.usuario.perfil == "admin_rede"
+                authDataStore.saveAuthData(
+                    token = response.token,
+                    refreshToken = response.refreshToken,
+                    userId = response.usuario.id,
+                    userName = response.usuario.nome,
+                    userEmail = response.usuario.email,
+                    userProfile = response.usuario.perfil,
+                    lojaId = response.usuario.lojaId,
+                    organizacaoId = response.usuario.organizacaoId,
+                    isNetworkOwner = isOwner
+                )
+                realtimeClient.connect()
+                if (response.usuario.perfil != "super_admin" && response.usuario.perfil != "admin_rede") {
+                    syncStoreSettings()
+                }
+                Result.success(response)
+            } else {
+                Result.failure(Exception(response.message ?: "Login failed"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun switchToBranch(lojaId: String): Result<LoginResponse> {
+        return try {
+            val response = apiClient.selectNetworkBranch(lojaId)
             if (response.success && response.token != null && response.usuario != null) {
                 apiClient.setAuthToken(response.token)
                 authDataStore.saveAuthData(
@@ -35,15 +67,43 @@ class AuthRepository @Inject constructor(
                     userName = response.usuario.nome,
                     userEmail = response.usuario.email,
                     userProfile = response.usuario.perfil,
-                    lojaId = response.usuario.lojaId
+                    lojaId = response.usuario.lojaId,
+                    organizacaoId = response.usuario.organizacaoId,
+                    isNetworkOwner = true
                 )
+                realtimeClient.disconnect()
                 realtimeClient.connect()
-                if (response.usuario.perfil != "super_admin") {
-                    syncStoreSettings()
-                }
+                syncStoreSettings()
                 Result.success(response)
             } else {
-                Result.failure(Exception(response.message ?: "Login failed"))
+                Result.failure(Exception(response.message ?: "Failed to switch branch"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun returnToNetwork(): Result<LoginResponse> {
+        return try {
+            val response = apiClient.returnToNetwork()
+            if (response.success && response.token != null && response.usuario != null) {
+                apiClient.setAuthToken(response.token)
+                authDataStore.saveAuthData(
+                    token = response.token,
+                    refreshToken = response.refreshToken,
+                    userId = response.usuario.id,
+                    userName = response.usuario.nome,
+                    userEmail = response.usuario.email,
+                    userProfile = "admin_rede",
+                    lojaId = response.usuario.lojaId,
+                    organizacaoId = response.usuario.organizacaoId,
+                    isNetworkOwner = true
+                )
+                realtimeClient.disconnect()
+                realtimeClient.connect()
+                Result.success(response)
+            } else {
+                Result.failure(Exception(response.message ?: "Failed to return to network"))
             }
         } catch (e: Exception) {
             Result.failure(e)

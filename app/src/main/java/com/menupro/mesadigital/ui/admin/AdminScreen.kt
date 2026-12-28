@@ -25,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.ExpedienteAtualApi
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.repository.AuthRepository
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
@@ -41,6 +42,8 @@ import javax.inject.Inject
 
 data class AdminDashboardUiState(
     val expedienteAtual: ExpedienteAtualApi? = null,
+    val isNetworkOwner: Boolean = false,
+    val isReturningToNetwork: Boolean = false,
     val showCloseDayDialog: Boolean = false,
     val isClosingDay: Boolean = false,
     val successMessage: String? = null,
@@ -50,13 +53,19 @@ data class AdminDashboardUiState(
 @HiltViewModel
 class AdminDashboardViewModel @Inject constructor(
     private val apiClient: ApiClient,
-    private val realtimeClient: RealtimeClient
+    private val realtimeClient: RealtimeClient,
+    private val authRepository: AuthRepository
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AdminDashboardUiState())
     val uiState: StateFlow<AdminDashboardUiState> = _uiState.asStateFlow()
 
     init {
         loadExpediente()
+        viewModelScope.launch {
+            authRepository.isNetworkOwnerFlow.collect { isOwner ->
+                _uiState.value = _uiState.value.copy(isNetworkOwner = isOwner)
+            }
+        }
         viewModelScope.launch {
             realtimeClient.events.collect { event ->
                 when (event.type) {
@@ -66,6 +75,29 @@ class AdminDashboardViewModel @Inject constructor(
                     "day_closed" -> loadExpediente()
                 }
             }
+        }
+    }
+
+    fun returnToNetwork(onReturned: () -> Unit) {
+        if (_uiState.value.isReturningToNetwork) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isReturningToNetwork = true, error = null)
+            val result = authRepository.returnToNetwork()
+            result.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(isReturningToNetwork = false)
+                    onReturned()
+                },
+                onFailure = { err ->
+                    _uiState.value = _uiState.value.copy(
+                        isReturningToNetwork = false,
+                        error = err.message ?: AppLocaleManager.t(
+                            "Erro ao voltar ao painel da rede",
+                            "Failed to return to network dashboard"
+                        )
+                    )
+                }
+            )
         }
     }
 
@@ -148,6 +180,7 @@ fun AdminScreen(
     onNavigateToCourierPreview: () -> Unit = {},
     onNavigateToMesaPreview: () -> Unit = {},
     onNavigateToManager: () -> Unit = {},
+    onReturnToNetwork: () -> Unit = {},
     onLogout: () -> Unit,
     dashboardViewModel: AdminDashboardViewModel = hiltViewModel()
 ) {
@@ -237,6 +270,25 @@ fun AdminScreen(
                     }
                 },
                 actions = {
+                    if (dashState.isNetworkOwner) {
+                        TextButton(
+                            onClick = { dashboardViewModel.returnToNetwork(onReturnToNetwork) },
+                            enabled = !dashState.isReturningToNetwork
+                        ) {
+                            Icon(
+                                Icons.Default.AccountTree,
+                                contentDescription = null,
+                                tint = Color(0xFF00ACC1),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                t("← Rede", "← Network"),
+                                color = Color(0xFF00ACC1),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     TextButton(onClick = { dashboardViewModel.openCloseDayDialog() }) {
                         Icon(Icons.Default.EventAvailable, contentDescription = null, tint = Color(0xFFFF6B35), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))

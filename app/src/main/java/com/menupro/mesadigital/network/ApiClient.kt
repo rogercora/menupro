@@ -1633,6 +1633,53 @@ class ApiClient @Inject constructor(
             ApiResponse(success = false, error = e.message)
         }
     }
+
+    suspend fun upsertOrganizationOwner(orgId: String, body: UpsertOrgOwnerBody): ApiResponse<OrganizacaoApi> {
+        return try {
+            client.post("$baseUrl/api/superadmin/organizacoes/$orgId/dono") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(body)
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    // ==================== NETWORK OWNER (ADMIN_REDE) ENDPOINTS ====================
+
+    suspend fun getNetworkOverview(periodo: String = "hoje"): ApiResponse<NetworkOverviewApi> {
+        return try {
+            client.get("$baseUrl/api/rede/overview") {
+                parameter("periodo", periodo)
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun selectNetworkBranch(lojaId: String): LoginResponse {
+        return try {
+            client.post("$baseUrl/api/rede/selecionar-loja/$lojaId") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            LoginResponse(success = false, message = e.message)
+        }
+    }
+
+    suspend fun returnToNetwork(): LoginResponse {
+        return try {
+            client.post("$baseUrl/api/rede/voltar-rede") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            LoginResponse(success = false, message = e.message)
+        }
+    }
 }
 
 @Serializable
@@ -2754,7 +2801,19 @@ data class OrganizacaoApi(
     val telefone: String? = null,
     val ativa: Boolean = true,
     val totalLojas: Int = 0,
+    val donoId: String? = null,
+    val donoNome: String? = null,
+    val donoEmail: String? = null,
+    val donoAtivo: Boolean = false,
     val createdAt: String = ""
+)
+
+@Serializable
+data class UpsertOrgOwnerBody(
+    val nome: String,
+    val email: String,
+    val senha: String? = null,
+    val ativo: Boolean? = null
 )
 
 @Serializable
@@ -2809,7 +2868,11 @@ data class UpdateOrganizacaoBody(
     val documento: String? = null,
     val email: String? = null,
     val telefone: String? = null,
-    val ativa: Boolean? = null
+    val ativa: Boolean? = null,
+    val donoNome: String? = null,
+    val donoEmail: String? = null,
+    val donoNovaSenha: String? = null,
+    val donoAtivo: Boolean? = null
 )
 
 @Serializable
@@ -2840,11 +2903,67 @@ data class UpdateLojaBody(
     val ativa: Boolean? = null,
     val pais: String? = null,
     val modoOperacao: String? = null,
-    val modulosAtivos: Map<String, Boolean>? = null
+    val modulosAtivos: Map<String, Boolean>? = null,
+    val adminNome: String? = null,
+    val adminEmail: String? = null,
+    val adminNovaSenha: String? = null
 )
 
 @Serializable
 data class ResetAdminPasswordBody(
     val novaSenha: String,
     val usuarioId: String? = null
+)
+
+// ==================== NETWORK OWNER (MULTI-BRANCH) DTOs ====================
+
+@Serializable
+data class NetworkCurrencyTotalApi(
+    val pais: String = "BR",
+    val moeda: String = "BRL",
+    val simboloMoeda: String = "R$",
+    val faturamento: Double = 0.0,
+    val ticketMedio: Double = 0.0,
+    val pedidosPagos: Int = 0,
+    val lojasCount: Int = 0
+)
+
+@Serializable
+data class NetworkBranchSummaryApi(
+    val id: String = "",
+    val nome: String = "",
+    val endereco: String? = null,
+    val ativa: Boolean = true,
+    val pais: String = "BR",
+    val idioma: String = "pt-BR",
+    val moeda: String = "BRL",
+    val simboloMoeda: String = "R$",
+    val fusoHorario: String = "America/Sao_Paulo",
+    val modoOperacao: String = "mesa_pos_pago",
+    val modulosAtivos: Map<String, Boolean> = emptyMap(),
+    val faturamento: Double = 0.0,
+    val totalPedidos: Int = 0,
+    val pedidosPagos: Int = 0,
+    val pedidosAbertos: Int = 0,
+    val pedidosCancelados: Int = 0,
+    val ticketMedio: Double = 0.0,
+    val mesasOcupadas: Int = 0,
+    val totalMesas: Int = 0
+)
+
+@Serializable
+data class NetworkOverviewApi(
+    val organizacaoId: String = "",
+    val organizacaoNome: String = "",
+    val periodo: String = "hoje",
+    val totalLojas: Int = 0,
+    val lojasAtivas: Int = 0,
+    val lojasSuspensas: Int = 0,
+    val totalPedidos: Int = 0,
+    val pedidosAbertos: Int = 0,
+    val pedidosCancelados: Int = 0,
+    val mesasOcupadas: Int = 0,
+    val totalMesas: Int = 0,
+    val faturamentoPorMoeda: List<NetworkCurrencyTotalApi> = emptyList(),
+    val lojas: List<NetworkBranchSummaryApi> = emptyList()
 )

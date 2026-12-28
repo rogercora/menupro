@@ -8,9 +8,10 @@ import org.jetbrains.exposed.sql.javatime.timestamp
 // Usuarios table (matching PostgreSQL schema)
 object Usuarios : UUIDTable("usuarios") {
     val lojaId = uuid("loja_id")
+    val organizacaoId = uuid("organizacao_id").nullable()
     val email = varchar("email", 255).nullable()
     val nome = varchar("nome", 255)
-    val perfil = pgEnum("perfil", "perfil_usuario") // cliente_mesa, garcom, cheff, caixa, gerente, admin
+    val perfil = pgEnum("perfil", "perfil_usuario") // cliente_mesa, garcom, cheff, caixa, gerente, admin, entregador, super_admin, admin_rede
     val senhaHash = varchar("senha_hash", 255).nullable()
     val telefone = varchar("telefone", 20).nullable()
     val ativo = bool("ativo").default(true)

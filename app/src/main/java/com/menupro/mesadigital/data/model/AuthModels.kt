@@ -35,7 +35,9 @@ data class UsuarioDTO(
     val nome: String,
     val email: String? = null,
     val perfil: String,
-    val lojaId: String
+    val lojaId: String,
+    val organizacaoId: String? = null,
+    val isNetworkOwner: Boolean = false
 )
 
 // User profile enum
@@ -47,7 +49,8 @@ enum class UserProfile(val value: String) {
     GERENTE("gerente"),
     ADMIN("admin"),
     ENTREGADOR("entregador"),
-    SUPER_ADMIN("super_admin");
+    SUPER_ADMIN("super_admin"),
+    ADMIN_REDE("admin_rede");
     
     companion object {
         fun fromValue(value: String): UserProfile {

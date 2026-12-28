@@ -131,7 +131,7 @@ fun Route.realtimeRoutes() {
             return@webSocket
         }
 
-        if (!SessionSecurityGuard.isUserAndStoreActive(userUuid, lojaUuid)) {
+        if (!SessionSecurityGuard.isUserAndStoreActive(userUuid, lojaUuid, authData.perfil)) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Usuário ou loja inativos"))
             return@webSocket
         }

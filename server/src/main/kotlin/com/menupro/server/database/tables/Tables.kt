@@ -391,6 +391,7 @@ object ResgatesFidelidade : UUIDTable("resgates_fidelidade") {
 object SessoesRefresh : UUIDTable("sessoes_refresh") {
     val usuarioId = uuid("usuario_id")
     val lojaId = uuid("loja_id")
+    val perfilSessao = varchar("perfil_sessao", 30).nullable()
     val tokenHash = varchar("token_hash", 64)
     val revogado = bool("revogado").default(false)
     val expiraEm = timestamp("expira_em")

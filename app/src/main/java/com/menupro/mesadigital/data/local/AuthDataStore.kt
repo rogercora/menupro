@@ -32,6 +32,8 @@ class AuthDataStore @Inject constructor(
         private val USER_EMAIL_KEY = stringPreferencesKey("user_email")
         private val USER_PROFILE_KEY = stringPreferencesKey("user_profile")
         private val LOJA_ID_KEY = stringPreferencesKey("loja_id")
+        private val ORGANIZACAO_ID_KEY = stringPreferencesKey("organizacao_id")
+        private val IS_NETWORK_OWNER_KEY = booleanPreferencesKey("is_network_owner")
         private val CUSTOM_SERVER_URL_KEY = stringPreferencesKey("custom_server_url")
         private val STORE_PAIS_KEY = stringPreferencesKey("store_pais")
         private val STORE_IDIOMA_KEY = stringPreferencesKey("store_idioma")
@@ -59,7 +61,9 @@ class AuthDataStore @Inject constructor(
         userName: String,
         userEmail: String?,
         userProfile: String,
-        lojaId: String
+        lojaId: String,
+        organizacaoId: String? = null,
+        isNetworkOwner: Boolean = false
     ) {
         val encryptedToken = TokenCrypto.encrypt(token)
         val encryptedRefresh = refreshToken?.takeIf { it.isNotBlank() }?.let { TokenCrypto.encrypt(it) }
@@ -75,6 +79,12 @@ class AuthDataStore @Inject constructor(
             prefs[USER_EMAIL_KEY] = userEmail ?: ""
             prefs[USER_PROFILE_KEY] = userProfile
             prefs[LOJA_ID_KEY] = lojaId
+            if (!organizacaoId.isNullOrBlank()) {
+                prefs[ORGANIZACAO_ID_KEY] = organizacaoId
+            } else {
+                prefs.remove(ORGANIZACAO_ID_KEY)
+            }
+            prefs[IS_NETWORK_OWNER_KEY] = isNetworkOwner
         }
     }
 
@@ -99,6 +109,8 @@ class AuthDataStore @Inject constructor(
             prefs.remove(USER_EMAIL_KEY)
             prefs.remove(USER_PROFILE_KEY)
             prefs.remove(LOJA_ID_KEY)
+            prefs.remove(ORGANIZACAO_ID_KEY)
+            prefs.remove(IS_NETWORK_OWNER_KEY)
         }
     }
 
@@ -217,5 +229,14 @@ class AuthDataStore @Inject constructor(
     // Get loja ID
     suspend fun getLojaId(): String? {
         return context.dataStore.data.first()[LOJA_ID_KEY]
+    }
+
+    val isNetworkOwnerFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[IS_NETWORK_OWNER_KEY] == true || prefs[USER_PROFILE_KEY] == "admin_rede"
+    }
+
+    suspend fun isNetworkOwner(): Boolean {
+        val prefs = context.dataStore.data.first()
+        return prefs[IS_NETWORK_OWNER_KEY] == true || prefs[USER_PROFILE_KEY] == "admin_rede"
     }
 }

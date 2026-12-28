@@ -2,6 +2,7 @@ package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.Lojas
+import com.menupro.server.database.tables.Organizacoes
 import com.menupro.server.database.tables.SessoesRefresh
 import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.models.*
@@ -42,15 +43,31 @@ fun Route.authRoutes() {
             }
 
             val usuario = dbQuery {
-                Usuarios
-                    .leftJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
+                val userRow = Usuarios
                     .selectAll()
                     .where {
                         (Usuarios.email.lowerCase() eq emailNormalized) and
-                            (Usuarios.ativo eq true) and
-                            ((Usuarios.perfil eq "super_admin") or (Lojas.ativa eq true))
+                            (Usuarios.ativo eq true)
                     }
-                    .singleOrNull()
+                    .singleOrNull() ?: return@dbQuery null
+
+                val perfil = userRow[Usuarios.perfil]
+                val allowed = when (perfil) {
+                    "super_admin" -> true
+                    "admin_rede" -> {
+                        val orgUuid = userRow[Usuarios.organizacaoId]
+                        orgUuid != null && Organizacoes.selectAll()
+                            .where { (Organizacoes.id eq orgUuid) and (Organizacoes.ativa eq true) }
+                            .count() > 0
+                    }
+                    else -> {
+                        val storeUuid = userRow[Usuarios.lojaId]
+                        Lojas.selectAll()
+                            .where { (Lojas.id eq storeUuid) and (Lojas.ativa eq true) }
+                            .count() > 0
+                    }
+                }
+                if (allowed) userRow else null
             }
 
             val senhaHash = usuario?.get(Usuarios.senhaHash)
@@ -67,6 +84,9 @@ fun Route.authRoutes() {
 
             val userUuid = usuario[Usuarios.id].value
             val lojaUuid = usuario[Usuarios.lojaId]
+            val userPerfil = usuario[Usuarios.perfil]
+            val userOrgUuid = usuario[Usuarios.organizacaoId]
+            val isNetworkOwner = userPerfil == "admin_rede"
             val now = Instant.now()
             val refreshToken = generateSecureTokenHex(32)
             val refreshHash = sha256Hex(refreshToken)
@@ -80,6 +100,7 @@ fun Route.authRoutes() {
                     it[id] = UUID.randomUUID()
                     it[usuarioId] = userUuid
                     it[lojaId] = lojaUuid
+                    it[perfilSessao] = userPerfil
                     it[tokenHash] = refreshHash
                     it[revogado] = false
                     it[expiraEm] = refreshExpiresAt
@@ -90,8 +111,10 @@ fun Route.authRoutes() {
             val claims = JWTClaims(
                 userId = userUuid.toString(),
                 lojaId = lojaUuid.toString(),
-                perfil = usuario[Usuarios.perfil],
-                nome = usuario[Usuarios.nome]
+                perfil = userPerfil,
+                nome = usuario[Usuarios.nome],
+                orgId = userOrgUuid?.toString(),
+                isNetworkOwner = isNetworkOwner
             )
 
             val token = JWTConfig.generateToken(claims)
@@ -105,8 +128,10 @@ fun Route.authRoutes() {
                         id = userUuid.toString(),
                         nome = usuario[Usuarios.nome],
                         email = usuario[Usuarios.email],
-                        perfil = usuario[Usuarios.perfil],
-                        lojaId = lojaUuid.toString()
+                        perfil = userPerfil,
+                        lojaId = lojaUuid.toString(),
+                        organizacaoId = userOrgUuid?.toString(),
+                        isNetworkOwner = isNetworkOwner
                     )
                 )
             )
@@ -150,19 +175,52 @@ fun Route.authRoutes() {
                 val sessionId = sessionRow[SessoesRefresh.id].value
                 val userUuid = sessionRow[SessoesRefresh.usuarioId]
                 val lojaUuid = sessionRow[SessoesRefresh.lojaId]
+                val storedSessionPerfil = sessionRow[SessoesRefresh.perfilSessao]
 
-                val activeUser = Usuarios
-                    .leftJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
-                    .selectAll()
+                val activeUser = Usuarios.selectAll()
                     .where {
                         (Usuarios.id eq userUuid) and
-                            (Usuarios.lojaId eq lojaUuid) and
-                            (Usuarios.ativo eq true) and
-                            ((Usuarios.perfil eq "super_admin") or (Lojas.ativa eq true))
+                            (Usuarios.ativo eq true)
                     }
                     .singleOrNull()
 
-                if (activeUser == null) {
+                val dbPerfil = activeUser?.get(Usuarios.perfil)
+                val userOrgUuid = activeUser?.get(Usuarios.organizacaoId)
+                val effectivePerfil = storedSessionPerfil?.takeIf { it in VALID_PERFIS } ?: dbPerfil
+
+                val accessAllowed = if (activeUser == null || effectivePerfil == null) {
+                    false
+                } else {
+                    when (dbPerfil) {
+                        "super_admin" -> effectivePerfil == "super_admin"
+                        "admin_rede" -> {
+                            val orgActive = userOrgUuid != null && Organizacoes.selectAll()
+                                .where { (Organizacoes.id eq userOrgUuid) and (Organizacoes.ativa eq true) }
+                                .count() > 0
+                            if (!orgActive) false
+                            else when (effectivePerfil) {
+                                "admin_rede" -> true
+                                "admin" -> Lojas.selectAll()
+                                    .where {
+                                        (Lojas.id eq lojaUuid) and
+                                            (Lojas.organizacaoId eq userOrgUuid) and
+                                            (Lojas.ativa eq true)
+                                    }
+                                    .count() > 0
+                                else -> false
+                            }
+                        }
+                        else -> {
+                            activeUser[Usuarios.lojaId] == lojaUuid &&
+                                effectivePerfil == dbPerfil &&
+                                Lojas.selectAll()
+                                    .where { (Lojas.id eq lojaUuid) and (Lojas.ativa eq true) }
+                                    .count() > 0
+                        }
+                    }
+                }
+
+                if (activeUser == null || !accessAllowed || effectivePerfil == null) {
                     SessoesRefresh.update({ SessoesRefresh.id eq sessionId }) {
                         it[revogado] = true
                     }
@@ -181,6 +239,7 @@ fun Route.authRoutes() {
                     it[id] = UUID.randomUUID()
                     it[usuarioId] = userUuid
                     it[lojaId] = lojaUuid
+                    it[perfilSessao] = effectivePerfil
                     it[tokenHash] = newRefreshHash
                     it[revogado] = false
                     it[expiraEm] = newRefreshExpiresAt
@@ -191,8 +250,10 @@ fun Route.authRoutes() {
                     id = userUuid.toString(),
                     nome = activeUser[Usuarios.nome],
                     email = activeUser[Usuarios.email],
-                    perfil = activeUser[Usuarios.perfil],
-                    lojaId = lojaUuid.toString()
+                    perfil = effectivePerfil,
+                    lojaId = lojaUuid.toString(),
+                    organizacaoId = userOrgUuid?.toString(),
+                    isNetworkOwner = (dbPerfil == "admin_rede")
                 )
             }
 
@@ -209,7 +270,9 @@ fun Route.authRoutes() {
                     userId = rotatedUser.id,
                     lojaId = rotatedUser.lojaId,
                     perfil = rotatedUser.perfil,
-                    nome = rotatedUser.nome
+                    nome = rotatedUser.nome,
+                    orgId = rotatedUser.organizacaoId,
+                    isNetworkOwner = rotatedUser.isNetworkOwner
                 )
             )
 
@@ -295,8 +358,10 @@ fun Route.authRoutes() {
                         id = usuario[Usuarios.id].toString(),
                         nome = usuario[Usuarios.nome],
                         email = usuario[Usuarios.email],
-                        perfil = usuario[Usuarios.perfil],
-                        lojaId = usuario[Usuarios.lojaId].toString()
+                        perfil = principal.getPerfil(),
+                        lojaId = principal.getLojaId(),
+                        organizacaoId = principal.getOrgId() ?: usuario[Usuarios.organizacaoId]?.toString(),
+                        isNetworkOwner = principal.isNetworkOwner() || usuario[Usuarios.perfil] == "admin_rede"
                     )
                 )
             )
@@ -435,7 +500,10 @@ fun Route.authRoutes() {
 
             val usuarios = dbQuery {
                 Usuarios.selectAll()
-                    .where { (Usuarios.lojaId eq lojaUuid) and (Usuarios.perfil neq "super_admin") }
+                    .where {
+                        (Usuarios.lojaId eq lojaUuid) and
+                            (Usuarios.perfil notInList listOf("super_admin", "admin_rede"))
+                    }
                     .map { row ->
                         UsuarioDTO(
                             id = row[Usuarios.id].toString(),

@@ -91,6 +91,7 @@ fun SuperAdminScreen(
     var togglingStore by remember { mutableStateOf<SuperAdminLojaApi?>(null) }
     var showCreateOrgDialog by remember { mutableStateOf(false) }
     var editingOrg by remember { mutableStateOf<OrganizacaoApi?>(null) }
+    var ownerEditingOrg by remember { mutableStateOf<OrganizacaoApi?>(null) }
 
     LaunchedEffect(uiState.error) {
         uiState.error?.let {
@@ -239,7 +240,8 @@ fun SuperAdminScreen(
                 OrganizationsTab(
                     organizations = overview?.organizacoes.orEmpty(),
                     onNewOrg = { showCreateOrgDialog = true },
-                    onEditOrg = { editingOrg = it }
+                    onEditOrg = { editingOrg = it },
+                    onManageOwner = { ownerEditingOrg = it }
                 )
             }
         }
@@ -342,7 +344,7 @@ fun SuperAdminScreen(
             existing = null,
             isSaving = uiState.isSaving,
             onDismiss = { showCreateOrgDialog = false },
-            onSave = { nome, doc, email, tel, _ ->
+            onSave = { nome, doc, email, tel, _, _, _, _, _ ->
                 viewModel.createOrganization(nome, doc, email, tel) {
                     showCreateOrgDialog = false
                 }
@@ -355,9 +357,33 @@ fun SuperAdminScreen(
             existing = org,
             isSaving = uiState.isSaving,
             onDismiss = { editingOrg = null },
-            onSave = { nome, doc, email, tel, ativa ->
-                viewModel.updateOrganization(org, nome, doc, email, tel, ativa) {
+            onSave = { nome, doc, email, tel, ativa, donoNome, donoEmail, donoNovaSenha, donoAtivo ->
+                viewModel.updateOrganization(
+                    org = org,
+                    nome = nome,
+                    documento = doc,
+                    email = email,
+                    telefone = tel,
+                    ativa = ativa,
+                    donoNome = donoNome,
+                    donoEmail = donoEmail,
+                    donoNovaSenha = donoNovaSenha,
+                    donoAtivo = donoAtivo
+                ) {
                     editingOrg = null
+                }
+            }
+        )
+    }
+
+    ownerEditingOrg?.let { org ->
+        OrganizationOwnerDialog(
+            org = org,
+            isSaving = uiState.isSaving,
+            onDismiss = { ownerEditingOrg = null },
+            onSave = { nome, email, senha, ativo ->
+                viewModel.upsertOrganizationOwner(org.id, nome, email, senha, ativo) {
+                    ownerEditingOrg = null
                 }
             }
         )
@@ -676,7 +702,8 @@ private fun ModuleChip(label: String, enabled: Boolean) {
 private fun OrganizationsTab(
     organizations: List<OrganizacaoApi>,
     onNewOrg: () -> Unit,
-    onEditOrg: (OrganizacaoApi) -> Unit
+    onEditOrg: (OrganizacaoApi) -> Unit,
+    onManageOwner: (OrganizacaoApi) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -753,6 +780,21 @@ private fun OrganizationsTab(
                                     color = AccentCyan,
                                     fontSize = 12.sp
                                 )
+                                Text(
+                                    if (!org.donoEmail.isNullOrBlank()) {
+                                        val statusLabel = if (org.donoAtivo) "" else t(" (inativo)", " (inactive)")
+                                        t(
+                                            "Dono: ${org.donoNome.orEmpty()} • ${org.donoEmail}$statusLabel",
+                                            "Owner: ${org.donoNome.orEmpty()} • ${org.donoEmail}$statusLabel"
+                                        )
+                                    } else {
+                                        t("Sem dono de rede vinculado", "No network owner assigned")
+                                    },
+                                    color = if (!org.donoEmail.isNullOrBlank()) {
+                                        if (org.donoAtivo) Color(0xFFA5D6A7) else AccentAmber
+                                    } else Color.Gray,
+                                    fontSize = 12.sp
+                                )
                                 if (!org.email.isNullOrBlank() || !org.documento.isNullOrBlank()) {
                                     Text(
                                         listOfNotNull(org.documento, org.email, org.telefone).joinToString(" • "),
@@ -761,10 +803,17 @@ private fun OrganizationsTab(
                                     )
                                 }
                             }
-                            TextButton(onClick = { onEditOrg(org) }) {
-                                Icon(Icons.Default.Edit, contentDescription = null, tint = AccentOrange, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(t("Editar", "Edit"), color = AccentOrange)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { onManageOwner(org) }) {
+                                    Icon(Icons.Default.ManageAccounts, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(t("Dono", "Owner"), color = AccentCyan)
+                                }
+                                TextButton(onClick = { onEditOrg(org) }) {
+                                    Icon(Icons.Default.Edit, contentDescription = null, tint = AccentOrange, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(t("Editar", "Edit"), color = AccentOrange)
+                                }
                             }
                         }
                     }
@@ -779,13 +828,43 @@ private fun OrganizationDialog(
     existing: OrganizacaoApi?,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (nome: String, doc: String?, email: String?, tel: String?, ativa: Boolean) -> Unit
+    onSave: (
+        nome: String,
+        doc: String?,
+        email: String?,
+        tel: String?,
+        ativa: Boolean,
+        donoNome: String?,
+        donoEmail: String?,
+        donoNovaSenha: String?,
+        donoAtivo: Boolean?
+    ) -> Unit
 ) {
+    val hasExistingOwner = !existing?.donoId.isNullOrBlank()
     var nome by remember { mutableStateOf(existing?.nome.orEmpty()) }
     var doc by remember { mutableStateOf(existing?.documento.orEmpty()) }
     var email by remember { mutableStateOf(existing?.email.orEmpty()) }
     var tel by remember { mutableStateOf(existing?.telefone.orEmpty()) }
     var ativa by remember { mutableStateOf(existing?.ativa ?: true) }
+    var donoNome by remember { mutableStateOf(existing?.donoNome.orEmpty()) }
+    var donoEmail by remember { mutableStateOf(existing?.donoEmail.orEmpty()) }
+    var donoNovaSenha by remember { mutableStateOf("") }
+    var showOwnerPwd by remember { mutableStateOf(false) }
+    var donoAtivo by remember { mutableStateOf(if (hasExistingOwner) existing!!.donoAtivo else true) }
+
+    val ownerTouched = existing != null && (donoNome.isNotBlank() || donoEmail.isNotBlank() || donoNovaSenha.isNotBlank())
+    val ownerPwdOk = when {
+        existing == null -> true
+        hasExistingOwner -> donoNovaSenha.isBlank() || validatePasswordClient(donoNovaSenha)
+        ownerTouched -> validatePasswordClient(donoNovaSenha)
+        else -> true
+    }
+    val ownerEmailOk = when {
+        existing == null -> true
+        ownerTouched -> donoEmail.isNotBlank() && donoEmail.contains("@") && donoNome.isNotBlank()
+        else -> true
+    }
+    val canSave = nome.isNotBlank() && ownerPwdOk && ownerEmailOk && !isSaving
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -808,7 +887,7 @@ private fun OrganizationDialog(
             ) {
                 SaTextField(value = nome, onValueChange = { nome = it }, label = t("Nome da Rede *", "Network Name *"))
                 SaTextField(value = doc, onValueChange = { doc = it }, label = t("CNPJ / Company No.", "Company No. / Tax ID"))
-                SaTextField(value = email, onValueChange = { email = it }, label = t("E-mail do Responsável", "Contact Email"), keyboardType = KeyboardType.Email)
+                SaTextField(value = email, onValueChange = { email = it }, label = t("E-mail de Contato da Rede", "Network Contact Email"), keyboardType = KeyboardType.Email)
                 SaTextField(value = tel, onValueChange = { tel = it }, label = t("Telefone", "Phone"), keyboardType = KeyboardType.Phone)
                 if (existing != null) {
                     Row(
@@ -818,6 +897,83 @@ private fun OrganizationDialog(
                     ) {
                         Text(t("Rede Ativa", "Active Network"), color = Color.White)
                         Switch(checked = ativa, onCheckedChange = { ativa = it })
+                    }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+                    Text(
+                        t("Dono da Rede (Login)", "Network Owner (Login)"),
+                        color = AccentCyan,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        if (hasExistingOwner) {
+                            t(
+                                "A senha atual é protegida (criptografada). Deixe em branco para manter.",
+                                "Current password is encrypted. Leave blank to keep it."
+                            )
+                        } else {
+                            t(
+                                "Opcional agora: preencha nome, e-mail e senha para criar o login do dono.",
+                                "Optional now: fill name, email and password to create the owner login."
+                            )
+                        },
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 11.sp
+                    )
+                    SaTextField(value = donoNome, onValueChange = { donoNome = it }, label = t("Nome do Dono", "Owner Name"))
+                    SaTextField(value = donoEmail, onValueChange = { donoEmail = it }, label = t("E-mail de login do Dono", "Owner Login Email"), keyboardType = KeyboardType.Email)
+                    OutlinedTextField(
+                        value = donoNovaSenha,
+                        onValueChange = { donoNovaSenha = it },
+                        label = {
+                            Text(
+                                if (hasExistingOwner) t("Nova senha (opcional)", "New password (optional)")
+                                else t("Senha do Dono (mín. 8, letra+número)", "Owner password (min 8, letter+digit)")
+                            )
+                        },
+                        singleLine = true,
+                        visualTransformation = if (showOwnerPwd) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { showOwnerPwd = !showOwnerPwd }) {
+                                Icon(
+                                    if (showOwnerPwd) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = null,
+                                    tint = Color.LightGray
+                                )
+                            }
+                        },
+                        supportingText = {
+                            Text(
+                                t(
+                                    "Deixe em branco para manter a senha atual (mín. 8 chars, letra + número).",
+                                    "Leave blank to keep current password (min 8 chars, letter + digit)."
+                                ),
+                                color = if (ownerPwdOk) Color.Gray else AccentRed,
+                                fontSize = 11.sp
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = AccentCyan,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                            focusedLabelColor = AccentCyan,
+                            unfocusedLabelColor = Color.White.copy(alpha = 0.6f),
+                            cursorColor = AccentCyan
+                        )
+                    )
+                    if (hasExistingOwner) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(t("Conta do Dono Ativa", "Owner Account Active"), color = Color.White)
+                            Switch(checked = donoAtivo, onCheckedChange = { donoAtivo = it })
+                        }
                     }
                 }
             }
@@ -829,9 +985,154 @@ private fun OrganizationDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(nome, doc, email, tel, ativa) },
-                enabled = nome.isNotBlank() && !isSaving,
+                onClick = {
+                    onSave(
+                        nome,
+                        doc,
+                        email,
+                        tel,
+                        ativa,
+                        donoNome.takeIf { existing != null && it.isNotBlank() },
+                        donoEmail.takeIf { existing != null && it.isNotBlank() },
+                        donoNovaSenha.takeIf { existing != null && it.isNotBlank() },
+                        if (hasExistingOwner) donoAtivo else null
+                    )
+                },
+                enabled = canSave,
                 colors = ButtonDefaults.buttonColors(containerColor = AccentOrange, contentColor = Color(0xFF1A1A1A))
+            ) {
+                Text(t("Salvar", "Save"), fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun OrganizationOwnerDialog(
+    org: OrganizacaoApi,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (nome: String, email: String, senha: String?, ativo: Boolean) -> Unit
+) {
+    val hasExisting = !org.donoId.isNullOrBlank()
+    var nome by remember { mutableStateOf(org.donoNome.orEmpty()) }
+    var email by remember { mutableStateOf(org.donoEmail.orEmpty()) }
+    var senha by remember { mutableStateOf("") }
+    var showPwd by remember { mutableStateOf(false) }
+    var ativo by remember { mutableStateOf(if (hasExisting) org.donoAtivo else true) }
+
+    val pwdOk = if (hasExisting) {
+        senha.isBlank() || validatePasswordClient(senha)
+    } else {
+        validatePasswordClient(senha)
+    }
+    val canSave = nome.isNotBlank() && email.contains("@") && pwdOk && !isSaving
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceDark,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Column {
+                Text(
+                    if (hasExisting) t("Dono da Rede", "Network Owner")
+                    else t("Criar Dono da Rede", "Create Network Owner"),
+                    fontWeight = FontWeight.Bold
+                )
+                Text(org.nome, fontSize = 12.sp, color = AccentCyan)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    t(
+                        "Este login vê todas as filiais desta rede e entra em qualquer unidade sem fazer logout.",
+                        "This login sees all branches in this network and switches into any branch without signing out."
+                    ),
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 12.sp
+                )
+                SaTextField(
+                    value = nome,
+                    onValueChange = { nome = it },
+                    label = t("Nome completo *", "Full name *")
+                )
+                SaTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = t("E-mail de login *", "Sign-in email *"),
+                    keyboardType = KeyboardType.Email
+                )
+                OutlinedTextField(
+                    value = senha,
+                    onValueChange = { senha = it },
+                    label = {
+                        Text(
+                            if (hasExisting) t("Nova senha (opcional)", "New password (optional)")
+                            else t("Senha (mín. 8, letra+número) *", "Password (min 8, letter+digit) *")
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(onClick = { showPwd = !showPwd }) {
+                            Icon(
+                                if (showPwd) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = null,
+                                tint = Color.LightGray
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = AccentCyan,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                        focusedLabelColor = AccentCyan,
+                        unfocusedLabelColor = Color.White.copy(alpha = 0.6f),
+                        cursorColor = AccentCyan
+                    )
+                )
+                if (!pwdOk && senha.isNotBlank()) {
+                    Text(
+                        t(
+                            "A senha precisa de 8+ caracteres, com ao menos 1 letra e 1 número.",
+                            "Password must be 8+ characters with at least 1 letter and 1 digit."
+                        ),
+                        color = AccentAmber,
+                        fontSize = 11.sp
+                    )
+                }
+                if (hasExisting) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(t("Conta Ativa", "Account Active"), color = Color.White)
+                        Switch(checked = ativo, onCheckedChange = { ativo = it })
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(t("Cancelar", "Cancel"), color = Color.LightGray)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(nome, email, senha.takeIf { it.isNotBlank() }, ativo) },
+                enabled = canSave,
+                colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = Color(0xFF121212))
             ) {
                 Text(t("Salvar", "Save"), fontWeight = FontWeight.Bold)
             }
@@ -1071,6 +1372,14 @@ private fun EditStoreModulesDialog(
     var pais by remember { mutableStateOf(store.pais) }
     var modoOperacao by remember { mutableStateOf(store.modoOperacao) }
     var modulos by remember { mutableStateOf(DEFAULT_STORE_MODULES + store.modulosAtivos) }
+    var adminNome by remember { mutableStateOf(store.adminPrincipalNome.orEmpty()) }
+    var adminEmail by remember { mutableStateOf(store.adminPrincipalEmail.orEmpty()) }
+    var adminNovaSenha by remember { mutableStateOf("") }
+    var showPwd by remember { mutableStateOf(false) }
+
+    val pwdValid = adminNovaSenha.isBlank() || validatePasswordClient(adminNovaSenha)
+    val emailValid = adminEmail.isBlank() || adminEmail.contains("@")
+    val canSave = nome.isNotBlank() && pwdValid && emailValid && !isSaving
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1163,6 +1472,66 @@ private fun EditStoreModulesDialog(
                         modulos = modulos,
                         onToggle = { key, enabled -> modulos = modulos.toMutableMap().apply { put(key, enabled) } }
                     )
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+                    Text(
+                        t("Administrador da Loja", "Store Admin"),
+                        color = AccentAmber,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        t(
+                            "A senha atual é protegida (criptografada). Deixe em branco para manter.",
+                            "Current password is encrypted. Leave blank to keep it."
+                        ),
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 11.sp
+                    )
+                    SaTextField(
+                        value = adminNome,
+                        onValueChange = { adminNome = it },
+                        label = t("Nome do Admin", "Admin Name")
+                    )
+                    SaTextField(
+                        value = adminEmail,
+                        onValueChange = { adminEmail = it },
+                        label = t("E-mail do Admin", "Admin Email"),
+                        keyboardType = KeyboardType.Email
+                    )
+                    OutlinedTextField(
+                        value = adminNovaSenha,
+                        onValueChange = { adminNovaSenha = it },
+                        label = { Text(t("Nova senha (opcional)", "New password (optional)")) },
+                        supportingText = {
+                            Text(
+                                t(
+                                    "Deixe em branco para manter a senha atual (mín. 8 chars, letra + número).",
+                                    "Leave blank to keep current password (min 8 chars, letter + digit)."
+                                ),
+                                color = if (pwdValid) Color.Gray else AccentRed
+                            )
+                        },
+                        singleLine = true,
+                        visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { showPwd = !showPwd }) {
+                                Icon(
+                                    if (showPwd) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = null,
+                                    tint = Color.LightGray
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = AccentOrange,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.3f)
+                        )
+                    )
                 }
 
                 Row(
@@ -1185,11 +1554,14 @@ private fun EditStoreModulesDialog(
                                     limparOrganizacao = selectedOrgId == null && store.organizacaoId != null,
                                     pais = if (pais != store.pais) pais else null,
                                     modoOperacao = modoOperacao,
-                                    modulosAtivos = modulos
+                                    modulosAtivos = modulos,
+                                    adminNome = adminNome.trim().takeIf { it.isNotBlank() },
+                                    adminEmail = adminEmail.trim().lowercase().takeIf { it.isNotBlank() },
+                                    adminNovaSenha = adminNovaSenha.takeIf { it.isNotBlank() }
                                 )
                             )
                         },
-                        enabled = nome.isNotBlank() && !isSaving,
+                        enabled = canSave,
                         colors = ButtonDefaults.buttonColors(containerColor = AccentOrange, contentColor = Color(0xFF1A1A1A))
                     ) {
                         if (isSaving) {

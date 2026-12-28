@@ -73,6 +73,7 @@ import com.menupro.mesadigital.ui.manager.ManagerScreen
 import com.menupro.mesadigital.ui.mesa.MenuScreen
 import com.menupro.mesadigital.ui.mesa.MenuViewModel
 import com.menupro.mesadigital.ui.mesa.WelcomeScreen
+import com.menupro.mesadigital.ui.network.NetworkOwnerScreen
 import com.menupro.mesadigital.ui.reservations.ReservationsScreen
 import com.menupro.mesadigital.ui.superadmin.SuperAdminScreen
 import com.menupro.mesadigital.ui.waiter.WaiterScreen
@@ -106,6 +107,7 @@ object Routes {
     const val COURIER = "courier"
     const val MANAGER = "manager"
     const val ADMIN = "admin"
+    const val NETWORK_OWNER = "network_owner"
     const val SUPER_ADMIN = "super_admin"
     
     // Admin sub-routes
@@ -179,6 +181,7 @@ fun MesaDigitalNavHost(
                         UserProfile.ENTREGADOR -> Routes.COURIER
                         UserProfile.GERENTE -> Routes.MANAGER
                         UserProfile.ADMIN -> Routes.ADMIN
+                        UserProfile.ADMIN_REDE -> Routes.NETWORK_OWNER
                         UserProfile.SUPER_ADMIN -> Routes.SUPER_ADMIN
                         else -> Routes.WELCOME // Default for MESA profile
                     }
@@ -469,6 +472,17 @@ fun MesaDigitalNavHost(
                 onLogout = performLogout
             )
         }
+
+        composable(Routes.NETWORK_OWNER) {
+            NetworkOwnerScreen(
+                onBranchOpened = {
+                    navController.navigate(Routes.ADMIN) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+                onLogout = performLogout
+            )
+        }
         
         // Admin Panel
         composable(Routes.ADMIN) {
@@ -494,6 +508,11 @@ fun MesaDigitalNavHost(
                 onNavigateToCourierPreview = { navController.navigate(Routes.ADMIN_COURIER_PREVIEW) },
                 onNavigateToMesaPreview = { navController.navigate(Routes.ADMIN_MESA_PREVIEW) },
                 onNavigateToManager = { navController.navigate(Routes.MANAGER) },
+                onReturnToNetwork = {
+                    navController.navigate(Routes.NETWORK_OWNER) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
                 onLogout = performLogout
             )
         }
