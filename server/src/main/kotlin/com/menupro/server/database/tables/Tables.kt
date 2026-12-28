@@ -374,3 +374,13 @@ object ResgatesFidelidade : UUIDTable("resgates_fidelidade") {
     val atendenteId = uuid("atendente_id").nullable()
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
 }
+
+// Sessoes Refresh table (revocable refresh tokens, SHA-256 hashed)
+object SessoesRefresh : UUIDTable("sessoes_refresh") {
+    val usuarioId = uuid("usuario_id")
+    val lojaId = uuid("loja_id")
+    val tokenHash = varchar("token_hash", 64)
+    val revogado = bool("revogado").default(false)
+    val expiraEm = timestamp("expira_em")
+    val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
+}

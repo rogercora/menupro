@@ -635,6 +635,19 @@ CREATE TABLE IF NOT EXISTS clientes_delivery (
 
 CREATE INDEX IF NOT EXISTS idx_clientes_delivery_loja_nome ON clientes_delivery(loja_id, nome);
 
+-- Refresh tokens table (revocable sessions, SHA-256 hash stored only)
+CREATE TABLE IF NOT EXISTS sessoes_refresh (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    usuario_id UUID NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    revogado BOOLEAN NOT NULL DEFAULT false,
+    expira_em TIMESTAMP NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessoes_refresh_usuario ON sessoes_refresh(usuario_id, revogado);
+
 -- =====================================================
 -- FUNÇÕES E TRIGGERS
 -- =====================================================

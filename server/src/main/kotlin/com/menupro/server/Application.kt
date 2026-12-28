@@ -18,11 +18,15 @@ fun main() {
 }
 
 fun Application.module() {
+    // Fail fast if JWT_SECRET is missing, too short, or a placeholder
+    JWTConfig.validateConfig()
+
     // Initialize database
     DatabaseFactory.init()
 
     // Configure plugins
     configureSerialization()
+    configureSecurityHeaders()
     configureCORS()
     configureWebSockets()
     configureAuth()      // JWT Authentication

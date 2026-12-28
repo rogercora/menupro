@@ -27,9 +27,17 @@ object DatabaseFactory {
             println("⚠️  .env file not found, using system environment variables")
         }
 
-        val dbUrl = System.getenv("DATABASE_URL")
+        val rawDbUrl = System.getenv("DATABASE_URL")
             ?: env["DATABASE_URL"]
             ?: "jdbc:postgresql://localhost:5432/mesadigital"
+        val isLocalDb = rawDbUrl.contains("localhost", ignoreCase = true) ||
+            rawDbUrl.contains("127.0.0.1")
+        val dbUrl = if (!isLocalDb && !rawDbUrl.contains("sslmode=", ignoreCase = true)) {
+            val sep = if (rawDbUrl.contains("?")) "&" else "?"
+            "${rawDbUrl}${sep}sslmode=require"
+        } else {
+            rawDbUrl
+        }
         val dbUser = System.getenv("DATABASE_USER")
             ?: env["DATABASE_USER"]
             ?: "postgres"
@@ -43,6 +51,12 @@ object DatabaseFactory {
             password = dbPassword
             driverClassName = "org.postgresql.Driver"
             maximumPoolSize = 10
+            minimumIdle = 2
+            connectionTimeout = 20_000L
+            idleTimeout = 180_000L
+            maxLifetime = 300_000L
+            keepaliveTime = 120_000L
+            validationTimeout = 5_000L
             isAutoCommit = false
             transactionIsolation = "TRANSACTION_REPEATABLE_READ"
             validate()
@@ -354,9 +368,48 @@ object DatabaseFactory {
                 )
             }
             conn.commit()
+
+            // Step 6: Refresh sessions table & Supabase Row Level Security (default-deny for public PostgREST roles)
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS sessoes_refresh (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        usuario_id UUID NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        token_hash VARCHAR(64) NOT NULL UNIQUE,
+                        revogado BOOLEAN NOT NULL DEFAULT false,
+                        expira_em TIMESTAMP NOT NULL,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_sessoes_refresh_usuario
+                    ON sessoes_refresh(usuario_id, revogado)
+                    """.trimIndent()
+                )
+            }
+            conn.commit()
+
+            val rlsTables = listOf(
+                "lojas", "usuarios", "mesas", "clientes_mesa", "categorias", "produtos",
+                "variacoes", "opcoes_variacao", "pedidos", "itens_pedido", "fila_cozinha",
+                "pagamentos", "reservas", "gorjetas", "entregadores", "rotas_entrega",
+                "config_fidelidade", "pontos_cliente", "resgates_fidelidade",
+                "feedback_pedido", "alertas_seguranca", "auditoria",
+                "configuracoes_sistema", "expedientes", "clientes_delivery", "sessoes_refresh"
+            )
+            conn.createStatement().use { stmt ->
+                for (tableName in rlsTables) {
+                    stmt.execute("ALTER TABLE IF EXISTS public.$tableName ENABLE ROW LEVEL SECURITY")
+                }
+            }
+            conn.commit()
         }
 
-        println("✅ Connected to PostgreSQL at $dbUrl")
+        println("✅ Connected to PostgreSQL (pool tuned, RLS enabled)")
     }
 
     suspend fun <T> dbQuery(block: suspend () -> T): T =

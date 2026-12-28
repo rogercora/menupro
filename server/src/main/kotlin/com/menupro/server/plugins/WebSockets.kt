@@ -80,38 +80,68 @@ fun Route.realtimeRoutes() {
     val wsJson = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
 
     webSocket("/ws") {
+        // Security: never accept long-lived JWT in query string (?token=).
+        // Accept either Authorization: Bearer <jwt> (native Android/OkHttp)
+        // or single-use short-lived ?ticket=<ticket> (from POST /api/auth/ws-ticket for Web/PWA).
         val authHeader = call.request.headers["Authorization"]
         val bearerToken = authHeader?.removePrefix("Bearer ")?.trim()?.takeIf { it.isNotBlank() }
-        val queryToken = call.request.queryParameters["token"]?.trim()?.takeIf { it.isNotBlank() }
-        val rawToken = bearerToken ?: queryToken
+        val ticketParam = call.request.queryParameters["ticket"]?.trim()?.takeIf { it.isNotBlank() }
 
-        if (rawToken == null) {
-            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Token obrigatório"))
-            return@webSocket
+        val authData = when {
+            bearerToken != null -> {
+                val decoded = try {
+                    JWTConfig.getVerifier().verify(bearerToken)
+                } catch (_: Exception) {
+                    close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Token inválido ou expirado"))
+                    return@webSocket
+                }
+                val jti = decoded.id.orEmpty()
+                if (SessionSecurityGuard.isJtiRevoked(jti)) {
+                    close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Sessão revogada"))
+                    return@webSocket
+                }
+                WsTicketData(
+                    userId = decoded.getClaim("userId").asString().orEmpty(),
+                    lojaId = decoded.getClaim("lojaId").asString().orEmpty(),
+                    perfil = decoded.getClaim("perfil").asString().orEmpty(),
+                    nome = decoded.getClaim("nome").asString().orEmpty(),
+                    jti = jti,
+                    expiresAtMs = decoded.expiresAt?.time ?: 0L
+                )
+            }
+            ticketParam != null -> {
+                val consumed = WsTicketStore.consume(ticketParam)
+                if (consumed == null || SessionSecurityGuard.isJtiRevoked(consumed.jti)) {
+                    close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Ticket inválido ou expirado"))
+                    return@webSocket
+                }
+                consumed
+            }
+            else -> {
+                close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Autenticação obrigatória (header Authorization ou ticket)"))
+                return@webSocket
+            }
         }
 
-        val decoded = try {
-            JWTConfig.getVerifier().verify(rawToken)
-        } catch (_: Exception) {
-            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Token inválido ou expirado"))
-            return@webSocket
-        }
+        val userUuid = runCatching { UUID.fromString(authData.userId) }.getOrNull()
+        val lojaUuid = runCatching { UUID.fromString(authData.lojaId) }.getOrNull()
 
-        val userId = decoded.getClaim("userId").asString().orEmpty()
-        val lojaId = decoded.getClaim("lojaId").asString().orEmpty()
-        val perfil = decoded.getClaim("perfil").asString().orEmpty()
-
-        if (userId.isBlank() || lojaId.isBlank() || perfil !in VALID_PERFIS) {
+        if (userUuid == null || lojaUuid == null || authData.perfil !in VALID_PERFIS) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Claims inválidos"))
+            return@webSocket
+        }
+
+        if (!SessionSecurityGuard.isUserAndStoreActive(userUuid, lojaUuid)) {
+            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Usuário ou loja inativos"))
             return@webSocket
         }
 
         val connectionId = UUID.randomUUID().toString()
         val connection = ConnectedSession(
             id = connectionId,
-            userId = userId,
-            lojaId = lojaId,
-            perfil = perfil,
+            userId = authData.userId,
+            lojaId = authData.lojaId,
+            perfil = authData.perfil,
             session = this
         )
         RealtimeHub.register(connection)
@@ -119,10 +149,10 @@ fun Route.realtimeRoutes() {
         try {
             val welcome = RealtimeEvent(
                 type = "connected",
-                lojaId = lojaId,
+                lojaId = authData.lojaId,
                 payload = mapOf(
-                    "userId" to userId,
-                    "perfil" to perfil,
+                    "userId" to authData.userId,
+                    "perfil" to authData.perfil,
                     "connections" to RealtimeHub.connectionCount().toString()
                 )
             )
@@ -132,7 +162,7 @@ fun Route.realtimeRoutes() {
                 if (frame is Frame.Text) {
                     val text = frame.readText()
                     if (text.equals("ping", ignoreCase = true)) {
-                        send(Frame.Text(wsJson.encodeToString(RealtimeEvent(type = "pong", lojaId = lojaId))))
+                        send(Frame.Text(wsJson.encodeToString(RealtimeEvent(type = "pong", lojaId = authData.lojaId))))
                         continue
                     }
 
@@ -144,15 +174,15 @@ fun Route.realtimeRoutes() {
 
                     when (incomingMsg?.type) {
                         "ping" -> {
-                            send(Frame.Text(wsJson.encodeToString(RealtimeEvent(type = "pong", lojaId = lojaId))))
+                            send(Frame.Text(wsJson.encodeToString(RealtimeEvent(type = "pong", lojaId = authData.lojaId))))
                         }
                         "waiter_call", "security_alert" -> {
                             RealtimeHub.broadcast(
-                                lojaId = lojaId,
+                                lojaId = authData.lojaId,
                                 event = RealtimeEvent(
                                     type = incomingMsg.type,
-                                    lojaId = lojaId,
-                                    payload = incomingMsg.payload + ("senderId" to userId)
+                                    lojaId = authData.lojaId,
+                                    payload = incomingMsg.payload + ("senderId" to authData.userId)
                                 ),
                                 targetRoles = setOf("garcom", "gerente", "admin")
                             )
@@ -165,4 +195,3 @@ fun Route.realtimeRoutes() {
         }
     }
 }
-

@@ -4,6 +4,8 @@ import com.menupro.mesadigital.BuildConfig
 import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.data.model.LoginRequest
 import com.menupro.mesadigital.data.model.LoginResponse
+import com.menupro.mesadigital.data.model.LogoutRequest
+import com.menupro.mesadigital.data.model.RefreshTokenRequest
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.okhttp.*
@@ -22,6 +24,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import timber.log.Timber
@@ -51,9 +55,10 @@ class ApiClient @Inject constructor(
 
     private val _sessionExpired = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val sessionExpired: SharedFlow<Unit> = _sessionExpired.asSharedFlow()
-    
+
+    private val refreshMutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    
+
     init {
         // Restore token and custom server URL from DataStore on initialization
         scope.launch {
@@ -71,6 +76,44 @@ class ApiClient @Inject constructor(
     
     fun setAuthToken(token: String?) {
         authToken = token
+    }
+
+    private val refreshClient = HttpClient(OkHttp) {
+        install(ContentNegotiation) {
+            json(Json {
+                ignoreUnknownKeys = true
+                isLenient = true
+                prettyPrint = false
+                encodeDefaults = true
+            })
+        }
+        install(HttpTimeout) {
+            requestTimeoutMillis = 15000
+            connectTimeoutMillis = 10000
+            socketTimeoutMillis = 15000
+        }
+    }
+
+    suspend fun tryRefreshAccessToken(): String? = refreshMutex.withLock {
+        val currentRefresh = authDataStore.getRefreshToken()?.takeIf { it.isNotBlank() }
+            ?: return@withLock null
+        return@withLock try {
+            val response: LoginResponse = refreshClient.post("$baseUrl/api/auth/refresh") {
+                contentType(ContentType.Application.Json)
+                setBody(RefreshTokenRequest(currentRefresh))
+            }.body()
+            if (response.success && !response.token.isNullOrBlank()) {
+                authToken = response.token
+                authDataStore.updateTokens(response.token, response.refreshToken)
+                Timber.d("Access token refreshed silently")
+                response.token
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Silent token refresh failed")
+            null
+        }
     }
     
     private val client = HttpClient(OkHttp) {
@@ -90,14 +133,27 @@ class ApiClient @Inject constructor(
             connectTimeoutMillis = 10000  // 10 seconds
             socketTimeoutMillis = 15000   // 15 seconds
         }
-        HttpResponseValidator {
-            validateResponse { response ->
-                if (response.status == HttpStatusCode.Unauthorized &&
-                    !response.request.url.encodedPath.endsWith("/api/auth/login")
-                ) {
+    }.apply {
+        plugin(HttpSend).intercept { request ->
+            val path = request.url.encodedPath
+            val isAuthBypass = path.endsWith("/api/auth/login") ||
+                path.endsWith("/api/auth/refresh") ||
+                path.endsWith("/api/auth/logout")
+
+            val originalCall = execute(request)
+            if (originalCall.response.status == HttpStatusCode.Unauthorized && !isAuthBypass) {
+                val refreshedToken = tryRefreshAccessToken()
+                if (!refreshedToken.isNullOrBlank()) {
+                    request.headers.remove(HttpHeaders.Authorization)
+                    request.header(HttpHeaders.Authorization, "Bearer $refreshedToken")
+                    execute(request)
+                } else {
                     authToken = null
                     _sessionExpired.tryEmit(Unit)
+                    originalCall
                 }
+            } else {
+                originalCall
             }
         }
     }
@@ -136,8 +192,11 @@ class ApiClient @Inject constructor(
     
     suspend fun logout() {
         try {
+            val refresh = authDataStore.getRefreshToken()
             client.post("$baseUrl/api/auth/logout") {
+                contentType(ContentType.Application.Json)
                 addAuthHeader()
+                setBody(LogoutRequest(refreshToken = refresh))
             }
         } catch (_: Exception) {
             // Ignore errors on logout

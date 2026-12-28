@@ -1,6 +1,8 @@
 package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
+import com.menupro.server.database.tables.Lojas
+import com.menupro.server.database.tables.SessoesRefresh
 import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.models.*
 import com.menupro.server.plugins.*
@@ -13,25 +15,47 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import org.jetbrains.exposed.sql.*
 import org.mindrot.jbcrypt.BCrypt
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
 fun Route.authRoutes() {
 
-    // POST /api/auth/login - Login with email and password
+    // POST /api/auth/login - Login with email and password (rate-limited)
     post("/api/auth/login") {
         try {
             val request = call.receive<LoginRequest>()
             val emailNormalized = request.email.trim().lowercase()
+            val clientIp = call.clientIpAddress()
+
+            val retryAfter = LoginRateLimiter.checkRetryAfterSeconds(clientIp, emailNormalized)
+            if (retryAfter != null) {
+                call.response.header(HttpHeaders.RetryAfter, retryAfter.toString())
+                call.respond(
+                    HttpStatusCode.TooManyRequests,
+                    LoginResponse(
+                        success = false,
+                        message = "Muitas tentativas de login. Tente novamente em ${retryAfter}s."
+                    )
+                )
+                return@post
+            }
 
             val usuario = dbQuery {
-                Usuarios.selectAll()
-                    .where { (Usuarios.email.lowerCase() eq emailNormalized) and (Usuarios.ativo eq true) }
+                Usuarios
+                    .innerJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
+                    .selectAll()
+                    .where {
+                        (Usuarios.email.lowerCase() eq emailNormalized) and
+                            (Usuarios.ativo eq true) and
+                            (Lojas.ativa eq true)
+                    }
                     .singleOrNull()
             }
 
             val senhaHash = usuario?.get(Usuarios.senhaHash)
             if (usuario == null || senhaHash == null || !BCrypt.checkpw(request.senha, senhaHash)) {
+                LoginRateLimiter.recordFailure(clientIp, emailNormalized)
                 call.respond(
                     HttpStatusCode.Unauthorized,
                     LoginResponse(success = false, message = "Email ou senha inválidos")
@@ -39,15 +63,33 @@ fun Route.authRoutes() {
                 return@post
             }
 
+            LoginRateLimiter.clearSuccess(clientIp, emailNormalized)
+
+            val userUuid = usuario[Usuarios.id].value
+            val lojaUuid = usuario[Usuarios.lojaId]
+            val now = Instant.now()
+            val refreshToken = generateSecureTokenHex(32)
+            val refreshHash = sha256Hex(refreshToken)
+            val refreshExpiresAt = now.plus(Duration.ofDays(JWTConfig.refreshExpirationDays))
+
             dbQuery {
-                Usuarios.update({ Usuarios.id eq usuario[Usuarios.id] }) {
-                    it[ultimoAcesso] = Instant.now()
+                Usuarios.update({ Usuarios.id eq userUuid }) {
+                    it[ultimoAcesso] = now
+                }
+                SessoesRefresh.insert {
+                    it[id] = UUID.randomUUID()
+                    it[usuarioId] = userUuid
+                    it[lojaId] = lojaUuid
+                    it[tokenHash] = refreshHash
+                    it[revogado] = false
+                    it[expiraEm] = refreshExpiresAt
+                    it[createdAt] = now
                 }
             }
 
             val claims = JWTClaims(
-                userId = usuario[Usuarios.id].toString(),
-                lojaId = usuario[Usuarios.lojaId].toString(),
+                userId = userUuid.toString(),
+                lojaId = lojaUuid.toString(),
                 perfil = usuario[Usuarios.perfil],
                 nome = usuario[Usuarios.nome]
             )
@@ -58,12 +100,13 @@ fun Route.authRoutes() {
                 LoginResponse(
                     success = true,
                     token = token,
+                    refreshToken = refreshToken,
                     usuario = UsuarioDTO(
-                        id = usuario[Usuarios.id].toString(),
+                        id = userUuid.toString(),
                         nome = usuario[Usuarios.nome],
                         email = usuario[Usuarios.email],
                         perfil = usuario[Usuarios.perfil],
-                        lojaId = usuario[Usuarios.lojaId].toString()
+                        lojaId = lojaUuid.toString()
                     )
                 )
             )
@@ -76,8 +119,146 @@ fun Route.authRoutes() {
         }
     }
 
+    // POST /api/auth/refresh - Rotate refresh token and issue a fresh access JWT
+    post("/api/auth/refresh") {
+        try {
+            val request = call.receive<RefreshTokenRequest>()
+            val rawRefresh = request.refreshToken.trim()
+            if (rawRefresh.length < 32) {
+                call.respond(
+                    HttpStatusCode.Unauthorized,
+                    LoginResponse(success = false, message = "Refresh token inválido")
+                )
+                return@post
+            }
+
+            val incomingHash = sha256Hex(rawRefresh)
+            val now = Instant.now()
+            val newRefreshToken = generateSecureTokenHex(32)
+            val newRefreshHash = sha256Hex(newRefreshToken)
+            val newRefreshExpiresAt = now.plus(Duration.ofDays(JWTConfig.refreshExpirationDays))
+
+            val rotatedUser = dbQuery {
+                val sessionRow = SessoesRefresh.selectAll()
+                    .where {
+                        (SessoesRefresh.tokenHash eq incomingHash) and
+                            (SessoesRefresh.revogado eq false) and
+                            (SessoesRefresh.expiraEm greater now)
+                    }
+                    .singleOrNull() ?: return@dbQuery null
+
+                val sessionId = sessionRow[SessoesRefresh.id].value
+                val userUuid = sessionRow[SessoesRefresh.usuarioId]
+                val lojaUuid = sessionRow[SessoesRefresh.lojaId]
+
+                val activeUser = Usuarios
+                    .innerJoin(Lojas, { Usuarios.lojaId }, { Lojas.id })
+                    .selectAll()
+                    .where {
+                        (Usuarios.id eq userUuid) and
+                            (Usuarios.lojaId eq lojaUuid) and
+                            (Usuarios.ativo eq true) and
+                            (Lojas.ativa eq true)
+                    }
+                    .singleOrNull()
+
+                if (activeUser == null) {
+                    SessoesRefresh.update({ SessoesRefresh.id eq sessionId }) {
+                        it[revogado] = true
+                    }
+                    return@dbQuery null
+                }
+
+                // Atomic single-use rotation
+                val revokedCount = SessoesRefresh.update({
+                    (SessoesRefresh.id eq sessionId) and (SessoesRefresh.revogado eq false)
+                }) {
+                    it[revogado] = true
+                }
+                if (revokedCount == 0) return@dbQuery null
+
+                SessoesRefresh.insert {
+                    it[id] = UUID.randomUUID()
+                    it[usuarioId] = userUuid
+                    it[lojaId] = lojaUuid
+                    it[tokenHash] = newRefreshHash
+                    it[revogado] = false
+                    it[expiraEm] = newRefreshExpiresAt
+                    it[createdAt] = now
+                }
+
+                UsuarioDTO(
+                    id = userUuid.toString(),
+                    nome = activeUser[Usuarios.nome],
+                    email = activeUser[Usuarios.email],
+                    perfil = activeUser[Usuarios.perfil],
+                    lojaId = lojaUuid.toString()
+                )
+            }
+
+            if (rotatedUser == null) {
+                call.respond(
+                    HttpStatusCode.Unauthorized,
+                    LoginResponse(success = false, message = "Sessão expirada ou revogada")
+                )
+                return@post
+            }
+
+            val newAccessToken = JWTConfig.generateToken(
+                JWTClaims(
+                    userId = rotatedUser.id,
+                    lojaId = rotatedUser.lojaId,
+                    perfil = rotatedUser.perfil,
+                    nome = rotatedUser.nome
+                )
+            )
+
+            call.respond(
+                LoginResponse(
+                    success = true,
+                    token = newAccessToken,
+                    refreshToken = newRefreshToken,
+                    usuario = rotatedUser
+                )
+            )
+        } catch (e: Exception) {
+            call.application.log.error("Refresh token error", e)
+            call.respond(
+                HttpStatusCode.Unauthorized,
+                LoginResponse(success = false, message = "Não foi possível renovar a sessão")
+            )
+        }
+    }
+
     // Protected routes
     authenticate("auth-jwt") {
+
+        // POST /api/auth/ws-ticket - Issue short-lived single-use ticket for browser/PWA WebSockets
+        post("/api/auth/ws-ticket") {
+            val principal = call.principal<JWTPrincipal>()
+                ?: return@post call.respond(
+                    HttpStatusCode.Unauthorized,
+                    ApiResponse<Map<String, String>>(success = false, error = "Não autenticado")
+                )
+
+            val ticket = WsTicketStore.issue(
+                userId = principal.getUserId(),
+                lojaId = principal.getLojaId(),
+                perfil = principal.getPerfil(),
+                nome = principal.getNome(),
+                jti = principal.getJti()
+            )
+
+            call.respond(
+                ApiResponse(
+                    success = true,
+                    data = mapOf(
+                        "ticket" to ticket,
+                        "expiresInSeconds" to "30"
+                    )
+                )
+            )
+        }
 
         // GET /api/auth/me - Get current authenticated user info
         get("/api/auth/me") {
@@ -121,9 +302,30 @@ fun Route.authRoutes() {
             )
         }
 
-        // POST /api/auth/logout - Logout
+        // POST /api/auth/logout - Revoke current access JWT and optionally the device's refresh token
         post("/api/auth/logout") {
             val principal = call.principal<JWTPrincipal>()
+            if (principal != null) {
+                val jti = principal.getJti()
+                val expMs = principal.payload.expiresAt?.time
+                    ?: (System.currentTimeMillis() + JWTConfig.accessExpirationMs)
+                SessionSecurityGuard.revokeJti(jti, expMs)
+
+                val body = runCatching { call.receiveNullable<LogoutRequest>() }.getOrNull()
+                val refreshToken = body?.refreshToken?.trim()?.takeIf { it.isNotBlank() }
+                if (refreshToken != null) {
+                    val tokenHash = sha256Hex(refreshToken)
+                    dbQuery {
+                        SessoesRefresh.update({
+                            (SessoesRefresh.tokenHash eq tokenHash) and
+                                (SessoesRefresh.usuarioId eq UUID.fromString(principal.getUserId()))
+                        }) {
+                            it[revogado] = true
+                        }
+                    }
+                }
+            }
+
             call.application.log.info("User logged out: ${principal?.getUserId()}")
 
             call.respond(
@@ -142,6 +344,15 @@ fun Route.authRoutes() {
             try {
                 val request = call.receive<CreateUsuarioRequest>()
                 val emailNormalized = request.email.trim().lowercase()
+
+                val pwdError = validatePasswordStrength(request.senha)
+                if (pwdError != null) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<UsuarioDTO>(success = false, error = pwdError)
+                    )
+                    return@post
+                }
 
                 if (request.perfil !in VALID_PERFIS) {
                     call.respond(

@@ -29,6 +29,7 @@ class AuthRepository @Inject constructor(
                 apiClient.setAuthToken(response.token)
                 authDataStore.saveAuthData(
                     token = response.token,
+                    refreshToken = response.refreshToken,
                     userId = response.usuario.id,
                     userName = response.usuario.nome,
                     userEmail = response.usuario.email,

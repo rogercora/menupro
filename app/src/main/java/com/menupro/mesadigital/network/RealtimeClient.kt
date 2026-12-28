@@ -7,6 +7,8 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
@@ -46,7 +48,8 @@ private data class OutgoingWsMessage(
 
 @Singleton
 class RealtimeClient @Inject constructor(
-    private val authDataStore: AuthDataStore
+    private val authDataStore: AuthDataStore,
+    private val apiClient: ApiClient
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
@@ -74,7 +77,7 @@ class RealtimeClient @Inject constructor(
         customBaseUrl = url?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
     }
 
-    private suspend fun buildWsUrl(token: String): String {
+    private suspend fun buildWsUrl(): String {
         val stored = customBaseUrl ?: authDataStore.getCustomServerUrl()
         val base = (stored?.takeIf { it.isNotBlank() } ?: BuildConfig.API_BASE_URL).trim().trimEnd('/')
         val wsBase = when {
@@ -82,7 +85,7 @@ class RealtimeClient @Inject constructor(
             base.startsWith("http://", ignoreCase = true) -> "ws://" + base.removePrefix("http://")
             else -> "ws://$base"
         }
-        return "$wsBase/ws?token=$token"
+        return "$wsBase/ws"
     }
 
     @Synchronized
@@ -94,16 +97,21 @@ class RealtimeClient @Inject constructor(
         connectionJob = scope.launch {
             var backoffMs = 2_000L
             while (isActive) {
-                val token = authDataStore.getToken()
+                var token = authDataStore.getToken()
                 if (token.isNullOrBlank()) {
                     _isConnected.value = false
                     break
                 }
 
                 try {
-                    val wsUrl = buildWsUrl(token)
+                    val wsUrl = buildWsUrl()
                     Timber.d("Connecting WebSocket to server...")
-                    client.webSocket(urlString = wsUrl) {
+                    client.webSocket(
+                        urlString = wsUrl,
+                        request = {
+                            header(HttpHeaders.Authorization, "Bearer $token")
+                        }
+                    ) {
                         activeSession = this
                         _isConnected.value = true
                         backoffMs = 2_000L
@@ -124,7 +132,13 @@ class RealtimeClient @Inject constructor(
                         }
                     }
                 } catch (e: Exception) {
-                    Timber.w(e, "WebSocket disconnected, retrying in ${backoffMs}ms")
+                    Timber.w(e, "WebSocket disconnected, attempting refresh before retry in ${backoffMs}ms")
+                    val msg = e.message.orEmpty()
+                    if (msg.contains("401") || msg.contains("VIOLATED_POLICY", ignoreCase = true) ||
+                        msg.contains("expirado", ignoreCase = true) || msg.contains("inválido", ignoreCase = true)
+                    ) {
+                        token = apiClient.tryRefreshAccessToken()
+                    }
                 } finally {
                     activeSession = null
                     _isConnected.value = false
@@ -171,4 +185,3 @@ class RealtimeClient @Inject constructor(
         }
     }
 }
-

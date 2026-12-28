@@ -2,11 +2,14 @@ package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
 import com.menupro.server.database.tables.Entregadores
+import com.menupro.server.database.tables.SessoesRefresh
 import com.menupro.server.database.tables.Usuarios
+import com.menupro.server.plugins.SessionSecurityGuard
 import com.menupro.server.plugins.VALID_PERFIS
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.requireRoles
+import com.menupro.server.plugins.validatePasswordStrength
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -168,12 +171,24 @@ fun Route.usuariosRoutes() {
                     val request = call.receive<CreateUserRequest>()
                     val emailNormalized = request.email.trim().lowercase()
 
-                    if (request.nome.isBlank() || emailNormalized.isBlank() || request.senha.length < 6) {
+                    if (request.nome.isBlank() || emailNormalized.isBlank()) {
                         call.respond(
                             HttpStatusCode.BadRequest,
                             ApiGenericResponse(
                                 success = false,
-                                error = "Nome, email e senha (mínimo 6 caracteres) são obrigatórios"
+                                error = "Nome e email são obrigatórios"
+                            )
+                        )
+                        return@post
+                    }
+
+                    val pwdError = validatePasswordStrength(request.senha)
+                    if (pwdError != null) {
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiGenericResponse(
+                                success = false,
+                                error = pwdError
                             )
                         )
                         return@post
@@ -360,6 +375,17 @@ fun Route.usuariosRoutes() {
                                 actorPerfil = principal.getPerfil()
                             )
                         }
+                        if (!request.ativo) {
+                            SessoesRefresh.update({
+                                (SessoesRefresh.usuarioId eq userUuid) and (SessoesRefresh.lojaId eq lojaUuid)
+                            }) {
+                                it[revogado] = true
+                            }
+                        }
+                    }
+
+                    if (!request.ativo) {
+                        SessionSecurityGuard.invalidateUser(userUuid)
                     }
 
                     call.respond(ApiGenericResponse(success = true, message = "Usuário atualizado"))
@@ -405,6 +431,7 @@ fun Route.usuariosRoutes() {
                     }
 
                     if (deleted > 0) {
+                        SessionSecurityGuard.invalidateUser(userUuid)
                         call.respond(ApiGenericResponse(success = true, message = "Usuário excluído"))
                     } else {
                         call.respond(

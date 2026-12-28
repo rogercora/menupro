@@ -16,27 +16,54 @@ val VALID_PERFIS = setOf("cliente_mesa", "garcom", "cheff", "caixa", "gerente", 
 
 // JWT Configuration
 object JWTConfig {
+    private val forbiddenPlaceholders = setOf(
+        "mesa-digital-secret-2024-change-in-production",
+        "troque-por-um-segredo-forte-de-32-caracteres"
+    )
+
     val secret: String by lazy {
-        System.getenv("JWT_SECRET")?.takeIf { it.isNotBlank() }
+        val raw = System.getenv("JWT_SECRET")?.takeIf { it.isNotBlank() }
             ?: DatabaseFactory.loadEnv()["JWT_SECRET"]?.takeIf { it.isNotBlank() }
-            ?: "mesa-digital-secret-2024-change-in-production"
+            ?: throw IllegalStateException("JWT_SECRET is required and cannot be empty.")
+
+        if (raw.length < 32) {
+            throw IllegalStateException("JWT_SECRET must be at least 32 characters long.")
+        }
+        if (raw in forbiddenPlaceholders) {
+            throw IllegalStateException("JWT_SECRET cannot use a known placeholder value.")
+        }
+        raw
     }
+
+    fun validateConfig() {
+        // Trigger lazy validation immediately during server startup
+        secret
+    }
+
     const val issuer: String = "mesadigital-pro"
     const val audience: String = "mesadigital-users"
     const val realm: String = "MesaDigital API"
-    const val expirationMs: Long = 24 * 60 * 60 * 1000L // 24 hours
+    val accessExpirationMs: Long by lazy {
+        val minutes = (System.getenv("JWT_ACCESS_MINUTES") ?: DatabaseFactory.loadEnv()["JWT_ACCESS_MINUTES"])
+            ?.toLongOrNull()
+            ?.coerceIn(5L, 24L * 60L)
+            ?: 30L
+        minutes * 60_000L
+    }
+    const val refreshExpirationDays: Long = 30L
 
     private val algorithm: Algorithm by lazy { Algorithm.HMAC256(secret) }
 
     fun generateToken(claims: JWTClaims): String {
         return JWT.create()
+            .withJWTId(UUID.randomUUID().toString())
             .withIssuer(issuer)
             .withAudience(audience)
             .withClaim("userId", claims.userId)
             .withClaim("lojaId", claims.lojaId)
             .withClaim("perfil", claims.perfil)
             .withClaim("nome", claims.nome)
-            .withExpiresAt(Date(System.currentTimeMillis() + expirationMs))
+            .withExpiresAt(Date(System.currentTimeMillis() + accessExpirationMs))
             .sign(algorithm)
     }
 
@@ -56,12 +83,21 @@ fun Application.configureAuth() {
                 val userId = credential.payload.getClaim("userId").asString().orEmpty()
                 val lojaId = credential.payload.getClaim("lojaId").asString().orEmpty()
                 val perfil = credential.payload.getClaim("perfil").asString().orEmpty()
+                val jti = credential.payload.id.orEmpty()
 
-                if (userId.isNotBlank() && lojaId.isNotBlank() && perfil in VALID_PERFIS) {
-                    JWTPrincipal(credential.payload)
-                } else {
-                    null
+                if (userId.isBlank() || lojaId.isBlank() || perfil !in VALID_PERFIS) {
+                    return@validate null
                 }
+                if (SessionSecurityGuard.isJtiRevoked(jti)) {
+                    return@validate null
+                }
+                val userUuid = runCatching { UUID.fromString(userId) }.getOrNull() ?: return@validate null
+                val lojaUuid = runCatching { UUID.fromString(lojaId) }.getOrNull() ?: return@validate null
+                if (!SessionSecurityGuard.isUserAndStoreActive(userUuid, lojaUuid)) {
+                    return@validate null
+                }
+
+                JWTPrincipal(credential.payload)
             }
 
             challenge { _, _ ->
@@ -102,3 +138,4 @@ fun JWTPrincipal.getUserId(): String = payload.getClaim("userId").asString().orE
 fun JWTPrincipal.getLojaId(): String = payload.getClaim("lojaId").asString().orEmpty()
 fun JWTPrincipal.getPerfil(): String = payload.getClaim("perfil").asString().orEmpty()
 fun JWTPrincipal.getNome(): String = payload.getClaim("nome").asString().orEmpty()
+fun JWTPrincipal.getJti(): String = payload.id.orEmpty()

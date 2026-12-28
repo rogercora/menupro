@@ -22,7 +22,8 @@ Documento vivo com todas as decisões combinadas e o progresso das 7 etapas do p
 
 - [x] **1. Auditoria de Pedidos Cancelados (`Pedidos (Admin)` + `Relatórios`):** devolver `motivoCancelamento`, `canceladoPorNome`, `canceladoPorPerfil` e `canceladoEm` em `GET /api/pedidos` (`PedidosRoutes.kt` + `DTOs.kt`) e em `GET /api/relatorios/completo` (`RelatoriosRoutes.kt`, usando o fuso da loja), exibir o quadro vermelho de cancelamento no card/modal de `OrdersManagementScreen.kt` e a seção **Pedidos Cancelados / Cancelled Orders** em `ReportsScreen.kt` (bilíngue PT-BR/EN-GB + rolagem), e recompilar `app-debug.apk`.
 - [x] **2. Concluir teste no Galaxy Tab S10 Ultra (Wi-Fi):** validar `curl http://localhost:8080/health` no MacBook, liberar porta `8080` no firewall (`sudo ufw allow 8080/tcp`) se necessário e conectar o tablet em `http://192.168.1.83:8080` (ou `./scripts/start-tunnel.sh`).
-- [ ] **3. Próximo passo — C: Etapa 6 (Segurança SaaS & Nuvem):** 6A (Supabase RLS, `JWT_SECRET` estrito, rate limit no login, CORS, HTTPS/Keystore release, testes multi-tenant) e 6B (Docker 24h na nuvem + upload de fotos no Supabase Storage).
+- [x] **3. Etapa 6A — Blindagem de Segurança SaaS:** RLS ativo nas 26 tabelas do Supabase, `JWT_SECRET` estrito (fail-fast ≥ 32 chars), JWT curto (30 min) + `sessoes_refresh` com rotação e revogação imediata (logout/desativação), rate limit no login (`429`), política de senha forte, CORS restrito + headers de segurança, WebSocket sem `?token=` (header `Authorization` / `?ticket=` uso único), `sslmode=require` + tuning HikariCP, Android Keystore AES-256-GCM, `allowBackup=false`, `network_security_config.xml` HTTPS-only no Release (HTTP liberado só em Debug), regras ProGuard R8, testes unitários + 7 checks E2E ao vivo (porta `8081`) + `assembleDebug` e `assembleRelease` verdes.
+- [ ] **4. Próximo passo — Etapa 6B (Custo Zero):** `server/Dockerfile` + `render.yaml` (deploy gratuito em **Render Free** / **Koyeb Free** / **Oracle Always Free** + túnel Cloudflare grátis para demos) e upload real de fotos de produtos no **Supabase Storage**.
 
 ---
 
@@ -142,15 +143,15 @@ Documento vivo com todas as decisões combinadas e o progresso das 7 etapas do p
 ## Etapa 6 — Nuvem, Relatórios, Distribuição & Release
 
 - [ ] **Modo Offline-First para o Entregador:** cache local da rota ativa + fila de eventos offline (Outbox com `idempotency_key` via Room/WorkManager no Android e IndexedDB/Service Worker no PWA iOS) para registrar `Cheguei` e `Entregue` sem sinal (garagem/elevador) e sincronizar automaticamente ao voltar o 4G/Wi-Fi.
-- [ ] **Blindagem de Segurança SaaS (Security Hardening):**
-  - [ ] Ativar **RLS (Row Level Security)** em todas as tabelas do Supabase bloqueando acesso direto via API pública (`anon`/`authenticated`).
-  - [ ] Remover fallback fixo de `JWT_SECRET` em `Authentication.kt` (obrigar segredo forte ≥ 32 chars em produção).
-  - [ ] Release Android seguro: **HTTPS/WSS obrigatório** (`usesCleartextTraffic="false"`), `allowBackup="false"` e criptografia do token JWT via **Android Keystore**.
-  - [ ] **Rate Limiting** no `/api/auth/login` (anti-força bruta) + política de senha forte.
-  - [ ] **CORS restrito** aos domínios oficiais (remover `anyHost()`) + autenticação WebSocket sem token na URL (header ou ticket efêmero).
-  - [ ] **JWT curto (15–30 min) + Refresh Token revogável** / checagem de usuário `ativo` (invalidar sessão imediatamente ao demitir/fazer logout).
-  - [ ] `sslmode=require` explícito no HikariCP, **testes automatizados de isolamento Multi-Tenant** (Loja A vs. Loja B) e compliance LGPD/GDPR.
-- [ ] Deploy do servidor Ktor na nuvem (Docker — Render / Railway / Fly.io / Oracle Cloud Free) para operação 24h fora do Wi-Fi local (incluindo entregadores no 4G/5G sem túnel manual).
+- [x] **Blindagem de Segurança SaaS (Security Hardening — Etapa 6A):**
+  - [x] Ativar **RLS (Row Level Security)** em todas as 26 tabelas do Supabase (`database/rls_security.sql` + idempotente em `DatabaseFactory.init()`) bloqueando acesso direto via API pública (`anon`/`authenticated`) sem afetar a conexão direta do Ktor.
+  - [x] Remover fallback fixo de `JWT_SECRET` em `Authentication.kt` (fail-fast na inicialização se ausente, `< 32` chars ou placeholder).
+  - [x] Release Android seguro: **HTTPS/WSS obrigatório** (`usesCleartextTraffic="false"` + `network_security_config.xml` no Release; HTTP liberado apenas em `app/src/debug/res/xml/network_security_config.xml`), `allowBackup="false"` e criptografia do token JWT/refresh via **Android Keystore** (`TokenCrypto.kt` AES-256-GCM).
+  - [x] **Rate Limiting** no `/api/auth/login` (`429` + `Retry-After`) + política de senha forte (mín. 8 chars, letra e número) na criação de usuários (`validatePasswordStrength` + UI).
+  - [x] **CORS restrito** via `CORS_ALLOWED_HOSTS`/`APP_ENV` + headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) + autenticação WebSocket sem token na URL (header `Authorization: Bearer` ou ticket efêmero de uso único `POST /api/auth/ws-ticket`).
+  - [x] **JWT curto (30 min) + Refresh Token revogável** (`sessoes_refresh`, rotação atômica, auto-refresh silencioso no `ApiClient`/`RealtimeClient`, revogação imediata no logout e ao desativar usuário via `SessionSecurityGuard`).
+  - [x] `sslmode=require` automático + tuning HikariCP (`maxLifetime=300s`, `keepaliveTime=120s`), **testes unitários (`SecurityUtilsTest`) e 7 checks ao vivo incluindo isolamento Multi-Tenant** (Brasil × `London Met`), `assembleDebug` e `assembleRelease` (R8 + ProGuard `kotlinx.serialization`) aprovados.
+- [ ] Deploy do servidor Ktor na nuvem (Docker — Render Free / Koyeb Free / Oracle Cloud Free — custo zero) para operação 24h fora do Wi-Fi local (incluindo entregadores no 4G/5G sem túnel manual).
 - [ ] Upload de fotos reais de produtos via **Supabase Storage** (e estratégia de backup na nuvem).
 - [x] Tela real de **Relatórios (`Reports`)** no **Admin** e **Gerente** (RBAC estrito `admin`/`gerente` via `GET /api/relatorios/completo`, 100% bilíngue `PT-BR`/`EN-GB`, moeda dinâmica `R$`/`£`, fuso dinâmico por loja, filtros `hoje`/`7d`/`30d`/`mes_anterior`/`todos`, 4 abas: **Resumo**, **Produtos**, **Equipe** e **Operação** — cobrindo Mesa, Para Levar e Delivery — e impressão térmica ESC/POS **Relatório X/Z** com teste unitário) — *(Configurações já concluída na 7A)*.
 - [ ] Testes automatizados (Ktor server + ViewModels Android).

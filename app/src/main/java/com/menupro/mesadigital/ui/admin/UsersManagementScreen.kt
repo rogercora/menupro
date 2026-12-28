@@ -473,6 +473,12 @@ private fun AddUserDialog(
                     value = senha,
                     onValueChange = { senha = it },
                     label = { Text(t("Senha", "Password")) },
+                    supportingText = {
+                        Text(
+                            t("Mín. 8 caracteres com letra e número", "Min. 8 chars with letter and number"),
+                            color = Color.Gray
+                        )
+                    },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -528,9 +534,10 @@ private fun AddUserDialog(
             }
         },
         confirmButton = {
+            val isStrongPassword = senha.length >= 8 && senha.any { it.isLetter() } && senha.any { it.isDigit() }
             Button(
                 onClick = { onConfirm(nome, email, senha, perfil, recebeGorjeta) },
-                enabled = nome.isNotBlank() && email.isNotBlank() && senha.isNotBlank() && !isLoading,
+                enabled = nome.isNotBlank() && email.isNotBlank() && isStrongPassword && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
                 if (isLoading) {

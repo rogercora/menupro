@@ -25,6 +25,7 @@ class AuthDataStore @Inject constructor(
 ) {
     companion object {
         private val TOKEN_KEY = stringPreferencesKey("auth_token")
+        private val REFRESH_TOKEN_KEY = stringPreferencesKey("refresh_token")
         private val USER_ID_KEY = stringPreferencesKey("user_id")
         private val USER_NAME_KEY = stringPreferencesKey("user_name")
         private val USER_EMAIL_KEY = stringPreferencesKey("user_email")
@@ -48,17 +49,25 @@ class AuthDataStore @Inject constructor(
         private val STORE_TOTEM_TERMINAL_ID_KEY = stringPreferencesKey("store_totem_terminal_id")
     }
     
-    // Save auth data after login
+    // Save auth data after login (tokens encrypted via Android Keystore AES-256-GCM)
     suspend fun saveAuthData(
         token: String,
+        refreshToken: String? = null,
         userId: String,
         userName: String,
         userEmail: String?,
         userProfile: String,
         lojaId: String
     ) {
+        val encryptedToken = TokenCrypto.encrypt(token)
+        val encryptedRefresh = refreshToken?.takeIf { it.isNotBlank() }?.let { TokenCrypto.encrypt(it) }
         context.dataStore.edit { prefs ->
-            prefs[TOKEN_KEY] = token
+            prefs[TOKEN_KEY] = encryptedToken
+            if (encryptedRefresh != null) {
+                prefs[REFRESH_TOKEN_KEY] = encryptedRefresh
+            } else {
+                prefs.remove(REFRESH_TOKEN_KEY)
+            }
             prefs[USER_ID_KEY] = userId
             prefs[USER_NAME_KEY] = userName
             prefs[USER_EMAIL_KEY] = userEmail ?: ""
@@ -66,11 +75,23 @@ class AuthDataStore @Inject constructor(
             prefs[LOJA_ID_KEY] = lojaId
         }
     }
+
+    suspend fun updateTokens(token: String, refreshToken: String? = null) {
+        val encryptedToken = TokenCrypto.encrypt(token)
+        val encryptedRefresh = refreshToken?.takeIf { it.isNotBlank() }?.let { TokenCrypto.encrypt(it) }
+        context.dataStore.edit { prefs ->
+            prefs[TOKEN_KEY] = encryptedToken
+            if (encryptedRefresh != null) {
+                prefs[REFRESH_TOKEN_KEY] = encryptedRefresh
+            }
+        }
+    }
     
     // Clear ONLY auth session data on logout (preserve custom server URL and last locale)
     suspend fun clearAuthData() {
         context.dataStore.edit { prefs ->
             prefs.remove(TOKEN_KEY)
+            prefs.remove(REFRESH_TOKEN_KEY)
             prefs.remove(USER_ID_KEY)
             prefs.remove(USER_NAME_KEY)
             prefs.remove(USER_EMAIL_KEY)
@@ -138,19 +159,23 @@ class AuthDataStore @Inject constructor(
         )
     }
     
-    // Get token flow
+    // Get token flow (decrypted)
     val tokenFlow: Flow<String?> = context.dataStore.data.map { prefs ->
-        prefs[TOKEN_KEY]
+        TokenCrypto.decrypt(prefs[TOKEN_KEY])
     }
     
     // Get token synchronously (for API calls)
     suspend fun getToken(): String? {
-        return context.dataStore.data.first()[TOKEN_KEY]
+        return TokenCrypto.decrypt(context.dataStore.data.first()[TOKEN_KEY])
+    }
+
+    suspend fun getRefreshToken(): String? {
+        return TokenCrypto.decrypt(context.dataStore.data.first()[REFRESH_TOKEN_KEY])
     }
     
     // Check if user is logged in
     val isLoggedIn: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        !prefs[TOKEN_KEY].isNullOrBlank()
+        !TokenCrypto.decrypt(prefs[TOKEN_KEY]).isNullOrBlank()
     }
     
     // Get user profile

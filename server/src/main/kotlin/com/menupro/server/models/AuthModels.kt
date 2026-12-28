@@ -14,8 +14,19 @@ data class LoginRequest(
 data class LoginResponse(
     val success: Boolean,
     val token: String? = null,
+    val refreshToken: String? = null,
     val usuario: UsuarioDTO? = null,
     val message: String? = null
+)
+
+@Serializable
+data class RefreshTokenRequest(
+    val refreshToken: String
+)
+
+@Serializable
+data class LogoutRequest(
+    val refreshToken: String? = null
 )
 
 @Serializable
