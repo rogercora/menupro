@@ -27,6 +27,8 @@ import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,7 +63,7 @@ fun CartScreen(
                 title = { Text(t("Meu Carrinho", "My Basket"), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
@@ -392,7 +394,7 @@ private fun OrderSummaryCard(
                     )
                 } else {
                     Icon(
-                        if (isTotemMode) Icons.Default.Contactless else Icons.Default.Send,
+                        if (isTotemMode) Icons.Default.Contactless else Icons.AutoMirrored.Filled.Send,
                         null,
                         Modifier.size(24.dp)
                     )

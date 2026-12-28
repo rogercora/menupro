@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
 data class CategoryAdminDto(
     val id: String = "",
@@ -231,7 +232,7 @@ fun CategoriesManagementScreen(
                 title = { Text(t("Gerenciar Categorias", "Manage Categories")) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {

@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
 
 data class PrinterSettingsUiState(
     val config: PrinterConfig = PrinterConfig(),
@@ -283,7 +284,7 @@ fun PrinterSettingsScreen(
                                     viewModel.loadBluetoothDevices()
                                 }
                             }) {
-                                Icon(Icons.Default.BluetoothSearching, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.AutoMirrored.Filled.BluetoothSearching, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(t("Buscar Pareadas", "Scan Paired"))
                             }

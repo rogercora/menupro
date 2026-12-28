@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
 data class ProductDto(
     val id: String = "",
@@ -397,7 +398,7 @@ fun ProductsManagementScreen(
                 title = { Text(t("Gerenciar Produtos", "Manage Products")) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
@@ -939,7 +940,7 @@ private fun AddProductDialog(
                         readOnly = true,
                         label = { Text(t("Categoria", "Category")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         colors = textFieldColors
                     )
                     ExposedDropdownMenu(
@@ -1096,7 +1097,7 @@ private fun EditProductDialog(
                         readOnly = true,
                         label = { Text(t("Categoria", "Category")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         colors = textFieldColors
                     )
                     ExposedDropdownMenu(

@@ -15,6 +15,7 @@ import androidx.compose.ui.window.Dialog
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.t
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 
 @Composable
 fun CallWaiterDialog(
@@ -30,7 +31,7 @@ fun CallWaiterDialog(
         Triple("Fazer pedido", "Place an order", Icons.Default.Restaurant),
         Triple("Pedir mais água", "Request more water", Icons.Default.LocalDrink),
         Triple("Solicitar conta", "Request the bill", Icons.Default.CreditCard),
-        Triple("Outro", "Other", Icons.Default.HelpOutline)
+        Triple("Outro", "Other", Icons.AutoMirrored.Filled.HelpOutline)
     )
     
     LaunchedEffect(isSent) {

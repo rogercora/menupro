@@ -38,6 +38,7 @@ import com.menupro.mesadigital.ui.orders.FeedbackDialog
 import com.menupro.mesadigital.ui.orders.SplitBillDialog
 import com.menupro.mesadigital.ui.waiter.CallWaiterDialog
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -318,7 +319,7 @@ fun MenuScreen(
                 navigationIcon = {
                     if (showBackButton) {
                         IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                         }
                     }
                 },

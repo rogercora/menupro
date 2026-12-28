@@ -39,6 +39,9 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 import javax.inject.Inject
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Logout
 
 data class AdminDashboardUiState(
     val expedienteAtual: ExpedienteAtualApi? = null,
@@ -216,7 +219,7 @@ fun AdminScreen(
         AdminMenuItem(t("Cozinha", "Kitchen"), t("Ver fila de pedidos", "Order queue (KDS)"), Icons.Default.Restaurant, "kitchen", Color(0xFFFF9800)),
         AdminMenuItem(t("Garçom", "Waiter"), t("Visão das mesas", "Floor & tables"), Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
         AdminMenuItem(t("Caixa", "Till"), t("Pagamentos", "Payments & billing"), Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),
-        AdminMenuItem(t("Transações", "Transactions"), t("Histórico e 2ª via", "History & reprints"), Icons.Default.ReceiptLong, "transactions", Color(0xFF00BCD4)),
+        AdminMenuItem(t("Transações", "Transactions"), t("Histórico e 2ª via", "History & reprints"), Icons.AutoMirrored.Filled.ReceiptLong, "transactions", Color(0xFF00BCD4)),
         AdminMenuItem(t("Reservas", "Reservations"), t("Agenda de mesas", "Table bookings"), Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
         AdminMenuItem(t("Delivery", "Delivery"), t("Entregas e entregadores", "Dispatch & couriers"), Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
         AdminMenuItem(t("Entregador (Celular)", "Courier (Mobile)"), t("Pré-visualizar entregas", "Preview courier view"), Icons.Default.TwoWheeler, "courier_preview", Color(0xFF00BFA5)),
@@ -236,7 +239,7 @@ fun AdminScreen(
     val adminItems = listOf(
         AdminMenuItem(t("Usuários", "Users"), t("Gerenciar funcionários", "Manage staff"), Icons.Default.People, "users", Color(0xFF4CAF50)),
         AdminMenuItem(t("Mesas", "Tables"), t("Configurar mesas", "Configure tables"), Icons.Default.TableBar, "tables", Color(0xFF2196F3)),
-        AdminMenuItem(t("Produtos", "Products"), t("Cardápio e preços", "Menu & prices"), Icons.Default.MenuBook, "products", Color(0xFFFF9800)),
+        AdminMenuItem(t("Produtos", "Products"), t("Cardápio e preços", "Menu & prices"), Icons.AutoMirrored.Filled.MenuBook, "products", Color(0xFFFF9800)),
         AdminMenuItem(t("Categorias", "Categories"), t("Organizar cardápio", "Organise menu"), Icons.Default.Category, "categories", Color(0xFF9C27B0)),
         AdminMenuItem(t("Pedidos", "Orders"), t("Histórico de pedidos", "Order history"), Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
         AdminMenuItem(t("Avaliações", "Reviews"), t("Notas e comentários", "Ratings & feedback"), Icons.Default.Star, "feedback", Color(0xFFFFB300)),
@@ -295,7 +298,7 @@ fun AdminScreen(
                         Text(t("Encerrar Dia", "Close Day"), color = Color(0xFFFF6B35), fontWeight = FontWeight.SemiBold)
                     }
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

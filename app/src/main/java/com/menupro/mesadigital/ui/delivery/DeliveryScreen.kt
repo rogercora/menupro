@@ -2462,7 +2462,7 @@ private fun CourierFormDialog(
                             readOnly = true,
                             label = { Text(t("Login do app (opcional)", "App login (optional)")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = userMenuExpanded) },
-                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                         )
                         ExposedDropdownMenu(expanded = userMenuExpanded, onDismissRequest = { userMenuExpanded = false }) {
                             DropdownMenuItem(

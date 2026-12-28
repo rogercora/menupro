@@ -27,6 +27,8 @@ import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.t
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 
 private val NetOrange = Color(0xFFFF6B35)
 private val NetGreen = Color(0xFF4CAF50)
@@ -102,7 +104,7 @@ fun NetworkOwnerScreen(
                     }
                     IconButton(onClick = onLogout) {
                         Icon(
-                            Icons.Default.Logout,
+                            Icons.AutoMirrored.Filled.Logout,
                             contentDescription = t("Sair", "Sign Out"),
                             tint = NetRed
                         )
@@ -514,7 +516,7 @@ private fun BranchSummaryCard(
                     )
                     if (!isSwitching) {
                         Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
                 }
             }

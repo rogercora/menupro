@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
 data class UserDto(
     val id: String = "",
@@ -195,7 +196,7 @@ fun UsersManagementScreen(
                 title = { Text(t("Gerenciar Usuários", "Manage Users")) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
@@ -495,7 +496,7 @@ private fun AddUserDialog(
                         readOnly = true,
                         label = { Text(t("Perfil", "Role")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         colors = textFieldColors,
                         enabled = !isLoading
                     )
@@ -619,7 +620,7 @@ private fun EditUserDialog(
                         readOnly = true,
                         label = { Text(t("Perfil", "Role")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         colors = textFieldColors,
                         enabled = !isLoading
                     )

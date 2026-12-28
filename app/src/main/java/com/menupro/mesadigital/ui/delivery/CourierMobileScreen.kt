@@ -62,6 +62,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
+import androidx.compose.material.icons.automirrored.filled.Chat
 
 data class CourierMobileUiState(
     val isLoading: Boolean = false,
@@ -1279,7 +1280,7 @@ private fun CourierActiveDeliveryCard(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(vertical = 6.dp, horizontal = 6.dp)
                 ) {
-                    Icon(Icons.Default.Chat, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color(0xFF4CAF50))
+                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color(0xFF4CAF50))
                     Spacer(Modifier.width(4.dp))
                     Text("WhatsApp", fontSize = 11.sp, color = Color(0xFF81C784))
                 }

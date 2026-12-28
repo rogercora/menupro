@@ -53,6 +53,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 
 private val AccentOrange = Color(0xFFFF6B35)
 private val CardBg = Color(0xFF222222)
@@ -480,7 +483,7 @@ private fun OverviewTab(report: RelatorioCompletoApi) {
                     label = t("Pedidos Pagos", "Paid Orders"),
                     value = r.pedidosPagos.toString(),
                     subtitle = t("${r.pedidosPendentes} pendente(s)", "${r.pedidosPendentes} pending"),
-                    icon = Icons.Default.ReceiptLong,
+                    icon = Icons.AutoMirrored.Filled.ReceiptLong,
                     color = BlueInfo,
                     modifier = Modifier.weight(1f)
                 )
@@ -488,7 +491,7 @@ private fun OverviewTab(report: RelatorioCompletoApi) {
                     label = t("Ticket Médio", "Average Ticket"),
                     value = formatMoney(r.ticketMedio),
                     subtitle = t("${r.totalPedidos} ativos", "${r.totalPedidos} active"),
-                    icon = Icons.Default.TrendingUp,
+                    icon = Icons.AutoMirrored.Filled.TrendingUp,
                     color = AccentOrange,
                     modifier = Modifier.weight(1f)
                 )
@@ -580,7 +583,7 @@ private fun OverviewTab(report: RelatorioCompletoApi) {
 
         // Daily trend
         item {
-            SectionCard(title = t("Evolução Diária", "Daily Trend"), icon = Icons.Default.ShowChart) {
+            SectionCard(title = t("Evolução Diária", "Daily Trend"), icon = Icons.AutoMirrored.Filled.ShowChart) {
                 if (report.evolucaoDiaria.isEmpty()) {
                     EmptySectionHint(t("Sem movimentação diária no período.", "No daily activity in this period."))
                 } else {

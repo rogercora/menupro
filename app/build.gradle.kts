@@ -22,6 +22,26 @@ val apiBaseUrl = localProperties.getProperty("API_BASE_URL", "http://10.0.2.2:80
     .trim()
     .escapeBuildConfigString()
 
+val releaseApiBaseUrl = localProperties.getProperty(
+    "RELEASE_API_BASE_URL",
+    "https://mesadigital-pro-api.onrender.com"
+)
+    .trim()
+    .escapeBuildConfigString()
+
+val keystoreProperties = Properties().apply {
+    val keystoreFile = rootProject.file("keystore.properties")
+    if (keystoreFile.exists()) {
+        keystoreFile.inputStream().use { load(it) }
+    }
+}
+val releaseStoreFilePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+val hasReleaseSigning = releaseStoreFilePath.isNotEmpty() &&
+    keystoreProperties.getProperty("storePassword")?.isNotBlank() == true &&
+    keystoreProperties.getProperty("keyAlias")?.isNotBlank() == true &&
+    keystoreProperties.getProperty("keyPassword")?.isNotBlank() == true &&
+    rootProject.file(releaseStoreFilePath).exists()
+
 android {
     namespace = "com.menupro.mesadigital"
     compileSdk = 35
@@ -34,15 +54,27 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
 
-        // Server configuration (read from local.properties; defaults target Android emulator)
-        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFilePath)
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            buildConfigField("String", "API_BASE_URL", "\"$releaseApiBaseUrl\"")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -51,6 +83,7 @@ android {
         debug {
             isDebuggable = true
             applicationIdSuffix = ".debug"
+            buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
         }
     }
 

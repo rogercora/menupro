@@ -29,6 +29,10 @@ import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
 
 data class ManagerMenuItem(
     val title: String,
@@ -86,11 +90,11 @@ fun ManagerScreen(
         ManagerMenuItem(t("Cozinha", "Kitchen"), t("Acompanhar fila de pedidos", "Order queue (KDS)"), Icons.Default.Restaurant, "kitchen", Color(0xFFFF9800)),
         ManagerMenuItem(t("Garçom", "Waiter"), t("Visão das mesas", "Floor & tables"), Icons.Default.Person, "waiter", Color(0xFF4CAF50)),
         ManagerMenuItem(t("Caixa", "Till"), t("Pagamentos e fechamentos", "Payments & billing"), Icons.Default.PointOfSale, "cashier", Color(0xFFE91E63)),
-        ManagerMenuItem(t("Transações", "Transactions"), t("Histórico e 2ª via", "History & reprints"), Icons.Default.ReceiptLong, "transactions", Color(0xFF00BCD4)),
+        ManagerMenuItem(t("Transações", "Transactions"), t("Histórico e 2ª via", "History & reprints"), Icons.AutoMirrored.Filled.ReceiptLong, "transactions", Color(0xFF00BCD4)),
         ManagerMenuItem(t("Reservas", "Reservations"), t("Agenda de mesas", "Table bookings"), Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
         ManagerMenuItem(t("Delivery", "Delivery"), t("Entregas e entregadores", "Dispatch & couriers"), Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
         ManagerMenuItem(t("Mesas", "Tables"), t("Gerenciar mesas", "Manage tables"), Icons.Default.TableBar, "tables", Color(0xFF2196F3)),
-        ManagerMenuItem(t("Produtos", "Products"), t("Cardápio e disponibilidade", "Menu & availability"), Icons.Default.MenuBook, "products", Color(0xFF9C27B0)),
+        ManagerMenuItem(t("Produtos", "Products"), t("Cardápio e disponibilidade", "Menu & availability"), Icons.AutoMirrored.Filled.MenuBook, "products", Color(0xFF9C27B0)),
         ManagerMenuItem(t("Pedidos", "Orders"), t("Histórico do dia", "Order history"), Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
         ManagerMenuItem(t("Avaliações", "Reviews"), t("Notas e comentários", "Ratings & feedback"), Icons.Default.Star, "feedback", Color(0xFFFFB300)),
         ManagerMenuItem(t("Gorjetas", "Tips"), t("Rateio e funcionários", "Tip pool & staff"), Icons.Default.VolunteerActivism, "tips", Color(0xFF4CAF50)),
@@ -128,7 +132,7 @@ fun ManagerScreen(
                 navigationIcon = {
                     if (onNavigateBack != null) {
                         IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"), tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"), tint = Color.White)
                         }
                     }
                 },
@@ -149,7 +153,7 @@ fun ManagerScreen(
                         Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"), tint = Color.White)
                     }
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

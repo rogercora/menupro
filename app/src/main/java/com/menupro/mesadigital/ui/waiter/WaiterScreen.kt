@@ -26,6 +26,8 @@ import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
 
 data class TableStatus(
     val id: String,
@@ -83,7 +85,7 @@ fun WaiterScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
@@ -124,7 +126,7 @@ fun WaiterScreen(
                     }
                     
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign out"), tint = Color.Red)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = t("Sair", "Sign out"), tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

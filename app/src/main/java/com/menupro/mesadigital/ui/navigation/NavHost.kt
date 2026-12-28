@@ -78,6 +78,7 @@ import com.menupro.mesadigital.ui.reservations.ReservationsScreen
 import com.menupro.mesadigital.ui.superadmin.SuperAdminScreen
 import com.menupro.mesadigital.ui.waiter.WaiterScreen
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
 /**
  * Navigation routes for MesaDigital Pro
@@ -564,7 +565,7 @@ fun MesaDigitalNavHost(
                             colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.ArrowBack,
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )

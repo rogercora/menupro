@@ -34,6 +34,9 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.Logout
 
 data class CashierOrder(
     val id: String,
@@ -112,7 +115,7 @@ fun CashierScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = t("Voltar", "Back"))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
                     }
                 },
                 actions = {
@@ -144,7 +147,7 @@ fun CashierScreen(
 
                     TextButton(onClick = onNavigateToTransactions) {
                         Icon(
-                            Icons.Default.ReceiptLong,
+                            Icons.AutoMirrored.Filled.ReceiptLong,
                             contentDescription = null,
                             tint = Color(0xFF00BCD4),
                             modifier = Modifier.size(18.dp)
@@ -199,7 +202,7 @@ fun CashierScreen(
                     }
 
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

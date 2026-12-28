@@ -39,6 +39,7 @@ import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.DEFAULT_STORE_MODULES
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.t
+import androidx.compose.material.icons.automirrored.filled.Logout
 
 private val AccentOrange = Color(0xFFFF6B35)
 private val AccentGreen = Color(0xFF4CAF50)
@@ -136,7 +137,7 @@ fun SuperAdminScreen(
                         Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"), tint = Color.White)
                     }
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Default.Logout, contentDescription = t("Sair", "Sign Out"), tint = AccentRed)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = t("Sair", "Sign Out"), tint = AccentRed)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 import javax.inject.Inject
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 
 data class TransactionsUiState(
     val isLoading: Boolean = false,
@@ -342,7 +343,7 @@ fun TransactionsScreen(
             } else if (uiState.transacoes.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.ReceiptLong, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(56.dp))
+                        Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(56.dp))
                         Text(t("Nenhuma transação encontrada para este filtro.", "No transactions found for this filter."), color = Color.Gray)
                     }
                 }
