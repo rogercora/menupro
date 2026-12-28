@@ -15,7 +15,7 @@ RUN apk add --no-cache wget && \
     addgroup -S appgroup && adduser -S appuser -G appgroup
 
 WORKDIR /app
-COPY --from=build --chown=appuser:appgroup /app/build/install/server ./
+COPY --from=build --chown=appuser:appgroup /app/build/install/mesadigital-server ./
 
 USER appuser
 
@@ -27,5 +27,5 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
   CMD wget -qO- "http://127.0.0.1:${PORT}/health" >/dev/null || exit 1
 
-CMD ["/bin/sh", "-c", "/app/bin/server"]
+CMD ["/bin/sh", "-c", "exec /app/bin/mesadigital-server"]
 

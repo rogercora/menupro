@@ -3,6 +3,7 @@ services:
     name: mesadigital-pro-api
     runtime: docker
     plan: free
+    region: frankfurt
     rootDir: server
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
