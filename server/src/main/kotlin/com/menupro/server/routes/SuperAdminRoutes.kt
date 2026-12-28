@@ -52,6 +52,32 @@ private val saDateFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yy
 private val VALID_SA_COUNTRIES = setOf("BR", "UK")
 private val VALID_SA_MODES = setOf("mesa_pos_pago", "totem_pre_pago")
 
+data class OrgRegionDefaults(
+    val pais: String,
+    val idioma: String,
+    val moeda: String,
+    val simboloMoeda: String
+)
+
+fun orgRegionDefaults(pais: String): OrgRegionDefaults {
+    val isUk = pais.trim().uppercase() == "UK"
+    return if (isUk) {
+        OrgRegionDefaults(pais = "UK", idioma = "en-GB", moeda = "GBP", simboloMoeda = "£")
+    } else {
+        OrgRegionDefaults(pais = "BR", idioma = "pt-BR", moeda = "BRL", simboloMoeda = "R$")
+    }
+}
+
+fun validateNetworkStoreCountryMatch(orgPais: String, storePais: String): String? {
+    val normOrg = orgPais.trim().uppercase().ifBlank { "BR" }
+    val normStore = storePais.trim().uppercase().ifBlank { "BR" }
+    return if (normOrg != normStore) {
+        "Esta rede é de $normOrg. Lojas vinculadas precisam ser do mesmo país."
+    } else {
+        null
+    }
+}
+
 @Serializable
 data class OrganizacaoDTO(
     val id: String,
@@ -59,6 +85,10 @@ data class OrganizacaoDTO(
     val documento: String? = null,
     val email: String? = null,
     val telefone: String? = null,
+    val pais: String = "BR",
+    val idioma: String = "pt-BR",
+    val moeda: String = "BRL",
+    val simboloMoeda: String = "R$",
     val ativa: Boolean = true,
     val totalLojas: Int = 0,
     val donoId: String? = null,
@@ -119,7 +149,8 @@ data class CreateOrganizacaoRequest(
     val nome: String,
     val documento: String? = null,
     val email: String? = null,
-    val telefone: String? = null
+    val telefone: String? = null,
+    val pais: String = "BR"
 )
 
 @Serializable
@@ -128,6 +159,7 @@ data class UpdateOrganizacaoRequest(
     val documento: String? = null,
     val email: String? = null,
     val telefone: String? = null,
+    val pais: String? = null,
     val ativa: Boolean? = null,
     val donoNome: String? = null,
     val donoEmail: String? = null,
@@ -305,12 +337,17 @@ fun Route.superAdminRoutes() {
                         val orgDtos = orgRows.map { row ->
                             val oid = row[Organizacoes.id].value
                             val ownerRow = ownersByOrg[oid]
+                            val reg = orgRegionDefaults(row[Organizacoes.pais])
                             OrganizacaoDTO(
                                 id = oid.toString(),
                                 nome = row[Organizacoes.nome],
                                 documento = row[Organizacoes.documento],
                                 email = row[Organizacoes.email],
                                 telefone = row[Organizacoes.telefone],
+                                pais = reg.pais,
+                                idioma = reg.idioma,
+                                moeda = reg.moeda,
+                                simboloMoeda = reg.simboloMoeda,
                                 ativa = row[Organizacoes.ativa],
                                 totalLojas = storesCountByOrg[oid] ?: 0,
                                 donoId = ownerRow?.get(Usuarios.id)?.value?.toString(),
@@ -420,6 +457,14 @@ fun Route.superAdminRoutes() {
                         ApiResponse<OrganizacaoDTO>(success = false, error = "Nome da rede é obrigatório")
                     )
                 }
+                val targetPais = req.pais.trim().uppercase()
+                if (targetPais !in VALID_SA_COUNTRIES) {
+                    return@post call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<OrganizacaoDTO>(success = false, error = "País inválido. Use BR ou UK.")
+                    )
+                }
+                val reg = orgRegionDefaults(targetPais)
 
                 try {
                     val created = dbQuery {
@@ -431,6 +476,7 @@ fun Route.superAdminRoutes() {
                             it[documento] = req.documento?.trim()?.takeIf { s -> s.isNotBlank() }
                             it[email] = req.email?.trim()?.lowercase()?.takeIf { s -> s.isNotBlank() }
                             it[telefone] = req.telefone?.trim()?.takeIf { s -> s.isNotBlank() }
+                            it[pais] = reg.pais
                             it[ativa] = true
                             it[createdAt] = now
                             it[updatedAt] = now
@@ -444,7 +490,7 @@ fun Route.superAdminRoutes() {
                             it[usuarioId] = actorUuid
                             it[usuarioNome] = principal.getNome()
                             it[perfilUsuario] = principal.getPerfil()
-                            it[descricao] = "Organização/Rede criada: $cleanName"
+                            it[descricao] = "Organização/Rede criada: $cleanName (${reg.pais})"
                             it[createdAt] = now
                         }
                         OrganizacaoDTO(
@@ -453,6 +499,10 @@ fun Route.superAdminRoutes() {
                             documento = req.documento?.trim()?.takeIf { s -> s.isNotBlank() },
                             email = req.email?.trim()?.lowercase()?.takeIf { s -> s.isNotBlank() },
                             telefone = req.telefone?.trim()?.takeIf { s -> s.isNotBlank() },
+                            pais = reg.pais,
+                            idioma = reg.idioma,
+                            moeda = reg.moeda,
+                            simboloMoeda = reg.simboloMoeda,
                             ativa = true,
                             totalLojas = 0,
                             createdAt = saDateFmt.format(now)
@@ -518,18 +568,54 @@ fun Route.superAdminRoutes() {
                             error = "Rede não encontrada"
                         )
 
+                        val existingPais = existing[Organizacoes.pais].trim().uppercase().ifBlank { "BR" }
+                        val requestedPais = req.pais?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+                        if (requestedPais != null && requestedPais !in VALID_SA_COUNTRIES) {
+                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<OrganizacaoDTO>(
+                                success = false,
+                                error = "País inválido. Use BR ou UK."
+                            )
+                        }
+                        val newPais = requestedPais ?: existingPais
+
+                        if (newPais != existingPais) {
+                            val linkedStoreIds = Lojas.selectAll()
+                                .where { Lojas.organizacaoId eq orgUuid }
+                                .map { it[Lojas.id].value }
+                            if (linkedStoreIds.isNotEmpty()) {
+                                val cfgByLoja = ConfiguracoesSistema.selectAll()
+                                    .where { ConfiguracoesSistema.lojaId inList linkedStoreIds }
+                                    .associateBy { it[ConfiguracoesSistema.lojaId] }
+                                val hasDifferentCountryStore = linkedStoreIds.any { lid ->
+                                    val rootObj = parseIntegracoesObj(cfgByLoja[lid]?.get(ConfiguracoesSistema.integracoesJson))
+                                    val regObj = rootObj["regiao"]?.let { runCatching { it.jsonObject }.getOrNull() }
+                                    val storePais = regObj?.get("pais")?.jsonPrimitive?.contentOrNull?.uppercase()
+                                        ?.takeIf { it in VALID_SA_COUNTRIES } ?: "BR"
+                                    storePais != newPais
+                                }
+                                if (hasDifferentCountryStore) {
+                                    return@dbQuery HttpStatusCode.BadRequest to ApiResponse<OrganizacaoDTO>(
+                                        success = false,
+                                        error = "Não é possível alterar o país da rede enquanto houver filiais vinculadas de outro país."
+                                    )
+                                }
+                            }
+                        }
+
                         val newNome = req.nome?.trim()?.takeIf { it.isNotBlank() } ?: existing[Organizacoes.nome]
                         val newDoc = if (req.documento != null) req.documento.trim().takeIf { it.isNotBlank() } else existing[Organizacoes.documento]
                         val newEmail = if (req.email != null) req.email.trim().lowercase().takeIf { it.isNotBlank() } else existing[Organizacoes.email]
                         val newTel = if (req.telefone != null) req.telefone.trim().takeIf { it.isNotBlank() } else existing[Organizacoes.telefone]
                         val newAtiva = req.ativa ?: existing[Organizacoes.ativa]
                         val now = Instant.now()
+                        val newReg = orgRegionDefaults(newPais)
 
                         Organizacoes.update({ Organizacoes.id eq orgUuid }) {
                             it[nome] = newNome
                             it[documento] = newDoc
                             it[email] = newEmail
                             it[telefone] = newTel
+                            it[pais] = newReg.pais
                             it[ativa] = newAtiva
                             it[updatedAt] = now
                         }
@@ -702,6 +788,10 @@ fun Route.superAdminRoutes() {
                                 documento = newDoc,
                                 email = newEmail,
                                 telefone = newTel,
+                                pais = newReg.pais,
+                                idioma = newReg.idioma,
+                                moeda = newReg.moeda,
+                                simboloMoeda = newReg.simboloMoeda,
                                 ativa = newAtiva,
                                 totalLojas = totalLojas,
                                 donoId = resultDonoId,
@@ -903,6 +993,7 @@ fun Route.superAdminRoutes() {
                             .count()
                             .toInt()
 
+                        val orgReg = orgRegionDefaults(orgRow[Organizacoes.pais])
                         HttpStatusCode.OK to ApiResponse(
                             success = true,
                             data = OrganizacaoDTO(
@@ -911,6 +1002,10 @@ fun Route.superAdminRoutes() {
                                 documento = orgRow[Organizacoes.documento],
                                 email = orgRow[Organizacoes.email],
                                 telefone = orgRow[Organizacoes.telefone],
+                                pais = orgReg.pais,
+                                idioma = orgReg.idioma,
+                                moeda = orgReg.moeda,
+                                simboloMoeda = orgReg.simboloMoeda,
                                 ativa = orgRow[Organizacoes.ativa],
                                 totalLojas = totalLojas,
                                 donoId = targetOwnerId.toString(),
@@ -1001,13 +1096,18 @@ fun Route.superAdminRoutes() {
                 try {
                     val (status, response) = dbQuery {
                         if (orgUuid != null) {
-                            val orgExists = Organizacoes.selectAll()
+                            val orgRow = Organizacoes.selectAll()
                                 .where { Organizacoes.id eq orgUuid }
-                                .count() > 0
-                            if (!orgExists) {
-                                return@dbQuery HttpStatusCode.BadRequest to ApiResponse<SuperAdminLojaDTO>(
+                                .singleOrNull()
+                                ?: return@dbQuery HttpStatusCode.BadRequest to ApiResponse<SuperAdminLojaDTO>(
                                     success = false,
                                     error = "Organização/Rede informada não encontrada"
+                                )
+                            val countryError = validateNetworkStoreCountryMatch(orgRow[Organizacoes.pais], targetPais)
+                            if (countryError != null) {
+                                return@dbQuery HttpStatusCode.BadRequest to ApiResponse<SuperAdminLojaDTO>(
+                                    success = false,
+                                    error = countryError
                                 )
                             }
                         }
@@ -1213,6 +1313,32 @@ fun Route.superAdminRoutes() {
                             parsedOrgUuid != null -> parsedOrgUuid
                             else -> existingLoja[Lojas.organizacaoId]
                         }
+                        val cfgRow = ConfiguracoesSistema.selectAll()
+                            .where { ConfiguracoesSistema.lojaId eq targetLojaUuid }
+                            .singleOrNull()
+                        val merged = parseIntegracoesObj(cfgRow?.get(ConfiguracoesSistema.integracoesJson)).toMutableMap()
+                        val currentRegObj = merged["regiao"]?.let { runCatching { it.jsonObject }.getOrNull() }
+                        val currentPais = currentRegObj?.get("pais")?.jsonPrimitive?.contentOrNull?.uppercase()
+                            ?.takeIf { it in VALID_SA_COUNTRIES } ?: "BR"
+                        val effectivePais = req.pais?.trim()?.uppercase() ?: currentPais
+
+                        if (newOrgId != null) {
+                            val targetOrgRow = Organizacoes.selectAll()
+                                .where { Organizacoes.id eq newOrgId }
+                                .singleOrNull()
+                                ?: return@dbQuery HttpStatusCode.BadRequest to ApiResponse<SuperAdminLojaDTO>(
+                                    success = false,
+                                    error = "Organização/Rede informada não encontrada"
+                                )
+                            val countryError = validateNetworkStoreCountryMatch(targetOrgRow[Organizacoes.pais], effectivePais)
+                            if (countryError != null) {
+                                return@dbQuery HttpStatusCode.BadRequest to ApiResponse<SuperAdminLojaDTO>(
+                                    success = false,
+                                    error = countryError
+                                )
+                            }
+                        }
+
                         val newEndereco = if (req.endereco != null) req.endereco.trim().takeIf { it.isNotBlank() } else existingLoja[Lojas.endereco]
                         val newTelefone = if (req.telefone != null) req.telefone.trim().takeIf { it.isNotBlank() } else existingLoja[Lojas.telefone]
                         val newEmail = if (req.email != null) req.email.trim().lowercase().takeIf { it.isNotBlank() } else existingLoja[Lojas.email]
@@ -1228,11 +1354,6 @@ fun Route.superAdminRoutes() {
                             it[ativa] = newAtiva
                             it[updatedAt] = now
                         }
-
-                        val cfgRow = ConfiguracoesSistema.selectAll()
-                            .where { ConfiguracoesSistema.lojaId eq targetLojaUuid }
-                            .singleOrNull()
-                        val merged = parseIntegracoesObj(cfgRow?.get(ConfiguracoesSistema.integracoesJson)).toMutableMap()
 
                         if (req.pais != null) {
                             merged["regiao"] = buildRegionJsonObject(req.pais.trim().uppercase())

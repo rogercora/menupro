@@ -308,6 +308,7 @@ fun MesaDigitalNavHost(
                 loyaltySummary = cartState.lastLoyaltySummary,
                 onBackToMenu = {
                     if (cartState.isTotemMode) {
+                        com.menupro.mesadigital.ui.i18n.AppLocaleManager.setCustomerEnglishOverride(false)
                         val freshTotemRoute = "${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true"
                         navController.navigate(freshTotemRoute) {
                             popUpTo(navController.graph.id) { inclusive = true }
@@ -561,7 +562,10 @@ fun MesaDigitalNavHost(
                             )
                         }
                         TextButton(
-                            onClick = { navController.popBackStack() },
+                            onClick = {
+                                com.menupro.mesadigital.ui.i18n.AppLocaleManager.setCustomerEnglishOverride(false)
+                                navController.popBackStack()
+                            },
                             colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                         ) {
                             Icon(
@@ -664,6 +668,7 @@ fun MesaDigitalNavHost(
                                 loyaltySummary = cartState.lastLoyaltySummary,
                                 onBackToMenu = {
                                     if (cartState.isTotemMode) {
+                                        com.menupro.mesadigital.ui.i18n.AppLocaleManager.setCustomerEnglishOverride(false)
                                         val freshTotemRoute = "${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true"
                                         previewNavController.navigate(freshTotemRoute) {
                                             popUpTo(previewNavController.graph.id) { inclusive = true }

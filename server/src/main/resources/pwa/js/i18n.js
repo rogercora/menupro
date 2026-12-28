@@ -383,30 +383,48 @@ const DICT = {
   },
 };
 
+let sessionLang = null;
+
 export function normalizeLang(raw) {
   return String(raw || '').toLowerCase().startsWith('pt') ? 'pt' : 'en';
 }
 
-export function getLang() {
-  try {
-    const saved = localStorage.getItem(LANG_STORAGE_KEY);
-    if (saved === 'pt' || saved === 'en') return saved;
-  } catch {
-    // Ignore storage errors
-  }
+export function getDeviceLang() {
   const nav = (navigator.language || 'en-GB').toLowerCase();
   return nav.startsWith('pt') ? 'pt' : 'en';
 }
 
-export function setLang(lang) {
+export function getLang() {
+  if (sessionLang === 'pt' || sessionLang === 'en') return sessionLang;
+  return getDeviceLang();
+}
+
+export function setSessionLang(lang) {
   const normalized = normalizeLang(lang);
+  sessionLang = normalized;
+  document.documentElement.lang = normalized === 'pt' ? 'pt-BR' : 'en-GB';
   try {
-    localStorage.setItem(LANG_STORAGE_KEY, normalized);
+    localStorage.removeItem(LANG_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }
-  document.documentElement.lang = normalized === 'pt' ? 'pt-BR' : 'en-GB';
   return normalized;
+}
+
+export function clearSessionLang() {
+  sessionLang = null;
+  try {
+    localStorage.removeItem(LANG_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  const device = getDeviceLang();
+  document.documentElement.lang = device === 'pt' ? 'pt-BR' : 'en-GB';
+  return device;
+}
+
+export function setLang(lang) {
+  return setSessionLang(lang);
 }
 
 export function t(key, vars) {

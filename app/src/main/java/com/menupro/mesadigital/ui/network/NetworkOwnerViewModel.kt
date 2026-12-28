@@ -57,6 +57,7 @@ class NetworkOwnerViewModel @Inject constructor(
             )
             val resp = apiClient.getNetworkOverview(period)
             if (resp.success && resp.data != null) {
+                AppLocaleManager.applyCountryLock(resp.data.pais)
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     overview = resp.data

@@ -7,7 +7,7 @@ const PERIODS = [
   { key: '30d', labelKey: 'repPeriod30d' },
 ];
 
-export function createNetworkView({ toast, onBranchSelected }) {
+export function createNetworkView({ toast, onBranchSelected, onOverviewLoaded }) {
   let root = null;
   let data = null;
   let periodo = 'hoje';
@@ -24,6 +24,7 @@ export function createNetworkView({ toast, onBranchSelected }) {
     }
     try {
       data = await getNetworkOverview(periodo);
+      onOverviewLoaded?.(data);
       errorMsg = '';
     } catch (err) {
       errorMsg = err?.message || t('networkError');

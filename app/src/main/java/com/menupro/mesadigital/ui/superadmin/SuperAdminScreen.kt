@@ -345,8 +345,8 @@ fun SuperAdminScreen(
             existing = null,
             isSaving = uiState.isSaving,
             onDismiss = { showCreateOrgDialog = false },
-            onSave = { nome, doc, email, tel, _, _, _, _, _ ->
-                viewModel.createOrganization(nome, doc, email, tel) {
+            onSave = { nome, doc, email, tel, pais, _, _, _, _, _ ->
+                viewModel.createOrganization(nome, doc, email, tel, pais) {
                     showCreateOrgDialog = false
                 }
             }
@@ -358,13 +358,14 @@ fun SuperAdminScreen(
             existing = org,
             isSaving = uiState.isSaving,
             onDismiss = { editingOrg = null },
-            onSave = { nome, doc, email, tel, ativa, donoNome, donoEmail, donoNovaSenha, donoAtivo ->
+            onSave = { nome, doc, email, tel, pais, ativa, donoNome, donoEmail, donoNovaSenha, donoAtivo ->
                 viewModel.updateOrganization(
                     org = org,
                     nome = nome,
                     documento = doc,
                     email = email,
                     telefone = tel,
+                    pais = if (pais != org.pais) pais else null,
                     ativa = ativa,
                     donoNome = donoNome,
                     donoEmail = donoEmail,
@@ -771,6 +772,11 @@ private fun OrganizationsTab(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(org.nome, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                    val isUkOrg = org.pais.equals("UK", ignoreCase = true)
+                                    SmallBadge(
+                                        text = if (isUkOrg) "🇬🇧 UK • £" else "🇧🇷 BR • R$",
+                                        color = if (isUkOrg) AccentCyan else AccentAmber
+                                    )
                                     SmallBadge(
                                         text = if (org.ativa) t("ATIVA", "ACTIVE") else t("INATIVA", "INACTIVE"),
                                         color = if (org.ativa) AccentGreen else AccentRed
@@ -834,6 +840,7 @@ private fun OrganizationDialog(
         doc: String?,
         email: String?,
         tel: String?,
+        pais: String,
         ativa: Boolean,
         donoNome: String?,
         donoEmail: String?,
@@ -842,10 +849,12 @@ private fun OrganizationDialog(
     ) -> Unit
 ) {
     val hasExistingOwner = !existing?.donoId.isNullOrBlank()
+    val hasLinkedStores = (existing?.totalLojas ?: 0) > 0
     var nome by remember { mutableStateOf(existing?.nome.orEmpty()) }
     var doc by remember { mutableStateOf(existing?.documento.orEmpty()) }
     var email by remember { mutableStateOf(existing?.email.orEmpty()) }
     var tel by remember { mutableStateOf(existing?.telefone.orEmpty()) }
+    var pais by remember { mutableStateOf(existing?.pais?.uppercase() ?: "BR") }
     var ativa by remember { mutableStateOf(existing?.ativa ?: true) }
     var donoNome by remember { mutableStateOf(existing?.donoNome.orEmpty()) }
     var donoEmail by remember { mutableStateOf(existing?.donoEmail.orEmpty()) }
@@ -890,6 +899,37 @@ private fun OrganizationDialog(
                 SaTextField(value = doc, onValueChange = { doc = it }, label = t("CNPJ / Company No.", "Company No. / Tax ID"))
                 SaTextField(value = email, onValueChange = { email = it }, label = t("E-mail de Contato da Rede", "Network Contact Email"), keyboardType = KeyboardType.Email)
                 SaTextField(value = tel, onValueChange = { tel = it }, label = t("Telefone", "Phone"), keyboardType = KeyboardType.Phone)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        t("País / Moeda / Idioma da Rede *", "Network Country / Currency / Language *"),
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 12.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = pais == "BR",
+                            onClick = { if (!hasLinkedStores) pais = "BR" },
+                            enabled = !hasLinkedStores,
+                            label = { Text("🇧🇷 Brasil (PT • R$)") }
+                        )
+                        FilterChip(
+                            selected = pais == "UK",
+                            onClick = { if (!hasLinkedStores) pais = "UK" },
+                            enabled = !hasLinkedStores,
+                            label = { Text("🇬🇧 UK (EN • £)") }
+                        )
+                    }
+                    if (hasLinkedStores) {
+                        Text(
+                            t(
+                                "País travado enquanto houver filiais vinculadas.",
+                                "Country locked while branches are linked."
+                            ),
+                            color = AccentAmber,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
                 if (existing != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -992,6 +1032,7 @@ private fun OrganizationDialog(
                         doc,
                         email,
                         tel,
+                        pais,
                         ativa,
                         donoNome.takeIf { existing != null && it.isNotBlank() },
                         donoEmail.takeIf { existing != null && it.isNotBlank() },
@@ -1201,11 +1242,17 @@ private fun CreateStoreDialog(
                 ) {
                     SaTextField(value = nome, onValueChange = { nome = it }, label = t("Nome da Loja *", "Store Name *"))
 
+                    val selectedOrg = organizations.firstOrNull { it.id == selectedOrgId }
                     if (organizations.isNotEmpty()) {
                         OrgSelectorRow(
                             organizations = organizations,
                             selectedOrgId = selectedOrgId,
-                            onSelect = { selectedOrgId = it }
+                            onSelect = { orgId ->
+                                selectedOrgId = orgId
+                                organizations.firstOrNull { it.id == orgId }?.let { org ->
+                                    pais = org.pais.uppercase()
+                                }
+                            }
                         )
                     }
 
@@ -1218,13 +1265,22 @@ private fun CreateStoreDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(
                                     selected = pais == "BR",
-                                    onClick = { pais = "BR" },
+                                    onClick = { if (selectedOrg == null) pais = "BR" },
+                                    enabled = selectedOrg == null,
                                     label = { Text("BR • R$") }
                                 )
                                 FilterChip(
                                     selected = pais == "UK",
-                                    onClick = { pais = "UK" },
+                                    onClick = { if (selectedOrg == null) pais = "UK" },
+                                    enabled = selectedOrg == null,
                                     label = { Text("UK • £") }
+                                )
+                            }
+                            if (selectedOrg != null) {
+                                Text(
+                                    t("Herdado da rede selecionada", "Inherited from selected network"),
+                                    color = AccentCyan,
+                                    fontSize = 11.sp
                                 )
                             }
                         }
@@ -1419,11 +1475,17 @@ private fun EditStoreModulesDialog(
                 ) {
                     SaTextField(value = nome, onValueChange = { nome = it }, label = t("Nome da Loja", "Store Name"))
 
+                    val selectedEditOrg = organizations.firstOrNull { it.id == selectedOrgId }
                     if (organizations.isNotEmpty()) {
                         OrgSelectorRow(
                             organizations = organizations,
                             selectedOrgId = selectedOrgId,
-                            onSelect = { selectedOrgId = it }
+                            onSelect = { orgId ->
+                                selectedOrgId = orgId
+                                organizations.firstOrNull { it.id == orgId }?.let { org ->
+                                    pais = org.pais.uppercase()
+                                }
+                            }
                         )
                     }
 
@@ -1434,8 +1496,25 @@ private fun EditStoreModulesDialog(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(t("Região / Moeda", "Region / Currency"), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = pais == "BR", onClick = { pais = "BR" }, label = { Text("BR • R$") })
-                                FilterChip(selected = pais == "UK", onClick = { pais = "UK" }, label = { Text("UK • £") })
+                                FilterChip(
+                                    selected = pais == "BR",
+                                    onClick = { if (selectedEditOrg == null) pais = "BR" },
+                                    enabled = selectedEditOrg == null,
+                                    label = { Text("BR • R$") }
+                                )
+                                FilterChip(
+                                    selected = pais == "UK",
+                                    onClick = { if (selectedEditOrg == null) pais = "UK" },
+                                    enabled = selectedEditOrg == null,
+                                    label = { Text("UK • £") }
+                                )
+                            }
+                            if (selectedEditOrg != null) {
+                                Text(
+                                    t("Herdado da rede selecionada", "Inherited from selected network"),
+                                    color = AccentCyan,
+                                    fontSize = 11.sp
+                                )
                             }
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1597,10 +1676,11 @@ private fun OrgSelectorRow(
                 label = { Text(t("Nenhuma (avulsa)", "None (standalone)")) }
             )
             organizations.forEach { org ->
+                val flag = if (org.pais.equals("UK", ignoreCase = true)) "🇬🇧" else "🇧🇷"
                 FilterChip(
                     selected = selectedOrgId == org.id,
                     onClick = { onSelect(org.id) },
-                    label = { Text(org.nome) }
+                    label = { Text("$flag ${org.nome}") }
                 )
             }
         }

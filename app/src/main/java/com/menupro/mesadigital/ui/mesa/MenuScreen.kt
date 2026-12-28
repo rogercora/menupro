@@ -31,6 +31,7 @@ import com.menupro.mesadigital.network.ConsultaFidelidadeClienteApi
 import com.menupro.mesadigital.ui.MainActivity
 import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.CustomerBrLanguageToggle
 import com.menupro.mesadigital.ui.i18n.currencySymbol
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
@@ -324,6 +325,7 @@ fun MenuScreen(
                     }
                 },
                 actions = {
+                    CustomerBrLanguageToggle(modifier = Modifier.padding(end = 6.dp))
                     if (loyaltyConfig?.ativo == true) {
                         OutlinedButton(
                             onClick = { showLoyaltyDialog = true },

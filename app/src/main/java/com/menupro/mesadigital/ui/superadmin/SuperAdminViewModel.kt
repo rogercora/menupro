@@ -100,6 +100,7 @@ class SuperAdminViewModel @Inject constructor(
         documento: String?,
         email: String?,
         telefone: String?,
+        pais: String = "BR",
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
@@ -109,7 +110,8 @@ class SuperAdminViewModel @Inject constructor(
                     nome = nome.trim(),
                     documento = documento?.trim()?.takeIf { it.isNotBlank() },
                     email = email?.trim()?.takeIf { it.isNotBlank() },
-                    telefone = telefone?.trim()?.takeIf { it.isNotBlank() }
+                    telefone = telefone?.trim()?.takeIf { it.isNotBlank() },
+                    pais = pais.trim().uppercase()
                 )
             )
             if (resp.success) {
@@ -134,6 +136,7 @@ class SuperAdminViewModel @Inject constructor(
         documento: String?,
         email: String?,
         telefone: String?,
+        pais: String? = null,
         ativa: Boolean,
         donoNome: String? = null,
         donoEmail: String? = null,
@@ -150,6 +153,7 @@ class SuperAdminViewModel @Inject constructor(
                     documento = documento?.trim().orEmpty(),
                     email = email?.trim().orEmpty(),
                     telefone = telefone?.trim().orEmpty(),
+                    pais = pais?.trim()?.uppercase()?.takeIf { it.isNotBlank() },
                     ativa = ativa,
                     donoNome = donoNome?.trim()?.takeIf { it.isNotBlank() },
                     donoEmail = donoEmail?.trim()?.lowercase()?.takeIf { it.isNotBlank() },

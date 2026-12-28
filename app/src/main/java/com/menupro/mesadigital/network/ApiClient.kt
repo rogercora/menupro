@@ -2873,6 +2873,10 @@ data class OrganizacaoApi(
     val documento: String? = null,
     val email: String? = null,
     val telefone: String? = null,
+    val pais: String = "BR",
+    val idioma: String = "pt-BR",
+    val moeda: String = "BRL",
+    val simboloMoeda: String = "R$",
     val ativa: Boolean = true,
     val totalLojas: Int = 0,
     val donoId: String? = null,
@@ -2933,7 +2937,8 @@ data class CreateOrganizacaoBody(
     val nome: String,
     val documento: String? = null,
     val email: String? = null,
-    val telefone: String? = null
+    val telefone: String? = null,
+    val pais: String = "BR"
 )
 
 @Serializable
@@ -2942,6 +2947,7 @@ data class UpdateOrganizacaoBody(
     val documento: String? = null,
     val email: String? = null,
     val telefone: String? = null,
+    val pais: String? = null,
     val ativa: Boolean? = null,
     val donoNome: String? = null,
     val donoEmail: String? = null,
@@ -3029,6 +3035,10 @@ data class NetworkBranchSummaryApi(
 data class NetworkOverviewApi(
     val organizacaoId: String = "",
     val organizacaoNome: String = "",
+    val pais: String = "BR",
+    val idioma: String = "pt-BR",
+    val moeda: String = "BRL",
+    val simboloMoeda: String = "R$",
     val periodo: String = "hoje",
     val totalLojas: Int = 0,
     val lojasAtivas: Int = 0,

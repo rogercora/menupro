@@ -435,6 +435,34 @@ object DatabaseFactory {
             }
             conn.commit()
 
+            // Step 7B: Organization country lock column ('BR' or 'UK'), backfilled from earliest linked store
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TABLE organizacoes ADD COLUMN IF NOT EXISTS pais VARCHAR(8)")
+                stmt.execute(
+                    """
+                    UPDATE organizacoes o
+                    SET pais = COALESCE(
+                        (
+                            SELECT CASE
+                                WHEN UPPER(COALESCE(c.integracoes_json -> 'regiao' ->> 'pais', 'BR')) = 'UK' THEN 'UK'
+                                ELSE 'BR'
+                            END
+                            FROM lojas l
+                            LEFT JOIN configuracoes_sistema c ON c.loja_id = l.id
+                            WHERE l.organizacao_id = o.id
+                            ORDER BY l.created_at ASC
+                            LIMIT 1
+                        ),
+                        'BR'
+                    )
+                    WHERE o.pais IS NULL
+                    """.trimIndent()
+                )
+                stmt.execute("ALTER TABLE organizacoes ALTER COLUMN pais SET DEFAULT 'BR'")
+                stmt.execute("ALTER TABLE organizacoes ALTER COLUMN pais SET NOT NULL")
+            }
+            conn.commit()
+
             // Seed idempotent super_admin account (anchored to first store for FK usuarios.loja_id NOT NULL)
             val superAdminEmail = (System.getenv("SUPER_ADMIN_EMAIL") ?: env["SUPER_ADMIN_EMAIL"])
                 ?.trim()?.lowercase()?.takeIf { it.isNotBlank() }

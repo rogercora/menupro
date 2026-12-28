@@ -43,6 +43,7 @@ class AuthRepository @Inject constructor(
                     isNetworkOwner = isOwner
                 )
                 realtimeClient.connect()
+                AppLocaleManager.setCustomerEnglishOverride(false)
                 if (response.usuario.perfil != "super_admin" && response.usuario.perfil != "admin_rede") {
                     syncStoreSettings()
                 }
@@ -118,6 +119,7 @@ class AuthRepository @Inject constructor(
             // Ignore API errors on logout
         }
         authDataStore.clearAuthData()
+        AppLocaleManager.applyDeviceDefault()
     }
 
     fun ensureRealtimeConnected() {
@@ -127,9 +129,12 @@ class AuthRepository @Inject constructor(
     suspend fun syncStoreSettings() {
         val resp = apiClient.getStoreSettings()
         if (resp.success && resp.data != null) {
-            val state = resp.data.toLocaleState()
+            val baseState = resp.data.toLocaleState()
+            val keepOverride = baseState.isBrazil && AppLocaleManager.current.isBrazil &&
+                AppLocaleManager.current.customerEnglishOverride
+            val state = baseState.copy(customerEnglishOverride = keepOverride)
             AppLocaleManager.update(state)
-            authDataStore.saveStoreLocale(state)
+            authDataStore.saveStoreLocale(baseState)
         }
     }
 

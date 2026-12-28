@@ -27,6 +27,7 @@ import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.UpdateStoreSettingsBody
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.DEFAULT_STORE_MODULES
 import com.menupro.mesadigital.ui.i18n.StoreLocaleState
 import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -126,35 +127,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun selectRegionPreset(pais: String) {
-        val cur = _uiState.value
-        _uiState.value = if (pais == "UK") {
-            cur.copy(
-                pais = "UK",
-                idioma = "en-GB",
-                moeda = "GBP",
-                simboloMoeda = "£",
-                fusoHorario = "Europe/London",
-                metodosPagamento = setOf("credito", "debito", "dinheiro", "voucher"),
-                mensagemRodapeTicket = if (cur.mensagemRodapeTicket.isBlank() ||
-                    cur.mensagemRodapeTicket.contains("Obrigado", ignoreCase = true)
-                ) "Thank you for visiting!" else cur.mensagemRodapeTicket
-            )
-        } else {
-            cur.copy(
-                pais = "BR",
-                idioma = "pt-BR",
-                moeda = "BRL",
-                simboloMoeda = "R$",
-                fusoHorario = "America/Sao_Paulo",
-                metodosPagamento = setOf("pix", "dinheiro", "credito", "debito", "voucher"),
-                mensagemRodapeTicket = if (cur.mensagemRodapeTicket.isBlank() ||
-                    cur.mensagemRodapeTicket.contains("Thank you", ignoreCase = true)
-                ) "Obrigado pela preferencia!" else cur.mensagemRodapeTicket
-            )
-        }
-    }
-
     fun updateNome(v: String) {
         _uiState.value = _uiState.value.copy(nomeEstabelecimento = v)
     }
@@ -218,12 +190,15 @@ class SettingsViewModel @Inject constructor(
                 UpdateStoreSettingsBody(
                     nomeEstabelecimento = s.nomeEstabelecimento.trim().ifBlank { null },
                     mensagemRodapeTicket = s.mensagemRodapeTicket.trim().ifBlank { null },
-                    pais = s.pais,
-                    idioma = s.idioma,
-                    moeda = s.moeda,
-                    simboloMoeda = s.simboloMoeda,
-                    fusoHorario = s.fusoHorario,
-                    metodosPagamento = s.metodosPagamento.toList(),
+                    // Region, language, currency and timezone are locked by Super-Admin
+                    pais = null,
+                    idioma = null,
+                    moeda = null,
+                    simboloMoeda = null,
+                    fusoHorario = null,
+                    metodosPagamento = s.metodosPagamento
+                        .filter { !(s.pais.equals("UK", ignoreCase = true) && it == "pix") }
+                        .toList(),
                     gorjetaPadraoSugerida = tipInt,
                     permiteDescontoMaximoPercentual = discDouble,
                     modoOperacao = s.modoOperacao,
@@ -250,7 +225,8 @@ class SettingsViewModel @Inject constructor(
                     totemPermitirPagarNoCaixa = d.totemPermitirPagarNoCaixa,
                     totemUsarMesasEatIn = d.totemUsarMesasEatIn,
                     totemTerminalProvedor = d.totemTerminalProvedor,
-                    totemTerminalId = d.totemTerminalId
+                    totemTerminalId = d.totemTerminalId,
+                    modulosAtivos = DEFAULT_STORE_MODULES + d.modulosAtivos
                 )
                 AppLocaleManager.update(newLocale)
                 authDataStore.saveStoreLocale(newLocale)
@@ -269,9 +245,9 @@ class SettingsViewModel @Inject constructor(
                         if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()
                     },
                     successMessage = if (d.idioma.startsWith("en")) {
-                        "Settings saved! Language & currency updated."
+                        "Settings saved successfully!"
                     } else {
-                        "Configurações salvas! Idioma e moeda atualizados."
+                        "Configurações salvas com sucesso!"
                     }
                 )
             } else {
@@ -412,25 +388,36 @@ fun SettingsScreen(
                         )
                     }
 
+                    // Locked read-only region banner (controlled exclusively by Super-Admin)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF262626))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RegionPresetCard(
-                            modifier = Modifier.weight(1f),
-                            flag = "🇧🇷",
-                            title = "Brasil",
-                            subtitle = "Português • R$ • São Paulo",
-                            selected = state.pais == "BR",
-                            onClick = { viewModel.selectRegionPreset("BR") }
-                        )
-                        RegionPresetCard(
-                            modifier = Modifier.weight(1f),
-                            flag = "🇬🇧",
-                            title = "United Kingdom",
-                            subtitle = "English (UK) • £ • London",
-                            selected = state.pais == "UK",
-                            onClick = { viewModel.selectRegionPreset("UK") }
+                        Text(if (state.pais.equals("UK", ignoreCase = true)) "🇬🇧" else "🇧🇷", fontSize = 28.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                if (state.pais.equals("UK", ignoreCase = true)) "United Kingdom" else "Brasil",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                if (isEnglish) "Managed by Super-Admin" else "Definido pelo Super-Admin",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Icon(
+                            Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.55f),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
@@ -724,7 +711,12 @@ fun SettingsScreen(
                         )
                     }
 
-                    val allMethods = listOf("pix", "credito", "debito", "dinheiro", "voucher")
+                    val isUkStore = state.pais.equals("UK", ignoreCase = true)
+                    val allMethods = if (isUkStore) {
+                        listOf("credito", "debito", "dinheiro", "voucher")
+                    } else {
+                        listOf("pix", "credito", "debito", "dinheiro", "voucher")
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -750,10 +742,14 @@ fun SettingsScreen(
                         }
                     }
                     Text(
-                        t(
-                            "No modo Reino Unido (UK), o PIX é desativado por padrão.",
-                            "In United Kingdom (UK) mode, PIX is disabled by default."
-                        ),
+                        if (isUkStore) {
+                            "Accepted payment methods for this UK store."
+                        } else {
+                            t(
+                                "Escolha as formas de pagamento aceitas nesta loja.",
+                                "Choose the payment methods accepted at this store."
+                            )
+                        },
                         fontSize = 12.sp,
                         color = Color.White.copy(alpha = 0.55f)
                     )
@@ -780,42 +776,6 @@ fun SettingsScreen(
                         fontSize = 15.sp
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RegionPresetCard(
-    modifier: Modifier = Modifier,
-    flag: String,
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val accent = Color(0xFFFF6B35)
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) accent.copy(alpha = 0.16f) else Color(0xFF262626))
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) accent else Color.White.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(12.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(flag, fontSize = 28.sp)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
-                Text(subtitle, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
-            }
-            if (selected) {
-                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = accent)
             }
         }
     }

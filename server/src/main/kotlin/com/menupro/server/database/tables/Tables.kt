@@ -187,6 +187,7 @@ object Organizacoes : UUIDTable("organizacoes") {
     val documento = varchar("documento", 40).nullable()
     val email = varchar("email", 255).nullable()
     val telefone = varchar("telefone", 30).nullable()
+    val pais = varchar("pais", 8).default("BR")
     val ativa = bool("ativa").default(true)
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
     val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)

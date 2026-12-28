@@ -22,8 +22,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.menupro.mesadigital.network.NetworkBranchSummaryApi
 import com.menupro.mesadigital.network.NetworkCurrencyTotalApi
-import com.menupro.mesadigital.ui.i18n.AppLocaleManager
-import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.t
 import java.text.NumberFormat
 import java.util.Locale
@@ -55,7 +53,6 @@ fun NetworkOwnerScreen(
     viewModel: NetworkOwnerViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val appLocale = LocalAppLocale.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.error) {
@@ -88,13 +85,6 @@ fun NetworkOwnerScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = { AppLocaleManager.setLanguageQuick(!appLocale.isEnglish) }) {
-                        Text(
-                            if (appLocale.isEnglish) "EN ▸ PT" else "PT ▸ EN",
-                            color = NetCyan,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                     IconButton(onClick = { viewModel.loadOverview() }) {
                         Icon(
                             Icons.Default.Refresh,

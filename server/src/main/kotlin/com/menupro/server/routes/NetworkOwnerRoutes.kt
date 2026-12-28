@@ -85,6 +85,10 @@ data class NetworkBranchSummaryDTO(
 data class NetworkOverviewDTO(
     val organizacaoId: String,
     val organizacaoNome: String,
+    val pais: String = "BR",
+    val idioma: String = "pt-BR",
+    val moeda: String = "BRL",
+    val simboloMoeda: String = "R$",
     val periodo: String = "hoje",
     val totalLojas: Int = 0,
     val lojasAtivas: Int = 0,
@@ -250,6 +254,12 @@ fun Route.networkOwnerRoutes() {
                             success = false,
                             error = "Organização/Rede inativa"
                         )
+                        val orgPais = orgRow[Organizacoes.pais].trim().uppercase()
+                            .takeIf { it in VALID_NET_COUNTRIES } ?: "BR"
+                        val orgIsUk = orgPais == "UK"
+                        val orgIdioma = if (orgIsUk) "en-GB" else "pt-BR"
+                        val orgMoeda = if (orgIsUk) "GBP" else "BRL"
+                        val orgSimbolo = if (orgIsUk) "£" else "R$"
 
                         val lojaRows = Lojas.selectAll()
                             .where { Lojas.organizacaoId eq orgUuid }
@@ -262,6 +272,10 @@ fun Route.networkOwnerRoutes() {
                                 data = NetworkOverviewDTO(
                                     organizacaoId = orgUuid.toString(),
                                     organizacaoNome = orgRow[Organizacoes.nome],
+                                    pais = orgPais,
+                                    idioma = orgIdioma,
+                                    moeda = orgMoeda,
+                                    simboloMoeda = orgSimbolo,
                                     periodo = periodo
                                 )
                             )
@@ -344,6 +358,10 @@ fun Route.networkOwnerRoutes() {
                             data = NetworkOverviewDTO(
                                 organizacaoId = orgUuid.toString(),
                                 organizacaoNome = orgRow[Organizacoes.nome],
+                                pais = orgPais,
+                                idioma = orgIdioma,
+                                moeda = orgMoeda,
+                                simboloMoeda = orgSimbolo,
                                 periodo = periodo,
                                 totalLojas = branchDtos.size,
                                 lojasAtivas = branchDtos.count { it.ativa },

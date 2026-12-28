@@ -84,7 +84,7 @@ fun LoginScreen(
                 .statusBarsPadding()
                 .imePadding()
         ) {
-            // Quick top bar: PT/EN switch + Server URL button (outside scroll area so touches are never intercepted)
+            // Top bar: Server URL button only (login follows device OS language automatically)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -92,39 +92,6 @@ fun LoginScreen(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = Color.White.copy(alpha = 0.08f),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        TextButton(
-                            onClick = { AppLocaleManager.setLanguageQuick(false) },
-                            colors = ButtonDefaults.textButtonColors(
-                                containerColor = if (!appLocale.isEnglish) Color(0xFFFF6B35) else Color.Transparent,
-                                contentColor = if (!appLocale.isEnglish) Color(0xFF1A1A1A) else Color.White
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) {
-                            Text("🇧🇷 PT", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                        TextButton(
-                            onClick = { AppLocaleManager.setLanguageQuick(true) },
-                            colors = ButtonDefaults.textButtonColors(
-                                containerColor = if (appLocale.isEnglish) Color(0xFFFF6B35) else Color.Transparent,
-                                contentColor = if (appLocale.isEnglish) Color(0xFF1A1A1A) else Color.White
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) {
-                            Text("🇬🇧 EN", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
                     onClick = { showServerDialog = true },
                     colors = IconButtonDefaults.iconButtonColors(

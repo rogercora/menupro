@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.menupro.mesadigital.ui.i18n.CustomerBrLanguageToggle
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.theme.AccentOrange
@@ -70,6 +71,12 @@ fun WelcomeScreen(
             .imePadding(),
         contentAlignment = Alignment.Center
     ) {
+        CustomerBrLanguageToggle(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(16.dp)
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -232,6 +239,12 @@ private fun TotemWelcomeContent(
             .imePadding(),
         contentAlignment = Alignment.Center
     ) {
+        CustomerBrLanguageToggle(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(16.dp)
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()

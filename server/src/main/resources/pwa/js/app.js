@@ -11,7 +11,15 @@ import {
   setApiBase,
   setAuthExpiredHandler,
 } from './api.js';
-import { escapeHtml, formatRoleLabel, getLang, normalizeLang, setLang, t } from './i18n.js';
+import {
+  clearSessionLang,
+  escapeHtml,
+  formatRoleLabel,
+  getLang,
+  normalizeLang,
+  setSessionLang,
+  t,
+} from './i18n.js';
 import { createCourierView } from './views/courier.js';
 import { createKitchenView } from './views/kitchen.js';
 import { createNetworkView } from './views/network.js';
@@ -137,11 +145,13 @@ function langSwitchHtml() {
 }
 
 function bindLangButtons(container) {
+  const user = getUser();
+  if (user?.perfil !== 'super_admin') return;
   container.querySelectorAll('[data-lang]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const next = btn.getAttribute('data-lang');
       if (next && next !== getLang()) {
-        setLang(next);
+        setSessionLang(next);
         updateOfflineBanner();
         renderIosInstallBanner();
         if (state.session) {
@@ -209,10 +219,9 @@ async function syncSettingsAndRefresh() {
     const cfg = await getSettings();
     if (cfg) {
       state.settings = cfg;
-      // Only auto-switch language on store sync if user has not manually chosen one
-      if (!localStorage.getItem('md_lang') && cfg.idioma) {
-        setLang(normalizeLang(cfg.idioma));
-      }
+      // Always lock language strictly to the store's region
+      const storeLang = normalizeLang(cfg.idioma || (cfg.pais === 'UK' ? 'en-GB' : 'pt-BR'));
+      setSessionLang(storeLang);
       renderShell(false);
       currentView?.rerender?.();
     }
@@ -231,13 +240,28 @@ function createViewInstance(tabKey) {
     case 'network':
       return createNetworkView({
         toast,
+        onOverviewLoaded: (overview) => {
+          const netLang = normalizeLang(
+            overview?.idioma || (overview?.pais === 'UK' ? 'en-GB' : 'pt-BR')
+          );
+          if (getLang() !== netLang) {
+            setSessionLang(netLang);
+            updateOfflineBanner();
+            renderIosInstallBanner();
+            renderShell(false);
+          } else {
+            setSessionLang(netLang);
+          }
+        },
         onBranchSelected: async (res) => {
           state.session = loadSession();
           state.settings = null;
           try {
             const cfg = await getSettings();
             state.settings = cfg;
-            if (cfg?.idioma) setLang(normalizeLang(cfg.idioma));
+            if (cfg) {
+              setSessionLang(normalizeLang(cfg.idioma || (cfg.pais === 'UK' ? 'en-GB' : 'pt-BR')));
+            }
           } catch {
             // Keep going
           }
@@ -335,7 +359,7 @@ function renderShell(remountView = true) {
           </div>
         </div>
         <div class="topbar-actions">
-          ${langSwitchHtml()}
+          ${user.perfil === 'super_admin' ? langSwitchHtml() : ''}
           <button type="button" class="icon-btn" id="btn-refresh" aria-label="${escapeHtml(t('refresh'))}" title="${escapeHtml(t('refresh'))}">↻</button>
           <button type="button" class="icon-btn" id="btn-logout" aria-label="${escapeHtml(t('logout'))}" title="${escapeHtml(t('logout'))}">⎋</button>
         </div>
@@ -443,6 +467,7 @@ async function handleLogout() {
   stopRealtime();
   unmountCurrentView();
   await logout();
+  clearSessionLang();
   state.session = null;
   state.settings = null;
   state.activeTab = null;
@@ -457,7 +482,6 @@ function renderLogin() {
 
   appRoot.innerHTML = `
     <div class="login-page">
-      <div class="login-topbar">${langSwitchHtml()}</div>
       <div class="login-card">
         <div class="login-brand">
           <img src="./icons/icon-192.png" alt="MesaDigital Pro" width="68" height="68" />
@@ -523,8 +547,6 @@ function renderLogin() {
     </div>
   `;
 
-  bindLangButtons(appRoot);
-
   appRoot.querySelector('#toggle-pwd')?.addEventListener('click', () => {
     const pwdInput = appRoot.querySelector('#login-password');
     const toggleBtn = appRoot.querySelector('#toggle-pwd');
@@ -563,8 +585,8 @@ function renderLogin() {
         try {
           const cfg = await getSettings();
           state.settings = cfg;
-          if (!localStorage.getItem('md_lang') && cfg?.idioma) {
-            setLang(normalizeLang(cfg.idioma));
+          if (cfg) {
+            setSessionLang(normalizeLang(cfg.idioma || (cfg.pais === 'UK' ? 'en-GB' : 'pt-BR')));
           }
         } catch {
           // Proceed with defaults
@@ -588,7 +610,7 @@ function renderLogin() {
 }
 
 async function boot() {
-  setLang(getLang());
+  clearSessionLang();
   updateOfflineBanner();
   renderIosInstallBanner();
 
@@ -617,6 +639,7 @@ async function boot() {
   setAuthExpiredHandler(() => {
     stopRealtime();
     unmountCurrentView();
+    clearSessionLang();
     state.session = null;
     state.settings = null;
     state.activeTab = null;

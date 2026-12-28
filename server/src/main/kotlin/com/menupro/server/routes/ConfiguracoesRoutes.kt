@@ -118,6 +118,32 @@ private fun regionPresetDefaults(pais: String): StoreSettingsDTO = if (pais.uppe
 }
 
 /**
+ * Ensures store admins/managers cannot change region, language, currency or timezone.
+ * Those fields are managed exclusively by Super-Admin.
+ * Omitted/blank fields or identical values remain allowed for backward compatibility.
+ */
+fun validateStoreRegionLock(current: StoreSettingsDTO, req: UpdateStoreSettingsRequest): String? {
+    val attemptedPais = req.pais?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+    val attemptedIdioma = req.idioma?.trim()?.takeIf { it.isNotBlank() }
+    val attemptedMoeda = req.moeda?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+    val attemptedSimbolo = req.simboloMoeda?.trim()?.takeIf { it.isNotBlank() }
+    val attemptedFuso = req.fusoHorario?.trim()?.takeIf { it.isNotBlank() }
+
+    val changed =
+        (attemptedPais != null && !attemptedPais.equals(current.pais, ignoreCase = true)) ||
+            (attemptedIdioma != null && !attemptedIdioma.equals(current.idioma, ignoreCase = true)) ||
+            (attemptedMoeda != null && !attemptedMoeda.equals(current.moeda, ignoreCase = true)) ||
+            (attemptedSimbolo != null && attemptedSimbolo != current.simboloMoeda) ||
+            (attemptedFuso != null && !attemptedFuso.equals(current.fusoHorario, ignoreCase = true))
+
+    return if (changed) {
+        "País, idioma e moeda são definidos exclusivamente pelo Super-Admin."
+    } else {
+        null
+    }
+}
+
+/**
  * Loads the store's configured ZoneId inside an active Exposed transaction.
  * Falls back safely to America/Sao_Paulo.
  */
@@ -257,38 +283,27 @@ fun Route.configuracoesRoutes() {
                     val (status, result) = dbQuery {
                         val current = loadStoreSettings(lojaUuid)
 
-                        val targetPais = req.pais?.trim()?.uppercase() ?: current.pais
-                        if (targetPais !in VALID_COUNTRIES) {
-                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                        val regionLockError = validateStoreRegionLock(current, req)
+                        if (regionLockError != null) {
+                            return@dbQuery HttpStatusCode.Forbidden to ApiResponse<StoreSettingsDTO>(
                                 success = false,
-                                error = "País inválido. Use BR ou UK."
+                                error = regionLockError
                             )
                         }
 
-                        val countryChanged = targetPais != current.pais
+                        val targetPais = current.pais
+                        val targetIdioma = current.idioma
+                        val targetMoeda = current.moeda
+                        val targetSimbolo = current.simboloMoeda
+                        val targetFuso = current.fusoHorario
+                        val countryChanged = false
                         val preset = regionPresetDefaults(targetPais)
 
-                        val targetIdioma = req.idioma?.trim()?.takeIf { it.isNotBlank() }
-                            ?: if (countryChanged) preset.idioma else current.idioma
-                        val targetMoeda = req.moeda?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
-                            ?: if (countryChanged) preset.moeda else current.moeda
-                        val targetSimbolo = req.simboloMoeda?.trim()?.takeIf { it.isNotBlank() }
-                            ?: if (countryChanged) preset.simboloMoeda else current.simboloMoeda
-                        val targetFuso = req.fusoHorario?.trim()?.takeIf { it.isNotBlank() }
-                            ?: if (countryChanged) preset.fusoHorario else current.fusoHorario
-
-                        if (runCatching { ZoneId.of(targetFuso) }.isFailure) {
-                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
-                                success = false,
-                                error = "Fuso horário inválido: $targetFuso"
-                            )
-                        }
-
-                        val rawMethods = req.metodosPagamento
-                            ?: if (countryChanged) preset.metodosPagamento else current.metodosPagamento
+                        val rawMethods = req.metodosPagamento ?: current.metodosPagamento
                         val targetMethods = rawMethods
                             .map { it.trim().lowercase() }
                             .filter { it in VALID_PAYMENT_METHODS }
+                            .filter { !(targetPais.equals("UK", ignoreCase = true) && it == "pix") }
                             .distinct()
                         if (targetMethods.isEmpty()) {
                             return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(

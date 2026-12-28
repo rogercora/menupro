@@ -83,13 +83,17 @@ class MainActivity : ComponentActivity() {
                 apiClient.setCustomServerUrl(savedServer)
                 realtimeClient.setCustomServerUrl(savedServer)
             }
-            authDataStore.getStoreLocale()?.let { AppLocaleManager.update(it) }
+            val savedToken = authDataStore.getToken()
             val savedProfile = authDataStore.getUserProfile()
-            if (!authDataStore.getToken().isNullOrBlank() &&
-                savedProfile != "super_admin" &&
-                savedProfile != "admin_rede"
-            ) {
-                authRepository.syncStoreSettings()
+            if (savedToken.isNullOrBlank()) {
+                AppLocaleManager.applyDeviceDefault()
+            } else {
+                authDataStore.getStoreLocale()?.let {
+                    AppLocaleManager.update(it.copy(customerEnglishOverride = false))
+                }
+                if (savedProfile != "super_admin" && savedProfile != "admin_rede") {
+                    authRepository.syncStoreSettings()
+                }
             }
         }
 
