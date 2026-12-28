@@ -1,5 +1,7 @@
 package com.menupro.server
 
+import com.menupro.server.plugins.configureCORS
+import com.menupro.server.plugins.configureForwardedHeaders
 import com.menupro.server.plugins.configureSecurityHeaders
 import com.menupro.server.routes.pwaRoutes
 import io.ktor.client.request.*
@@ -95,5 +97,60 @@ class PwaRoutesTest {
                 assertEquals('G'.code.toByte(), bytes[3], "PNG magic byte mismatch for $path")
             }
         }
+    }
+
+    @Test
+    fun `same-origin HTTPS module script behind reverse proxy succeeds while cross-origin is blocked`() = testApplication {
+        application {
+            configureForwardedHeaders(forceTrustProxy = true)
+            configureSecurityHeaders()
+            configureCORS(
+                appEnvOverride = "production",
+                rawHostsOverride = "",
+                renderHostOverride = ""
+            )
+            routing {
+                pwaRoutes()
+            }
+        }
+
+        val sameOriginResp = client.get("/app/js/app.js") {
+            header(HttpHeaders.Host, "mesadigital-pro-api.onrender.com")
+            header(HttpHeaders.XForwardedProto, "https")
+            header(HttpHeaders.Origin, "https://mesadigital-pro-api.onrender.com")
+        }
+        assertEquals(HttpStatusCode.OK, sameOriginResp.status)
+
+        val crossOriginResp = client.get("/app/js/app.js") {
+            header(HttpHeaders.Host, "mesadigital-pro-api.onrender.com")
+            header(HttpHeaders.XForwardedProto, "https")
+            header(HttpHeaders.Origin, "https://evil.example.com")
+        }
+        assertEquals(HttpStatusCode.Forbidden, crossOriginResp.status)
+    }
+
+    @Test
+    fun `render external hostname is allowed over HTTPS in production while unknown origins stay blocked`() = testApplication {
+        application {
+            configureSecurityHeaders()
+            configureCORS(
+                appEnvOverride = "production",
+                rawHostsOverride = "",
+                renderHostOverride = "mesadigital-pro-api.onrender.com"
+            )
+            routing {
+                pwaRoutes()
+            }
+        }
+
+        val renderOriginResp = client.get("/app/js/app.js") {
+            header(HttpHeaders.Origin, "https://mesadigital-pro-api.onrender.com")
+        }
+        assertEquals(HttpStatusCode.OK, renderOriginResp.status)
+
+        val crossOriginResp = client.get("/app/js/app.js") {
+            header(HttpHeaders.Origin, "https://evil.example.com")
+        }
+        assertEquals(HttpStatusCode.Forbidden, crossOriginResp.status)
     }
 }

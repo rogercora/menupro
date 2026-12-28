@@ -28,6 +28,7 @@ fun Application.module() {
     // Configure plugins
     configureSerialization()
     configureSecurityHeaders()
+    configureForwardedHeaders()
     configureCORS()
     configureWebSockets()
     configureAuth()      // JWT Authentication
