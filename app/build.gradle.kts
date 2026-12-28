@@ -98,6 +98,9 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
 
+    // WorkManager (offline outbox sync)
+    implementation(libs.androidx.work.runtime.ktx)
+
     // Ktor Client (API & WebSocket communication)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)

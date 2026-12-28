@@ -17,6 +17,7 @@ gson = "2.11.0"
 timber = "5.0.1"
 material = "1.12.0"
 coil = "2.6.0"
+workRuntimeKtx = "2.9.1"
 
 [libraries]
 # AndroidX Core
@@ -46,6 +47,9 @@ hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-com
 room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+
+# WorkManager (offline outbox sync)
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntimeKtx" }
 
 # Ktor Client
 ktor-client-core = { group = "io.ktor", name = "ktor-client-core", version.ref = "ktor" }

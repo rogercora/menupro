@@ -51,6 +51,7 @@ fun Application.configureCORS(
         allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Accept)
         allowHeader("X-Requested-With")
+        allowHeader("X-Idempotency-Key")
 
         if (rawHosts.isNotEmpty()) {
             val hosts = rawHosts.split(",").map { it.trim() }.filter { it.isNotEmpty() }

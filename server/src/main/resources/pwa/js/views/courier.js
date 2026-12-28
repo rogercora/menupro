@@ -3,9 +3,19 @@ import {
   courierDeliver,
   courierPickup,
   getCourierDashboard,
+  isTransientNetworkError,
   toggleCourierAvailability,
 } from '../api.js';
 import { escapeHtml, formatMoney, formatPaymentMethod, t } from '../i18n.js';
+import {
+  applyOptimisticOutbox,
+  enqueueCourierAction,
+  flushCourierOutbox,
+  listOutbox,
+  loadCourierCache,
+  makeCourierScopeKey,
+  saveCourierCache,
+} from '../offline-outbox.js';
 
 function normalizePhoneForWhatsApp(rawPhone, country) {
   let digits = String(rawPhone || '').replace(/\D+/g, '');
@@ -76,6 +86,9 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
   let loading = false;
   let busyKey = null;
   let errorMsg = '';
+  let showingCached = false;
+  let cachedAt = null;
+  let syncingOutbox = false;
 
   function isManagerPreview() {
     const role = getUser()?.perfil;
@@ -86,23 +99,137 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
     return isManagerPreview() ? previewCourierId || '' : '';
   }
 
+  function scopeKey() {
+    return makeCourierScopeKey(getUser()?.id, effectiveCourierId());
+  }
+
+  function formatCachedTime(iso) {
+    if (!iso) return '--:--';
+    try {
+      return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '--:--';
+    }
+  }
+
+  function createIdempotencyKey() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return `off-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  }
+
+  async function flushOutbox(showSuccessToast = true) {
+    const key = scopeKey();
+    const pending = listOutbox(key);
+    if (!pending.length) return { syncedCount: 0, remainingCount: 0, droppedConflicts: 0 };
+
+    syncingOutbox = true;
+    render();
+    try {
+      const result = await flushCourierOutbox(key, async (item) => {
+        const opts = { idempotencyKey: item.id, occurredAt: item.occurredAt };
+        if (item.action === 'cheguei') {
+          return courierArrived(item.rotaId, item.entregadorId || effectiveCourierId(), opts);
+        }
+        return courierDeliver(item.rotaId, item.entregadorId || effectiveCourierId(), opts);
+      });
+      if (showSuccessToast && result.syncedCount > 0) {
+        toast(t('syncedOfflineToast', { count: result.syncedCount }), 'success');
+      }
+      return result;
+    } finally {
+      syncingOutbox = false;
+      render();
+    }
+  }
+
   async function load(silent = false) {
     if (!silent) {
       loading = true;
       errorMsg = '';
       render();
     }
+    const key = scopeKey();
+    if (navigator.onLine && listOutbox(key).length > 0) {
+      await flushOutbox(true);
+    }
     try {
-      data = await getCourierDashboard(effectiveCourierId());
-      if (isManagerPreview() && !previewCourierId && data?.entregador?.id) {
-        previewCourierId = data.entregador.id;
+      const fresh = await getCourierDashboard(effectiveCourierId());
+      data = fresh;
+      saveCourierCache(key, fresh);
+      if (isManagerPreview() && !previewCourierId && fresh?.entregador?.id) {
+        previewCourierId = fresh.entregador.id;
+        saveCourierCache(scopeKey(), fresh);
       }
+      showingCached = false;
+      cachedAt = null;
       errorMsg = '';
     } catch (err) {
-      errorMsg = err?.message || t('networkError');
-      if (silent) toast(errorMsg, 'error');
+      const cached = loadCourierCache(key);
+      if (isTransientNetworkError(err) && cached?.data) {
+        data = cached.data;
+        showingCached = true;
+        cachedAt = cached.savedAt;
+        errorMsg = '';
+      } else {
+        errorMsg = err?.message || t('networkError');
+        if (silent) toast(errorMsg, 'error');
+      }
     } finally {
       loading = false;
+      render();
+    }
+  }
+
+  async function runOfflineCapableAction({ action, rotaId, numeroPedido }) {
+    const busyId = `${action === 'cheguei' ? 'arr' : 'del'}-${rotaId}`;
+    if (busyKey) return;
+    const key = scopeKey();
+    const courierId = effectiveCourierId();
+    const idempotencyKey = createIdempotencyKey();
+    const occurredAt = new Date().toISOString();
+
+    if (!navigator.onLine) {
+      enqueueCourierAction(key, {
+        rotaId,
+        action,
+        entregadorId: courierId,
+        numeroPedido,
+        idempotencyKey,
+        occurredAt,
+      });
+      toast(t('queuedOfflineToast'), 'info');
+      render();
+      return;
+    }
+
+    busyKey = busyId;
+    render();
+    try {
+      const opts = { idempotencyKey, occurredAt };
+      const res =
+        action === 'cheguei'
+          ? await courierArrived(rotaId, courierId, opts)
+          : await courierDeliver(rotaId, courierId, opts);
+      if (res?.message) toast(res.message, 'success');
+      await load(true);
+    } catch (err) {
+      if (isTransientNetworkError(err)) {
+        enqueueCourierAction(key, {
+          rotaId,
+          action,
+          entregadorId: courierId,
+          numeroPedido,
+          idempotencyKey,
+          occurredAt,
+        });
+        toast(t('queuedOfflineToast'), 'info');
+      } else {
+        toast(err?.message || t('networkError'), 'error');
+      }
+    } finally {
+      busyKey = null;
       render();
     }
   }
@@ -171,9 +298,12 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
             <div style="font-size:18px;font-weight:900" class="tabular">${escapeHtml(t('orderPrefix', { num: route.numeroPedido }))}</div>
             <div class="text-sm muted">${escapeHtml(route.clienteNome)}</div>
           </div>
-          <span class="badge ${isArrived ? 'badge-emerald' : 'badge-sky'}">
-            ${escapeHtml(isArrived ? t('statusArrived') : t('statusLeftStore'))}
-          </span>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+            ${route._pendingSync ? `<span class="badge badge-amber">${escapeHtml(t('pendingSyncBadge'))}</span>` : ''}
+            <span class="badge ${isArrived ? 'badge-emerald' : 'badge-sky'}">
+              ${escapeHtml(isArrived ? t('statusArrived') : t('statusLeftStore'))}
+            </span>
+          </div>
         </div>
 
         <div class="pay-banner ${payBanner.cls}">${escapeHtml(payBanner.text)}</div>
@@ -216,6 +346,7 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
             type="button"
             class="btn ${isArrived ? 'btn-surface' : 'btn-sky'}"
             data-arrived="${escapeHtml(route.id)}"
+            data-order-num="${escapeHtml(route.numeroPedido)}"
             ${isArrived || busyKey ? 'disabled' : ''}
           >
             ${isBusyArrived ? `<span class="spinner spinner-sm"></span>` : escapeHtml(t('arrivedDoor'))}
@@ -224,6 +355,7 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
             type="button"
             class="btn btn-emerald"
             data-deliver="${escapeHtml(route.id)}"
+            data-order-num="${escapeHtml(route.numeroPedido)}"
             ${busyKey ? 'disabled' : ''}
           >
             ${isBusyDeliver ? `<span class="spinner spinner-sm"></span>` : escapeHtml(t('confirmDelivered'))}
@@ -275,17 +407,40 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
 
     const currency = getCurrency();
     const country = String(getSettings()?.pais || 'BR').toUpperCase();
+    const pendingQueue = listOutbox(scopeKey());
+    const viewData = data ? applyOptimisticOutbox(data, pendingQueue) : null;
+
+    const offlineNotice = showingCached
+      ? `<div class="warn-box mb-2">${escapeHtml(t('offlineCachedBanner', { time: formatCachedTime(cachedAt) }))}</div>`
+      : '';
+
+    const outboxBanner = pendingQueue.length
+      ? `
+        <div class="warn-box mb-2" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <span class="text-sm">${escapeHtml(t('outboxPendingBanner', { count: pendingQueue.length }))}</span>
+          <button
+            type="button"
+            class="btn btn-surface"
+            style="min-height:36px;padding:6px 12px;font-size:12px;white-space:nowrap"
+            data-sync-outbox="1"
+            ${syncingOutbox ? 'disabled' : ''}
+          >
+            ${syncingOutbox ? `<span class="spinner spinner-sm"></span> ${escapeHtml(t('syncing'))}` : escapeHtml(t('syncNow'))}
+          </button>
+        </div>
+      `
+      : '';
 
     const previewSelect =
-      isManagerPreview() && Array.isArray(data?.todosEntregadores) && data.todosEntregadores.length
+      isManagerPreview() && Array.isArray(viewData?.todosEntregadores) && viewData.todosEntregadores.length
         ? `
           <div class="form-field mb-3">
             <label for="courier-preview-select">${escapeHtml(t('previewCourier'))}</label>
             <select id="courier-preview-select" class="select">
-              ${data.todosEntregadores
+              ${viewData.todosEntregadores
                 .map(
                   (c) =>
-                    `<option value="${escapeHtml(c.id)}" ${c.id === (previewCourierId || data?.entregador?.id) ? 'selected' : ''}>${escapeHtml(c.nome)}${c.ativo ? '' : ' (off)'}</option>`
+                    `<option value="${escapeHtml(c.id)}" ${c.id === (previewCourierId || viewData?.entregador?.id) ? 'selected' : ''}>${escapeHtml(c.nome)}${c.ativo ? '' : ' (off)'}</option>`
                 )
                 .join('')}
             </select>
@@ -293,12 +448,12 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
         `
         : '';
 
-    if (loading && !data) {
+    if (loading && !viewData) {
       root.innerHTML = `<div class="loading-state"><div class="spinner"></div><span>${escapeHtml(t('loading'))}</span></div>`;
       return;
     }
 
-    if (errorMsg && !data) {
+    if (errorMsg && !viewData) {
       root.innerHTML = `
         <div class="error-box">${escapeHtml(errorMsg)}</div>
         <button type="button" class="btn btn-surface btn-block" data-retry="1">${escapeHtml(t('retry'))}</button>
@@ -307,7 +462,7 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
       return;
     }
 
-    const me = data?.entregador;
+    const me = viewData?.entregador;
     if (!me) {
       root.innerHTML = `
         ${previewSelect}
@@ -336,13 +491,15 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
         : t('statusOnlineWaiting');
     }
 
-    const queue = Array.isArray(data?.filaEntregadores) ? data.filaEntregadores : [];
-    const ready = Array.isArray(data?.pedidosProntos) ? data.pedidosProntos : [];
-    const active = Array.isArray(data?.minhasEntregas) ? data.minhasEntregas : [];
-    const pendingSettle = Array.isArray(data?.aguardandoAcerto) ? data.aguardandoAcerto : [];
+    const queue = Array.isArray(viewData?.filaEntregadores) ? viewData.filaEntregadores : [];
+    const ready = Array.isArray(viewData?.pedidosProntos) ? viewData.pedidosProntos : [];
+    const active = Array.isArray(viewData?.minhasEntregas) ? viewData.minhasEntregas : [];
+    const pendingSettle = Array.isArray(viewData?.aguardandoAcerto) ? viewData.aguardandoAcerto : [];
 
     root.innerHTML = `
       ${previewSelect}
+      ${offlineNotice}
+      ${outboxBanner}
 
       <section class="courier-hero ${heroCls}">
         <div class="row-between">
@@ -360,7 +517,7 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
           </button>
         </div>
         <div class="row-between text-xs muted">
-          <span>${escapeHtml(t('doneToday'))}: <strong class="tabular" style="color:var(--text);font-size:14px">${escapeHtml(data?.concluidasHoje ?? 0)}</strong></span>
+          <span>${escapeHtml(t('doneToday'))}: <strong class="tabular" style="color:var(--text);font-size:14px">${escapeHtml(viewData?.concluidasHoje ?? 0)}</strong></span>
           ${me.tipoVeiculo ? `<span>${escapeHtml(me.tipoVeiculo)}${me.placaVeiculo ? ` • ${escapeHtml(me.placaVeiculo)}` : ''}</span>` : ''}
         </div>
       </section>
@@ -402,7 +559,10 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
                   <article class="card" style="border-color:var(--amber-border)">
                     <div class="row-between">
                       <strong class="tabular">${escapeHtml(t('orderPrefix', { num: r.numeroPedido }))}</strong>
-                      <strong class="tabular" style="color:#FCD34D">${escapeHtml(formatMoney(r.total, currency))}</strong>
+                      <div style="display:flex;gap:6px;align-items:center">
+                        ${r._pendingSync ? `<span class="badge badge-amber">${escapeHtml(t('pendingSyncBadge'))}</span>` : ''}
+                        <strong class="tabular" style="color:#FCD34D">${escapeHtml(formatMoney(r.total, currency))}</strong>
+                      </div>
                     </div>
                     <div class="text-xs muted mt-2">${escapeHtml(r.clienteNome)} • ${escapeHtml(formatPaymentMethod(r.formaPagamento))}</div>
                   </article>
@@ -448,6 +608,14 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
     if (!root) return;
 
     root.querySelector('[data-retry]')?.addEventListener('click', () => load());
+    root.querySelector('[data-sync-outbox]')?.addEventListener('click', async () => {
+      if (!navigator.onLine) {
+        toast(t('networkError'), 'error');
+        return;
+      }
+      await flushOutbox(true);
+      await load(true);
+    });
 
     root.querySelector('#courier-preview-select')?.addEventListener('change', (e) => {
       previewCourierId = e.target.value;
@@ -455,12 +623,20 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
     });
 
     root.querySelector('[data-toggle-avail]')?.addEventListener('click', (e) => {
+      if (!navigator.onLine) {
+        toast(t('onlineRequiredForStatus'), 'error');
+        return;
+      }
       const next = e.currentTarget.getAttribute('data-toggle-avail') === '1';
       runAction('avail', () => toggleCourierAvailability(next, effectiveCourierId()));
     });
 
     root.querySelectorAll('[data-pickup]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (!navigator.onLine) {
+          toast(t('onlineRequiredForPickup'), 'error');
+          return;
+        }
         const rotaId = btn.getAttribute('data-pickup');
         runAction(`pick-${rotaId}`, () => courierPickup(rotaId, effectiveCourierId()));
       });
@@ -469,14 +645,16 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
     root.querySelectorAll('[data-arrived]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const rotaId = btn.getAttribute('data-arrived');
-        runAction(`arr-${rotaId}`, () => courierArrived(rotaId, effectiveCourierId()));
+        const numeroPedido = btn.getAttribute('data-order-num') || '';
+        runOfflineCapableAction({ action: 'cheguei', rotaId, numeroPedido });
       });
     });
 
     root.querySelectorAll('[data-deliver]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const rotaId = btn.getAttribute('data-deliver');
-        runAction(`del-${rotaId}`, () => courierDeliver(rotaId, effectiveCourierId()));
+        const numeroPedido = btn.getAttribute('data-order-num') || '';
+        runOfflineCapableAction({ action: 'entregar', rotaId, numeroPedido });
       });
     });
   }
@@ -488,6 +666,9 @@ export function createCourierView({ getUser, getSettings, getCurrency, toast }) 
     },
     refresh() {
       return load(true);
+    },
+    syncOffline() {
+      return flushOutbox(true).then(() => load(true));
     },
     rerender() {
       render();

@@ -2,6 +2,8 @@ package com.menupro.mesadigital.ui.delivery
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -32,6 +34,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.data.delivery.COURIER_ACTION_ARRIVED
+import com.menupro.mesadigital.data.delivery.COURIER_ACTION_DELIVERED
+import com.menupro.mesadigital.data.delivery.CourierOfflineSyncManager
+import com.menupro.mesadigital.data.delivery.applyCourierOptimisticOverlay
+import com.menupro.mesadigital.data.local.entity.CourierOutboxEntity
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.CourierDashboardApi
 import com.menupro.mesadigital.network.DeliveryRotaApi
@@ -42,18 +49,28 @@ import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
 
 data class CourierMobileUiState(
     val isLoading: Boolean = false,
     val selectedCourierId: String? = null,
     val dashboard: CourierDashboardApi? = null,
+    val isShowingCachedData: Boolean = false,
+    val cachedAtEpochMs: Long? = null,
+    val pendingOutbox: List<CourierOutboxEntity> = emptyList(),
+    val isSyncingOutbox: Boolean = false,
     val readyAlertMessage: String? = null,
     val confirmingDeliveryRota: DeliveryRotaApi? = null,
     val successMessage: String? = null,
@@ -62,14 +79,35 @@ data class CourierMobileUiState(
 
 @HiltViewModel
 class CourierMobileViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val apiClient: ApiClient,
-    private val realtimeClient: RealtimeClient
+    private val realtimeClient: RealtimeClient,
+    private val syncManager: CourierOfflineSyncManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CourierMobileUiState())
     val uiState: StateFlow<CourierMobileUiState> = _uiState.asStateFlow()
 
+    private var baseDashboard: CourierDashboardApi? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun recomputeDashboard() {
+        val raw = baseDashboard
+        val pending = _uiState.value.pendingOutbox
+        _uiState.value = _uiState.value.copy(
+            dashboard = raw?.let { applyCourierOptimisticOverlay(it, pending) }
+        )
+    }
+
     init {
+        viewModelScope.launch {
+            syncManager.observePendingActions().collect { items ->
+                _uiState.value = _uiState.value.copy(pendingOutbox = items)
+                recomputeDashboard()
+            }
+        }
+        registerNetworkCallback()
         load()
         viewModelScope.launch {
             realtimeClient.events.collect { event ->
@@ -112,25 +150,101 @@ class CourierMobileViewModel @Inject constructor(
         }
     }
 
+    private fun registerNetworkCallback() {
+        runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    syncPendingOutbox(silentIfEmpty = true)
+                }
+            }
+            cm.registerDefaultNetworkCallback(callback)
+            connectivityManager = cm
+            networkCallback = callback
+        }
+    }
+
+    override fun onCleared() {
+        runCatching {
+            networkCallback?.let { connectivityManager?.unregisterNetworkCallback(it) }
+        }
+        networkCallback = null
+        connectivityManager = null
+        super.onCleared()
+    }
+
+    fun syncPendingOutbox(silentIfEmpty: Boolean = false) {
+        viewModelScope.launch {
+            if (_uiState.value.isSyncingOutbox) return@launch
+            if (_uiState.value.pendingOutbox.isEmpty()) {
+                if (!silentIfEmpty) {
+                    load(_uiState.value.selectedCourierId)
+                }
+                return@launch
+            }
+            _uiState.value = _uiState.value.copy(isSyncingOutbox = true)
+            val result = syncManager.flushOutbox()
+            _uiState.value = _uiState.value.copy(isSyncingOutbox = false)
+            if (result.syncedCount > 0) {
+                _uiState.value = _uiState.value.copy(
+                    successMessage = AppLocaleManager.t(
+                        "${result.syncedCount} ação(ões) offline sincronizada(s)!",
+                        "${result.syncedCount} offline action(s) synced!"
+                    )
+                )
+            }
+            load(_uiState.value.selectedCourierId)
+        }
+    }
+
     fun load(courierId: String? = _uiState.value.selectedCourierId) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, selectedCourierId = courierId, error = null)
+            if (_uiState.value.pendingOutbox.isNotEmpty() && !_uiState.value.isSyncingOutbox) {
+                _uiState.value = _uiState.value.copy(isSyncingOutbox = true)
+                val flush = syncManager.flushOutbox()
+                _uiState.value = _uiState.value.copy(isSyncingOutbox = false)
+                if (flush.syncedCount > 0) {
+                    _uiState.value = _uiState.value.copy(
+                        successMessage = AppLocaleManager.t(
+                            "${flush.syncedCount} ação(ões) offline sincronizada(s)!",
+                            "${flush.syncedCount} offline action(s) synced!"
+                        )
+                    )
+                }
+            }
             val resp = apiClient.getCourierDashboard(courierId)
             if (resp.success && resp.data != null) {
                 val resolvedId = courierId ?: resp.data.entregador?.id
+                baseDashboard = resp.data
+                syncManager.saveCachedDashboard(resolvedId, resp.data)
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     selectedCourierId = resolvedId,
-                    dashboard = resp.data
+                    isShowingCachedData = false,
+                    cachedAtEpochMs = null
                 )
+                recomputeDashboard()
             } else {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = resp.error ?: AppLocaleManager.t(
-                        "Erro ao carregar painel do entregador.",
-                        "Failed to load courier dashboard."
+                val cached = syncManager.loadCachedDashboard(courierId)
+                if (cached != null) {
+                    baseDashboard = cached.first
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        isShowingCachedData = true,
+                        cachedAtEpochMs = cached.second,
+                        error = null
                     )
-                )
+                    recomputeDashboard()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = resp.error ?: AppLocaleManager.t(
+                            "Erro ao carregar painel do entregador.",
+                            "Failed to load courier dashboard."
+                        )
+                    )
+                }
             }
         }
     }
@@ -186,18 +300,47 @@ class CourierMobileViewModel @Inject constructor(
     fun markArrived(rotaId: String) {
         viewModelScope.launch {
             val targetId = _uiState.value.selectedCourierId
+            val orderNum = _uiState.value.dashboard?.minhasEntregas?.find { it.id == rotaId }?.numeroPedido ?: 0
+            val idempotencyKey = UUID.randomUUID().toString()
+            val occurredAtIso = Instant.now().toString()
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            val resp = apiClient.markCourierArrived(rotaId, targetId)
-            if (resp.success) {
-                _uiState.value = _uiState.value.copy(
-                    successMessage = resp.message ?: AppLocaleManager.t("Chegada registrada!", "Arrival recorded!")
-                )
-                load(targetId)
-            } else {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = resp.error ?: AppLocaleManager.t("Erro ao registrar chegada.", "Failed to record arrival.")
-                )
+            val result = apiClient.markCourierArrivedDetailed(
+                rotaId = rotaId,
+                entregadorId = targetId,
+                idempotencyKey = idempotencyKey,
+                occurredAt = occurredAtIso
+            )
+            when {
+                result.response.success -> {
+                    _uiState.value = _uiState.value.copy(
+                        successMessage = result.response.message ?: AppLocaleManager.t("Chegada registrada!", "Arrival recorded!")
+                    )
+                    load(targetId)
+                }
+                result.isTransientNetworkError -> {
+                    syncManager.enqueueAction(
+                        rotaId = rotaId,
+                        action = COURIER_ACTION_ARRIVED,
+                        entregadorId = targetId,
+                        numeroPedido = orderNum,
+                        idempotencyKey = idempotencyKey,
+                        occurredAtIso = occurredAtIso
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        isShowingCachedData = true,
+                        successMessage = AppLocaleManager.t(
+                            "Sem sinal — chegada salva offline e será enviada automaticamente.",
+                            "No signal — arrival saved offline and will sync automatically."
+                        )
+                    )
+                }
+                else -> {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = result.response.error ?: AppLocaleManager.t("Erro ao registrar chegada.", "Failed to record arrival.")
+                    )
+                }
             }
         }
     }
@@ -213,18 +356,49 @@ class CourierMobileViewModel @Inject constructor(
     fun confirmDelivered(rotaId: String) {
         viewModelScope.launch {
             val targetId = _uiState.value.selectedCourierId
+            val orderNum = _uiState.value.confirmingDeliveryRota?.numeroPedido
+                ?: _uiState.value.dashboard?.minhasEntregas?.find { it.id == rotaId }?.numeroPedido
+                ?: 0
+            val idempotencyKey = UUID.randomUUID().toString()
+            val occurredAtIso = Instant.now().toString()
             _uiState.value = _uiState.value.copy(isLoading = true, confirmingDeliveryRota = null, error = null)
-            val resp = apiClient.markCourierDelivered(rotaId, targetId)
-            if (resp.success) {
-                _uiState.value = _uiState.value.copy(
-                    successMessage = resp.message ?: AppLocaleManager.t("Entrega confirmada!", "Delivery confirmed!")
-                )
-                load(targetId)
-            } else {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = resp.error ?: AppLocaleManager.t("Erro ao confirmar entrega.", "Failed to confirm delivery.")
-                )
+            val result = apiClient.markCourierDeliveredDetailed(
+                rotaId = rotaId,
+                entregadorId = targetId,
+                idempotencyKey = idempotencyKey,
+                occurredAt = occurredAtIso
+            )
+            when {
+                result.response.success -> {
+                    _uiState.value = _uiState.value.copy(
+                        successMessage = result.response.message ?: AppLocaleManager.t("Entrega confirmada!", "Delivery confirmed!")
+                    )
+                    load(targetId)
+                }
+                result.isTransientNetworkError -> {
+                    syncManager.enqueueAction(
+                        rotaId = rotaId,
+                        action = COURIER_ACTION_DELIVERED,
+                        entregadorId = targetId,
+                        numeroPedido = orderNum,
+                        idempotencyKey = idempotencyKey,
+                        occurredAtIso = occurredAtIso
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        isShowingCachedData = true,
+                        successMessage = AppLocaleManager.t(
+                            "Sem sinal — entrega salva offline e será enviada automaticamente.",
+                            "No signal — delivery saved offline and will sync automatically."
+                        )
+                    )
+                }
+                else -> {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = result.response.error ?: AppLocaleManager.t("Erro ao confirmar entrega.", "Failed to confirm delivery.")
+                    )
+                }
             }
         }
     }
@@ -390,6 +564,7 @@ fun CourierMobileScreen(
                                 currencyFormat = currencyFormat,
                                 snackbarHostState = snackbarHostState,
                                 onRefresh = { viewModel.load() },
+                                onSyncOutbox = { viewModel.syncPendingOutbox() },
                                 onToggleAvailability = { viewModel.toggleAvailability(it) },
                                 onPickup = { viewModel.pickupOrder(it) },
                                 onMarkArrived = { viewModel.markArrived(it) },
@@ -408,6 +583,7 @@ fun CourierMobileScreen(
                     currencyFormat = currencyFormat,
                     snackbarHostState = snackbarHostState,
                     onRefresh = { viewModel.load() },
+                    onSyncOutbox = { viewModel.syncPendingOutbox() },
                     onToggleAvailability = { viewModel.toggleAvailability(it) },
                     onPickup = { viewModel.pickupOrder(it) },
                     onMarkArrived = { viewModel.markArrived(it) },
@@ -480,6 +656,7 @@ private fun CourierPhoneContent(
     currencyFormat: NumberFormat,
     snackbarHostState: SnackbarHostState,
     onRefresh: () -> Unit,
+    onSyncOutbox: () -> Unit,
     onToggleAvailability: (Boolean) -> Unit,
     onPickup: (String) -> Unit,
     onMarkArrived: (String) -> Unit,
@@ -588,6 +765,89 @@ private fun CourierPhoneContent(
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Offline cached route banner
+                    if (uiState.isShowingCachedData) {
+                        item {
+                            val timeText = remember(uiState.cachedAtEpochMs) {
+                                uiState.cachedAtEpochMs?.let {
+                                    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it))
+                                } ?: "--:--"
+                            }
+                            Surface(
+                                color = Color(0xFFFF9800).copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, Color(0xFFFF9800).copy(alpha = 0.55f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.WifiOff, contentDescription = null, tint = Color(0xFFFFCC80), modifier = Modifier.size(18.dp))
+                                    Text(
+                                        t(
+                                            "Modo offline • Última rota salva às $timeText",
+                                            "Offline mode • Cached route from $timeText"
+                                        ),
+                                        color = Color(0xFFFFE0B2),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Pending offline outbox sync banner
+                    if (uiState.pendingOutbox.isNotEmpty()) {
+                        item {
+                            Surface(
+                                color = Color(0xFFF59E0B).copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.65f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.CloudOff, contentDescription = null, tint = Color(0xFFFCD34D), modifier = Modifier.size(18.dp))
+                                        Text(
+                                            t(
+                                                "${uiState.pendingOutbox.size} ação(ões) aguardando sinal — sincronizará automaticamente",
+                                                "${uiState.pendingOutbox.size} offline action(s) queued — will sync automatically"
+                                            ),
+                                            color = Color(0xFFFDE68A),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    OutlinedButton(
+                                        onClick = onSyncOutbox,
+                                        enabled = !uiState.isSyncingOutbox,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFFCD34D))
+                                    ) {
+                                        Text(
+                                            if (uiState.isSyncingOutbox) t("Enviando...", "Syncing...") else t("Sincronizar", "Sync now"),
+                                            color = Color(0xFFFDE68A),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Ready alert banner from Kitchen WebSocket
                     uiState.readyAlertMessage?.let { alert ->
                         item {
@@ -642,6 +902,7 @@ private fun CourierPhoneContent(
                             CourierActiveDeliveryCard(
                                 stopNumber = idx + 1,
                                 rota = rota,
+                                isPendingSync = uiState.pendingOutbox.any { it.rotaId == rota.id },
                                 currencyFormat = currencyFormat,
                                 onOpenMaps = { openMaps(context, rota.enderecoEntrega, onShowInfo) },
                                 onOpenWhatsApp = { openWhatsApp(context, rota.clienteTelefone, rota.clienteNome, rota.numeroPedido, onShowInfo) },
@@ -897,6 +1158,7 @@ private fun CourierQueueStatusCard(
 private fun CourierActiveDeliveryCard(
     stopNumber: Int,
     rota: DeliveryRotaApi,
+    isPendingSync: Boolean = false,
     currencyFormat: NumberFormat,
     onOpenMaps: () -> Unit,
     onOpenWhatsApp: () -> Unit,
@@ -938,6 +1200,17 @@ private fun CourierActiveDeliveryCard(
                             Text(
                                 t("NA PORTA", "AT THE DOOR"),
                                 color = Color(0xFF4DD0E1),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (isPendingSync) {
+                        Surface(color = Color(0xFFF59E0B).copy(alpha = 0.25f), shape = RoundedCornerShape(6.dp)) {
+                            Text(
+                                t("Aguardando sinal", "Pending sync"),
+                                color = Color(0xFFFDE68A),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

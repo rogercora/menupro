@@ -89,6 +89,35 @@ private data class DeliveryMeta(
 
 private val META_REGEX = Regex("\\[DELIVERY_META\\|([^\\]]+)]")
 
+@Serializable
+data class CourierOfflineActionRequest(
+    val idempotencyKey: String? = null,
+    val occurredAt: String? = null
+)
+
+internal enum class CourierTransitionDecision { APPLY, ALREADY_APPLIED, CONFLICT }
+
+internal fun evaluateCourierArrivalTransition(currentStatus: String): CourierTransitionDecision = when (currentStatus) {
+    "saiu_para_entrega" -> CourierTransitionDecision.APPLY
+    "chegou_no_destino", "retornando", "concluida" -> CourierTransitionDecision.ALREADY_APPLIED
+    else -> CourierTransitionDecision.CONFLICT
+}
+
+internal fun evaluateCourierDeliveryTransition(currentStatus: String): CourierTransitionDecision = when (currentStatus) {
+    "saiu_para_entrega", "chegou_no_destino" -> CourierTransitionDecision.APPLY
+    "retornando", "concluida" -> CourierTransitionDecision.ALREADY_APPLIED
+    else -> CourierTransitionDecision.CONFLICT
+}
+
+internal fun resolveOfflineActionInstant(occurredAtRaw: String?, now: Instant = Instant.now()): Instant {
+    val parsed = occurredAtRaw?.trim()?.takeIf { it.isNotBlank() }?.let {
+        runCatching { Instant.parse(it) }.getOrNull()
+    } ?: return now
+    val maxFuture = now.plusSeconds(60)
+    val minPast = now.minusSeconds(86_400)
+    return if (parsed.isAfter(maxFuture) || parsed.isBefore(minPast)) now else parsed
+}
+
 private fun encodeDeliveryMeta(meta: DeliveryMeta, obs: String?): String {
     val parts = mutableListOf(
         "pag_entrega=${meta.pagamentoNaEntrega}",
@@ -1869,38 +1898,60 @@ fun Route.deliveryRoutes() {
                     val requestedCourierId = call.request.queryParameters["entregadorId"]
                     val rotaUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                         ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<Map<String, String>>(success = false, error = "ID inválido."))
+                    val offlineReq = runCatching { call.receiveNullable<CourierOfflineActionRequest>() }.getOrNull()
+                    val actionTime = resolveOfflineActionInstant(offlineReq?.occurredAt)
 
                     try {
                         val outcome = dbQuery {
                             val targetId = resolveTargetCourierId(lojaUuid, userUuid, perfil, requestedCourierId)
-                                ?: return@dbQuery HttpStatusCode.NotFound to "Nenhum entregador vinculado."
+                                ?: return@dbQuery Triple(HttpStatusCode.NotFound, "Nenhum entregador vinculado.", "")
                             val rota = RotasEntrega.selectAll()
                                 .where { (RotasEntrega.id eq rotaUuid) and (RotasEntrega.lojaId eq lojaUuid) }
                                 .singleOrNull()
-                                ?: return@dbQuery HttpStatusCode.NotFound to "Entrega não encontrada."
+                                ?: return@dbQuery Triple(HttpStatusCode.NotFound, "Entrega não encontrada.", "")
                             if (rota[RotasEntrega.entregadorId] != targetId) {
-                                return@dbQuery HttpStatusCode.Forbidden to "Esta entrega não pertence a este entregador."
+                                return@dbQuery Triple(HttpStatusCode.Forbidden, "Esta entrega não pertence a este entregador.", "")
                             }
-                            if (rota[RotasEntrega.status] != "saiu_para_entrega") {
-                                return@dbQuery HttpStatusCode.Conflict to "Não é possível marcar chegada neste status."
+                            val currentStatus = rota[RotasEntrega.status]
+                            when (evaluateCourierArrivalTransition(currentStatus)) {
+                                CourierTransitionDecision.APPLY -> {
+                                    RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
+                                        it[status] = "chegou_no_destino"
+                                        it[horaChegadaDestino] = actionTime
+                                    }
+                                    Triple(HttpStatusCode.OK, "applied", currentStatus)
+                                }
+                                CourierTransitionDecision.ALREADY_APPLIED -> {
+                                    Triple(HttpStatusCode.OK, "idempotent", currentStatus)
+                                }
+                                CourierTransitionDecision.CONFLICT -> {
+                                    Triple(HttpStatusCode.Conflict, "Não é possível marcar chegada neste status.", currentStatus)
+                                }
                             }
-                            val now = Instant.now()
-                            RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
-                                it[status] = "chegou_no_destino"
-                                it[horaChegadaDestino] = now
-                            }
-                            HttpStatusCode.OK to ""
                         }
                         if (outcome.first != HttpStatusCode.OK) {
                             call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second))
                             return@post
                         }
-                        RealtimeHub.broadcast(
-                            lojaId = lojaUuid.toString(),
-                            event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
-                            targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                        val wasIdempotent = outcome.second == "idempotent"
+                        if (!wasIdempotent) {
+                            RealtimeHub.broadcast(
+                                lojaId = lojaUuid.toString(),
+                                event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
+                                targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                            )
+                        }
+                        call.respond(
+                            ApiResponse(
+                                success = true,
+                                data = if (wasIdempotent) {
+                                    mapOf("rotaId" to rotaUuid.toString(), "idempotent" to "true", "status" to outcome.third)
+                                } else {
+                                    mapOf("rotaId" to rotaUuid.toString(), "idempotent" to "false")
+                                },
+                                message = if (wasIdempotent) "Chegada na porta já registrada!" else "Chegada na porta registrada!"
+                            )
                         )
-                        call.respond(ApiResponse(success = true, data = mapOf("rotaId" to rotaUuid.toString()), message = "Chegada na porta registrada!"))
                     } catch (e: Exception) {
                         call.application.log.error("Error marking courier arrived", e)
                         call.respond(HttpStatusCode.InternalServerError, ApiResponse<Map<String, String>>(success = false, error = "Erro ao registrar chegada"))
@@ -1915,89 +1966,108 @@ fun Route.deliveryRoutes() {
                     val requestedCourierId = call.request.queryParameters["entregadorId"]
                     val rotaUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                         ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<Map<String, String>>(success = false, error = "ID inválido."))
+                    val offlineReq = runCatching { call.receiveNullable<CourierOfflineActionRequest>() }.getOrNull()
+                    val actionTime = resolveOfflineActionInstant(offlineReq?.occurredAt)
 
                     try {
                         val outcome = dbQuery {
                             val targetId = resolveTargetCourierId(lojaUuid, userUuid, perfil, requestedCourierId)
-                                ?: return@dbQuery HttpStatusCode.NotFound to Triple("Nenhum entregador vinculado.", false, 0)
+                                ?: return@dbQuery HttpStatusCode.NotFound to listOf("Nenhum entregador vinculado.", "false", "0", "error")
                             val rota = RotasEntrega.selectAll()
                                 .where { (RotasEntrega.id eq rotaUuid) and (RotasEntrega.lojaId eq lojaUuid) }
                                 .singleOrNull()
-                                ?: return@dbQuery HttpStatusCode.NotFound to Triple("Entrega não encontrada.", false, 0)
+                                ?: return@dbQuery HttpStatusCode.NotFound to listOf("Entrega não encontrada.", "false", "0", "error")
                             if (rota[RotasEntrega.entregadorId] != targetId) {
-                                return@dbQuery HttpStatusCode.Forbidden to Triple("Esta entrega não pertence a este entregador.", false, 0)
+                                return@dbQuery HttpStatusCode.Forbidden to listOf("Esta entrega não pertence a este entregador.", "false", "0", "error")
                             }
-                            if (rota[RotasEntrega.status] !in ACTIVE_DELIVERY_STATUSES) {
-                                return@dbQuery HttpStatusCode.Conflict to Triple("Esta entrega já foi finalizada ou não está em rota.", false, 0)
-                            }
+                            val currentStatus = rota[RotasEntrega.status]
+                            when (evaluateCourierDeliveryTransition(currentStatus)) {
+                                CourierTransitionDecision.ALREADY_APPLIED -> {
+                                    val awaiting = currentStatus == "retornando"
+                                    HttpStatusCode.OK to listOf(rota[RotasEntrega.pedidoId].toString(), awaiting.toString(), "0", "idempotent")
+                                }
+                                CourierTransitionDecision.CONFLICT -> {
+                                    HttpStatusCode.Conflict to listOf("Esta entrega já foi finalizada ou não está em rota.", "false", "0", "error")
+                                }
+                                CourierTransitionDecision.APPLY -> {
+                                    val pedId = rota[RotasEntrega.pedidoId]
+                                    val pedRow = Pedidos.selectAll().where { Pedidos.id eq pedId }.single()
+                                    val meta = parseDeliveryMeta(rota[RotasEntrega.observacoes], pedRow[Pedidos.formaPagamento], pedRow[Pedidos.statusPagamento]).first
+                                    val needsSettlement = pedRow[Pedidos.statusPagamento] == "pendente" && meta.pagamentoNaEntrega
 
-                            val pedId = rota[RotasEntrega.pedidoId]
-                            val pedRow = Pedidos.selectAll().where { Pedidos.id eq pedId }.single()
-                            val meta = parseDeliveryMeta(rota[RotasEntrega.observacoes], pedRow[Pedidos.formaPagamento], pedRow[Pedidos.statusPagamento]).first
-                            val needsSettlement = pedRow[Pedidos.statusPagamento] == "pendente" && meta.pagamentoNaEntrega
-                            val now = Instant.now()
-
-                            if (needsSettlement) {
-                                // Option A: Keep waiting for Cashier settlement before returning courier to FIFO queue
-                                RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
-                                    it[status] = "retornando"
-                                    it[horaRetorno] = now
-                                    if (rota[RotasEntrega.horaChegadaDestino] == null) it[horaChegadaDestino] = now
+                                    if (needsSettlement) {
+                                        // Option A: Keep waiting for Cashier settlement before returning courier to FIFO queue
+                                        RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
+                                            it[status] = "retornando"
+                                            it[horaRetorno] = actionTime
+                                            if (rota[RotasEntrega.horaChegadaDestino] == null) it[horaChegadaDestino] = actionTime
+                                        }
+                                        Pedidos.update({ Pedidos.id eq pedId }) {
+                                            it[status] = "entregue"
+                                            it[horaEntregue] = actionTime
+                                        }
+                                    } else {
+                                        RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
+                                            it[status] = "concluida"
+                                            it[horaConclusao] = actionTime
+                                            if (rota[RotasEntrega.horaChegadaDestino] == null) it[horaChegadaDestino] = actionTime
+                                        }
+                                        Pedidos.update({ Pedidos.id eq pedId }) {
+                                            it[status] = "entregue"
+                                            it[horaEntregue] = actionTime
+                                        }
+                                        maybeReturnCourierToQueue(lojaUuid, targetId, actionTime)
+                                    }
+                                    HttpStatusCode.OK to listOf(pedId.toString(), needsSettlement.toString(), pedRow[Pedidos.numeroPedido].toString(), "applied")
                                 }
-                                Pedidos.update({ Pedidos.id eq pedId }) {
-                                    it[status] = "entregue"
-                                    it[horaEntregue] = now
-                                }
-                            } else {
-                                RotasEntrega.update({ RotasEntrega.id eq rotaUuid }) {
-                                    it[status] = "concluida"
-                                    it[horaConclusao] = now
-                                    if (rota[RotasEntrega.horaChegadaDestino] == null) it[horaChegadaDestino] = now
-                                }
-                                Pedidos.update({ Pedidos.id eq pedId }) {
-                                    it[status] = "entregue"
-                                    it[horaEntregue] = now
-                                }
-                                maybeReturnCourierToQueue(lojaUuid, targetId, now)
                             }
-                            HttpStatusCode.OK to Triple(pedId.toString(), needsSettlement, pedRow[Pedidos.numeroPedido])
                         }
 
                         if (outcome.first != HttpStatusCode.OK) {
-                            call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second.first))
+                            call.respond(outcome.first, ApiResponse<Map<String, String>>(success = false, error = outcome.second[0]))
                             return@post
                         }
 
-                        val (pedIdStr, awaitingSettlement, numPedido) = outcome.second
-                        RealtimeHub.broadcast(
-                            lojaId = lojaUuid.toString(),
-                            event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
-                            targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
-                        )
-                        RealtimeHub.broadcast(
-                            lojaId = lojaUuid.toString(),
-                            event = RealtimeEvent(type = "order_status_updated", lojaId = lojaUuid.toString(), payload = mapOf("pedidoId" to pedIdStr, "status" to "entregue"))
-                        )
-                        if (awaitingSettlement) {
+                        val pedIdStr = outcome.second[0]
+                        val awaitingSettlement = outcome.second[1] == "true"
+                        val numPedido = outcome.second[2]
+                        val wasIdempotent = outcome.second[3] == "idempotent"
+
+                        if (!wasIdempotent) {
                             RealtimeHub.broadcast(
                                 lojaId = lojaUuid.toString(),
-                                event = RealtimeEvent(
-                                    type = "delivery_settlement_pending",
-                                    lojaId = lojaUuid.toString(),
-                                    payload = mapOf(
-                                        "rotaId" to rotaUuid.toString(),
-                                        "pedidoId" to pedIdStr,
-                                        "numeroPedido" to numPedido.toString()
-                                    )
-                                ),
+                                event = RealtimeEvent(type = "delivery_updated", lojaId = lojaUuid.toString(), payload = mapOf("rotaId" to rotaUuid.toString())),
                                 targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
                             )
+                            RealtimeHub.broadcast(
+                                lojaId = lojaUuid.toString(),
+                                event = RealtimeEvent(type = "order_status_updated", lojaId = lojaUuid.toString(), payload = mapOf("pedidoId" to pedIdStr, "status" to "entregue"))
+                            )
+                            if (awaitingSettlement) {
+                                RealtimeHub.broadcast(
+                                    lojaId = lojaUuid.toString(),
+                                    event = RealtimeEvent(
+                                        type = "delivery_settlement_pending",
+                                        lojaId = lojaUuid.toString(),
+                                        payload = mapOf(
+                                            "rotaId" to rotaUuid.toString(),
+                                            "pedidoId" to pedIdStr,
+                                            "numeroPedido" to numPedido
+                                        )
+                                    ),
+                                    targetRoles = DELIVERY_STAFF_AND_COURIER_ROLES
+                                )
+                            }
                         }
 
                         call.respond(
                             ApiResponse(
                                 success = true,
-                                data = mapOf("rotaId" to rotaUuid.toString(), "aguardandoAcerto" to awaitingSettlement.toString()),
+                                data = mapOf(
+                                    "rotaId" to rotaUuid.toString(),
+                                    "aguardandoAcerto" to awaitingSettlement.toString(),
+                                    "idempotent" to wasIdempotent.toString()
+                                ),
                                 message = if (awaitingSettlement) {
                                     "Entrega confirmada! Volte ao balcão para acertar o pagamento no Caixa."
                                 } else {

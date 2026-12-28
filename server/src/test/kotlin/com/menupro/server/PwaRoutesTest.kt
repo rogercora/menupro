@@ -70,6 +70,7 @@ class PwaRoutesTest {
             "/app/js/app.js" to "javascript",
             "/app/js/api.js" to "javascript",
             "/app/js/i18n.js" to "javascript",
+            "/app/js/offline-outbox.js" to "javascript",
             "/app/js/views/courier.js" to "javascript",
             "/app/js/views/kitchen.js" to "javascript",
             "/app/js/views/network.js" to "javascript",

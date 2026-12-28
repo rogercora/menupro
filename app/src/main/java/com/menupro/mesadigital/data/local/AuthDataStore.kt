@@ -212,6 +212,10 @@ class AuthDataStore @Inject constructor(
     val userProfile: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[USER_PROFILE_KEY]
     }
+
+    suspend fun getUserId(): String? {
+        return context.dataStore.data.first()[USER_ID_KEY]
+    }
     
     suspend fun getUserProfile(): String? {
         return context.dataStore.data.first()[USER_PROFILE_KEY]

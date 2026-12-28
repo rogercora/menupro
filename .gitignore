@@ -23,3 +23,7 @@ captures/
 .cxx/
 *.apk
 *.ap_
+
+# Private local access notes (never commit to GitHub)
+*.local.md
+ACESSOS_PRIVADOS.local.md

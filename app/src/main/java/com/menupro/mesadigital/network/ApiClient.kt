@@ -27,8 +27,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import timber.log.Timber
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -77,6 +79,8 @@ class ApiClient @Inject constructor(
     fun setAuthToken(token: String?) {
         authToken = token
     }
+
+    fun hasAuthToken(): Boolean = !authToken.isNullOrBlank()
 
     private val refreshClient = HttpClient(OkHttp) {
         install(ContentNegotiation) {
@@ -1362,32 +1366,90 @@ class ApiClient @Inject constructor(
         }
     }
 
-    suspend fun markCourierArrived(rotaId: String, entregadorId: String? = null): ApiResponse<Map<String, String>> {
+    suspend fun markCourierArrivedDetailed(
+        rotaId: String,
+        entregadorId: String? = null,
+        idempotencyKey: String? = null,
+        occurredAt: String? = null
+    ): CourierActionCallResult {
+        return postCourierOfflineAction(
+            path = "/api/delivery/entregador/rotas/$rotaId/cheguei",
+            entregadorId = entregadorId,
+            idempotencyKey = idempotencyKey,
+            occurredAt = occurredAt
+        )
+    }
+
+    suspend fun markCourierDeliveredDetailed(
+        rotaId: String,
+        entregadorId: String? = null,
+        idempotencyKey: String? = null,
+        occurredAt: String? = null
+    ): CourierActionCallResult {
+        return postCourierOfflineAction(
+            path = "/api/delivery/entregador/rotas/$rotaId/entregar",
+            entregadorId = entregadorId,
+            idempotencyKey = idempotencyKey,
+            occurredAt = occurredAt
+        )
+    }
+
+    private suspend fun postCourierOfflineAction(
+        path: String,
+        entregadorId: String?,
+        idempotencyKey: String?,
+        occurredAt: String?
+    ): CourierActionCallResult {
         return try {
-            client.post("$baseUrl/api/delivery/entregador/rotas/$rotaId/cheguei") {
+            val httpResponse = client.post("$baseUrl$path") {
                 contentType(ContentType.Application.Json)
                 addAuthHeader()
                 if (!entregadorId.isNullOrBlank()) {
                     parameter("entregadorId", entregadorId)
                 }
-            }.body()
+                if (!idempotencyKey.isNullOrBlank()) {
+                    header("X-Idempotency-Key", idempotencyKey)
+                }
+                setBody(CourierOfflineActionBody(idempotencyKey = idempotencyKey, occurredAt = occurredAt))
+            }
+            val code = httpResponse.status.value
+            if (code >= 502) {
+                return CourierActionCallResult(
+                    response = ApiResponse(success = false, error = "HTTP $code"),
+                    isTransientNetworkError = true,
+                    httpStatus = code
+                )
+            }
+            val parsed: ApiResponse<Map<String, String>> = httpResponse.body()
+            CourierActionCallResult(
+                response = parsed,
+                isTransientNetworkError = false,
+                httpStatus = code
+            )
+        } catch (e: SerializationException) {
+            CourierActionCallResult(
+                response = ApiResponse(success = false, error = e.message),
+                isTransientNetworkError = false
+            )
+        } catch (e: IOException) {
+            CourierActionCallResult(
+                response = ApiResponse(success = false, error = e.message),
+                isTransientNetworkError = true
+            )
         } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
+            CourierActionCallResult(
+                response = ApiResponse(success = false, error = e.message),
+                isTransientNetworkError = true
+            )
         }
     }
 
+    suspend fun markCourierArrived(rotaId: String, entregadorId: String? = null): ApiResponse<Map<String, String>> {
+        return markCourierArrivedDetailed(rotaId = rotaId, entregadorId = entregadorId).response
+    }
+
     suspend fun markCourierDelivered(rotaId: String, entregadorId: String? = null): ApiResponse<Map<String, String>> {
-        return try {
-            client.post("$baseUrl/api/delivery/entregador/rotas/$rotaId/entregar") {
-                contentType(ContentType.Application.Json)
-                addAuthHeader()
-                if (!entregadorId.isNullOrBlank()) {
-                    parameter("entregadorId", entregadorId)
-                }
-            }.body()
-        } catch (e: Exception) {
-            ApiResponse(success = false, error = e.message)
-        }
+        return markCourierDeliveredDetailed(rotaId = rotaId, entregadorId = entregadorId).response
     }
 
     suspend fun completeDeliveryRoute(
@@ -2502,6 +2564,18 @@ data class DeliveryRotaApi(
     val sugeridoEntregadorId: String? = null,
     val sugeridoEntregadorNome: String? = null,
     val itens: List<DeliveryItemApi> = emptyList()
+)
+
+@Serializable
+data class CourierOfflineActionBody(
+    val idempotencyKey: String? = null,
+    val occurredAt: String? = null
+)
+
+data class CourierActionCallResult(
+    val response: ApiResponse<Map<String, String>>,
+    val isTransientNetworkError: Boolean,
+    val httpStatus: Int? = null
 )
 
 @Serializable

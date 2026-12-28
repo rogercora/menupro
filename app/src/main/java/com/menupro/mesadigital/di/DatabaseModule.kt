@@ -3,6 +3,7 @@ package com.menupro.mesadigital.di
 import android.content.Context
 import androidx.room.Room
 import com.menupro.mesadigital.data.local.MesaDigitalDatabase
+import com.menupro.mesadigital.data.local.dao.CourierOfflineDao
 import com.menupro.mesadigital.data.local.dao.MenuDao
 import dagger.Module
 import dagger.Provides
@@ -31,4 +32,8 @@ object DatabaseModule {
 
     @Provides
     fun provideMenuDao(database: MesaDigitalDatabase): MenuDao = database.menuDao()
+
+    @Provides
+    fun provideCourierOfflineDao(database: MesaDigitalDatabase): CourierOfflineDao =
+        database.courierOfflineDao()
 }

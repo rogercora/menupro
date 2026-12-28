@@ -251,17 +251,56 @@ export async function courierPickup(rotaId, entregadorId) {
   );
 }
 
-export async function courierArrived(rotaId, entregadorId) {
+export function isTransientNetworkError(err) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if (!err) return true;
+  const status = Number(err.status ?? 0);
+  return status === 0 || status >= 502;
+}
+
+export async function courierArrived(rotaId, entregadorId, opts = {}) {
+  const headers = {};
+  if (opts.idempotencyKey) {
+    headers['X-Idempotency-Key'] = opts.idempotencyKey;
+  }
+  const hasBody = Boolean(opts.idempotencyKey || opts.occurredAt);
   return apiRequest(
     `/api/delivery/entregador/rotas/${encodeURIComponent(rotaId)}/cheguei${courierQuery(entregadorId)}`,
-    { method: 'POST' }
+    {
+      method: 'POST',
+      headers,
+      ...(hasBody
+        ? {
+            body: {
+              idempotencyKey: opts.idempotencyKey || null,
+              occurredAt: opts.occurredAt || null,
+            },
+          }
+        : {}),
+    }
   );
 }
 
-export async function courierDeliver(rotaId, entregadorId) {
+export async function courierDeliver(rotaId, entregadorId, opts = {}) {
+  const headers = {};
+  if (opts.idempotencyKey) {
+    headers['X-Idempotency-Key'] = opts.idempotencyKey;
+  }
+  const hasBody = Boolean(opts.idempotencyKey || opts.occurredAt);
   return apiRequest(
     `/api/delivery/entregador/rotas/${encodeURIComponent(rotaId)}/entregar${courierQuery(entregadorId)}`,
-    { method: 'POST' }
+    {
+      method: 'POST',
+      headers,
+      ...(hasBody
+        ? {
+            body: {
+              idempotencyKey: opts.idempotencyKey || null,
+              occurredAt: opts.occurredAt || null,
+            },
+          }
+        : {}),
+    }
   );
 }
 

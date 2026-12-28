@@ -596,7 +596,16 @@ async function boot() {
     updateOfflineBanner();
     if (state.session) {
       realtime?.reconnect();
-      currentView?.refresh?.();
+      if (currentView?.syncOffline) {
+        currentView.syncOffline();
+      } else {
+        currentView?.refresh?.();
+      }
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine && state.session) {
+      currentView?.syncOffline?.();
     }
   });
   window.addEventListener('offline', () => {

@@ -84,6 +84,15 @@ const DICT = {
     total: 'Total',
     noteLabel: 'Obs',
     originPrefix: 'Origem',
+    offlineCachedBanner: 'Modo offline • Última rota salva às {time}',
+    outboxPendingBanner: '{count} ação(ões) aguardando sinal — sincronizará automaticamente',
+    syncNow: 'Sincronizar',
+    syncing: 'Sincronizando...',
+    queuedOfflineToast: 'Sem sinal — ação salva no aparelho e será enviada quando a internet voltar.',
+    syncedOfflineToast: '{count} ação(ões) offline sincronizada(s)!',
+    pendingSyncBadge: 'Aguardando sinal',
+    onlineRequiredForPickup: 'Sem conexão — retirar pedido exige internet para manter a fila justa.',
+    onlineRequiredForStatus: 'Sem conexão — alterar Online/Pausa exige internet.',
 
     // Kitchen KDS
     kdsTitle: 'Cozinha KDS',
@@ -265,6 +274,15 @@ const DICT = {
     total: 'Total',
     noteLabel: 'Note',
     originPrefix: 'Source',
+    offlineCachedBanner: 'Offline mode • Cached route from {time}',
+    outboxPendingBanner: '{count} offline action(s) queued — will sync automatically',
+    syncNow: 'Sync now',
+    syncing: 'Syncing...',
+    queuedOfflineToast: 'No signal — saved offline and will sync when back online.',
+    syncedOfflineToast: '{count} offline action(s) synced!',
+    pendingSyncBadge: 'Pending sync',
+    onlineRequiredForPickup: 'Offline — collecting an order requires internet to keep the queue fair.',
+    onlineRequiredForStatus: 'Offline — changing Online/Paused requires internet.',
 
     // Kitchen KDS
     kdsTitle: 'Kitchen KDS',
