@@ -1,15 +1,20 @@
 package com.menupro.mesadigital.ui.admin
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -24,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -69,7 +75,11 @@ data class AdminOrderDto(
     val horaPedido: String,
     val observacoes: String?,
     val itensResumo: String,
-    val itens: List<AdminOrderItemDto>
+    val itens: List<AdminOrderItemDto>,
+    val motivoCancelamento: String? = null,
+    val canceladoPorNome: String? = null,
+    val canceladoPorPerfil: String? = null,
+    val canceladoEm: String? = null
 )
 
 data class AdminOrderItemDto(
@@ -204,7 +214,11 @@ private fun PedidoApi.toAdminDto(): AdminOrderDto {
         horaPedido = horaPedido,
         observacoes = observacoes,
         itensResumo = resumo,
-        itens = itensDto
+        itens = itensDto,
+        motivoCancelamento = motivoCancelamento,
+        canceladoPorNome = canceladoPorNome,
+        canceladoPorPerfil = canceladoPorPerfil,
+        canceladoEm = canceladoEm
     )
 }
 
@@ -364,7 +378,9 @@ private fun FiltersRow(
         Spacer(modifier = Modifier.height(8.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -422,6 +438,7 @@ private fun OrderRowCard(
     order: AdminOrderDto,
     onClick: () -> Unit
 ) {
+            val isCancelled = order.status.equals("cancelado", ignoreCase = true)
     val statusColor = when (order.status.lowercase()) {
         "pendente" -> Color(0xFFFFA726)
         "preparando", "em_preparo" -> Color(0xFF42A5F5)
@@ -436,8 +453,13 @@ private fun OrderRowCard(
             .fillMaxWidth()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
+        border = if (isCancelled) BorderStroke(1.dp, Color(0xFFE53935).copy(alpha = 0.35f)) else null,
         colors = CardDefaults.cardColors(
-            containerColor = Color.White.copy(alpha = 0.06f)
+            containerColor = if (isCancelled) {
+                Color(0xFFE53935).copy(alpha = 0.08f)
+            } else {
+                Color.White.copy(alpha = 0.06f)
+            }
         )
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -502,6 +524,53 @@ private fun OrderRowCard(
                 )
             }
 
+            if (isCancelled) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val roleLabel = staffRoleLabel(order.canceladoPorPerfil)
+                val actorText = when {
+                    !order.canceladoPorNome.isNullOrBlank() && !roleLabel.isNullOrBlank() ->
+                        "${order.canceladoPorNome} ($roleLabel)"
+                    !order.canceladoPorNome.isNullOrBlank() -> order.canceladoPorNome
+                    !roleLabel.isNullOrBlank() -> roleLabel
+                    else -> null
+                }
+                val metaParts = listOfNotNull(
+                    actorText?.let { t("Cancelado por: $it", "Cancelled by: $it") },
+                    order.canceladoEm?.takeIf { it.isNotBlank() }
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = Color(0xFFE53935).copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(6.dp)
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts.joinToString(" • "),
+                            fontSize = 11.sp,
+                            color = Color(0xFFFFCDD2),
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = t(
+                            "Motivo: ${order.motivoCancelamento?.takeIf { it.isNotBlank() } ?: "Motivo não informado"}",
+                            "Reason: ${order.motivoCancelamento?.takeIf { it.isNotBlank() } ?: "No reason recorded"}"
+                        ),
+                        fontSize = 11.sp,
+                        color = Color(0xFFFF8A80),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             Box(
@@ -540,7 +609,71 @@ private fun OrderDetailsDialog(
             Text(t("Pedido #${order.numeroPedido}", "Order #${order.numeroPedido}"))
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (order.status.equals("cancelado", ignoreCase = true)) {
+                    val roleLabel = staffRoleLabel(order.canceladoPorPerfil)
+                    val actorDisplay = when {
+                        !order.canceladoPorNome.isNullOrBlank() && !roleLabel.isNullOrBlank() ->
+                            "${order.canceladoPorNome} ($roleLabel)"
+                        !order.canceladoPorNome.isNullOrBlank() -> order.canceladoPorNome
+                        !roleLabel.isNullOrBlank() -> roleLabel
+                        else -> t("Não registrado", "Not recorded")
+                    }
+                    Surface(
+                        color = Color(0xFFE53935).copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color(0xFFE53935).copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = Color(0xFFEF5350),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = t("Auditoria de Cancelamento", "Cancellation Audit"),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = Color(0xFFFF8A80)
+                                )
+                            }
+                            Text(
+                                text = t("Cancelado por: $actorDisplay", "Cancelled by: $actorDisplay"),
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                            if (!order.canceladoEm.isNullOrBlank()) {
+                                Text(
+                                    text = t("Data/Hora: ${order.canceladoEm}", "Date & Time: ${order.canceladoEm}"),
+                                    fontSize = 13.sp,
+                                    color = Color.White
+                                )
+                            }
+                            Text(
+                                text = t(
+                                    "Motivo: ${order.motivoCancelamento?.takeIf { it.isNotBlank() } ?: "Não informado"}",
+                                    "Reason: ${order.motivoCancelamento?.takeIf { it.isNotBlank() } ?: "Not provided"}"
+                                ),
+                                fontSize = 13.sp,
+                                color = Color(0xFFFFCDD2),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
                 Text(
                     text = t("Mesa: ${order.mesaNumero ?: "-"}", "Table: ${order.mesaNumero ?: "-"}"),
                     fontWeight = FontWeight.Medium
@@ -662,5 +795,17 @@ private fun orderStatusLabel(status: String): String = when (status.lowercase())
     "entregue" -> t("Entregue", "Delivered")
     "cancelado" -> t("Cancelado", "Cancelled")
     else -> status
+}
+
+@Composable
+private fun staffRoleLabel(perfil: String?): String? = when (perfil?.lowercase()?.trim()) {
+    "admin" -> t("Admin", "Admin")
+    "gerente" -> t("Gerente", "Manager")
+    "caixa" -> t("Caixa", "Till")
+    "garcom" -> t("Garçom", "Waiter")
+    "cheff" -> t("Cozinha", "Kitchen")
+    "entregador" -> t("Entregador", "Courier")
+    "cliente_mesa" -> t("Mesa", "Table")
+    else -> perfil?.takeIf { it.isNotBlank() }
 }
 

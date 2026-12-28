@@ -1655,7 +1655,11 @@ data class PedidoApi(
     val total: Double,
     val horaPedido: String,
     val observacoes: String? = null,
-    val statusPagamento: String = "pendente"
+    val statusPagamento: String = "pendente",
+    val motivoCancelamento: String? = null,
+    val canceladoPorNome: String? = null,
+    val canceladoPorPerfil: String? = null,
+    val canceladoEm: String? = null
 )
 
 @Serializable
@@ -2433,6 +2437,22 @@ data class RelatorioOperacaoApi(
 )
 
 @Serializable
+data class RelatorioCancelamentoApi(
+    val pedidoId: String = "",
+    val numeroPedido: Int = 0,
+    val mesaNumero: Int? = null,
+    val tipo: String = "mesa",
+    val clienteNome: String? = null,
+    val valorTotal: Double = 0.0,
+    val horaPedido: String = "",
+    val motivoCancelamento: String? = null,
+    val canceladoPorNome: String? = null,
+    val canceladoPorPerfil: String? = null,
+    val canceladoEm: String? = null,
+    val isPerdaEvasao: Boolean = false
+)
+
+@Serializable
 data class RelatorioCompletoApi(
     val periodo: String = "hoje",
     val dataInicioLabel: String = "",
@@ -2445,7 +2465,8 @@ data class RelatorioCompletoApi(
     val topProdutos: List<RelatorioProdutoApi> = emptyList(),
     val porCategoria: List<RelatorioCategoriaApi> = emptyList(),
     val equipe: RelatorioEquipeApi = RelatorioEquipeApi(),
-    val operacao: RelatorioOperacaoApi = RelatorioOperacaoApi()
+    val operacao: RelatorioOperacaoApi = RelatorioOperacaoApi(),
+    val cancelamentos: List<RelatorioCancelamentoApi> = emptyList()
 )
 
 // ==================== LOYALTY DTOs ====================

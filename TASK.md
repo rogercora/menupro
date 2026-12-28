@@ -20,8 +20,8 @@ Documento vivo com todas as decisões combinadas e o progresso das 7 etapas do p
 
 ## Próxima Sessão (Ao Retornar)
 
-- [ ] **1. Auditoria de Pedidos Cancelados (`Pedidos (Admin)`):** devolver `motivoCancelamento`, `canceladoPorNome`, `canceladoPorPerfil` e `canceladoEm` em `GET /api/pedidos` (`PedidosRoutes.kt` + `DTOs.kt`, usando o fuso da loja) e exibir o quadro vermelho de cancelamento no card e no modal (`OrdersManagementScreen.kt`, bilíngue PT-BR/EN-GB + rolagem) — opcionalmente incluir também nos Relatórios — e recompilar `app-debug.apk`.
-- [ ] **2. Concluir teste no Galaxy Tab S10 Ultra (Wi-Fi):** validar `curl http://localhost:8080/health` no MacBook, liberar porta `8080` no firewall (`sudo ufw allow 8080/tcp`) se necessário e conectar o tablet em `http://192.168.1.83:8080` (ou `./scripts/start-tunnel.sh`).
+- [x] **1. Auditoria de Pedidos Cancelados (`Pedidos (Admin)` + `Relatórios`):** devolver `motivoCancelamento`, `canceladoPorNome`, `canceladoPorPerfil` e `canceladoEm` em `GET /api/pedidos` (`PedidosRoutes.kt` + `DTOs.kt`) e em `GET /api/relatorios/completo` (`RelatoriosRoutes.kt`, usando o fuso da loja), exibir o quadro vermelho de cancelamento no card/modal de `OrdersManagementScreen.kt` e a seção **Pedidos Cancelados / Cancelled Orders** em `ReportsScreen.kt` (bilíngue PT-BR/EN-GB + rolagem), e recompilar `app-debug.apk`.
+- [x] **2. Concluir teste no Galaxy Tab S10 Ultra (Wi-Fi):** validar `curl http://localhost:8080/health` no MacBook, liberar porta `8080` no firewall (`sudo ufw allow 8080/tcp`) se necessário e conectar o tablet em `http://192.168.1.83:8080` (ou `./scripts/start-tunnel.sh`).
 - [ ] **3. Próximo passo — C: Etapa 6 (Segurança SaaS & Nuvem):** 6A (Supabase RLS, `JWT_SECRET` estrito, rate limit no login, CORS, HTTPS/Keystore release, testes multi-tenant) e 6B (Docker 24h na nuvem + upload de fotos no Supabase Storage).
 
 ---

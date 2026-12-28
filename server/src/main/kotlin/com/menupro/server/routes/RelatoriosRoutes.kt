@@ -1,6 +1,7 @@
 package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
+import com.menupro.server.database.tables.Auditoria
 import com.menupro.server.database.tables.Categorias
 import com.menupro.server.database.tables.Entregadores
 import com.menupro.server.database.tables.FeedbackPedido
@@ -122,6 +123,30 @@ data class RelatorioOperacaoDTO(
 )
 
 @Serializable
+data class RelatorioCancelamentoDTO(
+    val pedidoId: String,
+    val numeroPedido: Int,
+    val mesaNumero: Int? = null,
+    val tipo: String = "mesa",
+    val clienteNome: String? = null,
+    val valorTotal: Double = 0.0,
+    val horaPedido: String = "",
+    val motivoCancelamento: String? = null,
+    val canceladoPorNome: String? = null,
+    val canceladoPorPerfil: String? = null,
+    val canceladoEm: String? = null,
+    val isPerdaEvasao: Boolean = false
+)
+
+private data class ReportCancelAuditEntry(
+    val usuarioNome: String?,
+    val perfilUsuario: String?,
+    val createdAt: Instant,
+    val tipo: String,
+    val descricao: String?
+)
+
+@Serializable
 data class RelatorioCompletoDTO(
     val periodo: String,
     val dataInicioLabel: String,
@@ -134,7 +159,8 @@ data class RelatorioCompletoDTO(
     val topProdutos: List<RelatorioProdutoDTO> = emptyList(),
     val porCategoria: List<RelatorioCategoriaDTO> = emptyList(),
     val equipe: RelatorioEquipeDTO = RelatorioEquipeDTO(),
-    val operacao: RelatorioOperacaoDTO = RelatorioOperacaoDTO()
+    val operacao: RelatorioOperacaoDTO = RelatorioOperacaoDTO(),
+    val cancelamentos: List<RelatorioCancelamentoDTO> = emptyList()
 )
 
 private fun round2(value: Double): Double =
@@ -575,6 +601,68 @@ fun Route.relatoriosRoutes() {
                             round1(periodFeedback.map { it[FeedbackPedido.nota] }.average())
                         } else 0.0
 
+                        // Cancelled orders audit breakdown (batched, no N+1)
+                        val shortDtFmt = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(storeZone)
+                        val recentCancelled = cancelledOrders
+                            .sortedByDescending { it[Pedidos.horaPedido] }
+                            .take(50)
+                        val cancelledIds = recentCancelled.map { it[Pedidos.id].value }
+                        val cancelledByIds = recentCancelled.mapNotNull { it[Pedidos.canceladoPor] }.distinct()
+
+                        val cancelledUsersById = if (cancelledByIds.isNotEmpty()) {
+                            Usuarios.selectAll()
+                                .where { Usuarios.id inList cancelledByIds }
+                                .associate { it[Usuarios.id].value to (it[Usuarios.nome] to it[Usuarios.perfil]) }
+                        } else emptyMap()
+
+                        val cancelAuditByPedidoId = if (cancelledIds.isNotEmpty()) {
+                            Auditoria.selectAll()
+                                .where {
+                                    (Auditoria.lojaId eq lojaUuid) and
+                                        (Auditoria.tabelaAfetada eq "pedidos") and
+                                        (Auditoria.registroId inList cancelledIds)
+                                }
+                                .orderBy(Auditoria.createdAt, SortOrder.DESC)
+                                .mapNotNull { auditRow ->
+                                    val regId = auditRow[Auditoria.registroId] ?: return@mapNotNull null
+                                    regId to ReportCancelAuditEntry(
+                                        usuarioNome = auditRow[Auditoria.usuarioNome],
+                                        perfilUsuario = auditRow[Auditoria.perfilUsuario],
+                                        createdAt = auditRow[Auditoria.createdAt],
+                                        tipo = auditRow[Auditoria.tipo],
+                                        descricao = auditRow[Auditoria.descricao]
+                                    )
+                                }
+                                .groupBy { it.first }
+                                .mapValues { (_, pairs) ->
+                                    val entries = pairs.map { it.second }
+                                    entries.firstOrNull { entry ->
+                                        val desc = entry.descricao?.lowercase().orEmpty()
+                                        desc.contains("cancelado") || desc.contains("baixa de conta")
+                                    } ?: entries.firstOrNull { it.tipo == "alerta" } ?: entries.firstOrNull()
+                                }
+                        } else emptyMap()
+
+                        val cancelamentosList = recentCancelled.map { row ->
+                            val pId = row[Pedidos.id].value
+                            val audit = cancelAuditByPedidoId[pId]
+                            val userInfo = row[Pedidos.canceladoPor]?.let { cancelledUsersById[it] }
+                            RelatorioCancelamentoDTO(
+                                pedidoId = pId.toString(),
+                                numeroPedido = row[Pedidos.numeroPedido],
+                                mesaNumero = row.getOrNull(Mesas.numero),
+                                tipo = row[Pedidos.tipo],
+                                clienteNome = row[Pedidos.clienteNome],
+                                valorTotal = round2(row[Pedidos.valorTotal]),
+                                horaPedido = shortDtFmt.format(row[Pedidos.horaPedido]),
+                                motivoCancelamento = row[Pedidos.motivoCancelamento]?.takeIf { it.isNotBlank() },
+                                canceladoPorNome = audit?.usuarioNome?.takeIf { it.isNotBlank() } ?: userInfo?.first,
+                                canceladoPorPerfil = audit?.perfilUsuario?.takeIf { it.isNotBlank() } ?: userInfo?.second,
+                                canceladoEm = audit?.createdAt?.let { shortDtFmt.format(it) },
+                                isPerdaEvasao = pId in walkoutOrLossIds
+                            )
+                        }
+
                         // Period labels
                         val dataInicioLabel = when {
                             startInstant != null -> dateFmt.format(startInstant)
@@ -636,7 +724,8 @@ fun Route.relatoriosRoutes() {
                                 avaliacoesTotal = periodFeedback.size,
                                 avaliacoesMedia = fbMedia,
                                 avaliacoesDistribuicao = fbDist
-                            )
+                            ),
+                            cancelamentos = cancelamentosList
                         )
                     }
 

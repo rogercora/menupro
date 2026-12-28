@@ -1,5 +1,6 @@
 package com.menupro.mesadigital.ui.admin
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -27,6 +28,7 @@ import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.network.RelatorioBreakdownApi
+import com.menupro.mesadigital.network.RelatorioCancelamentoApi
 import com.menupro.mesadigital.network.RelatorioCategoriaApi
 import com.menupro.mesadigital.network.RelatorioCompletoApi
 import com.menupro.mesadigital.network.RelatorioEquipeApi
@@ -585,6 +587,136 @@ private fun OverviewTab(report: RelatorioCompletoApi) {
                     DailyTrendBars(report.evolucaoDiaria)
                 }
             }
+        }
+
+        // Cancelled Orders Audit
+        item {
+            SectionCard(
+                title = t(
+                    "Pedidos Cancelados (${report.resumo.pedidosCancelados})",
+                    "Cancelled Orders (${report.resumo.pedidosCancelados})"
+                ),
+                icon = Icons.Default.Cancel
+            ) {
+                if (report.cancelamentos.isEmpty()) {
+                    EmptySectionHint(
+                        t(
+                            "Nenhum pedido cancelado no período.",
+                            "No cancelled orders in this period."
+                        )
+                    )
+                } else {
+                    report.cancelamentos.forEachIndexed { idx, item ->
+                        CancelledOrderAuditRow(item)
+                        if (idx < report.cancelamentos.lastIndex) Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CancelledOrderAuditRow(item: RelatorioCancelamentoApi) {
+    val originLabel = when {
+        item.mesaNumero != null -> t("Mesa ${item.mesaNumero}", "Table ${item.mesaNumero}")
+        item.tipo.equals("delivery", ignoreCase = true) -> "Delivery"
+        item.tipo.equals("para_levar", ignoreCase = true) -> t("Para Levar", "Takeaway")
+        else -> t("Balcão", "Counter")
+    }
+    val roleLabel = when (item.canceladoPorPerfil?.lowercase()?.trim()) {
+        "admin" -> "Admin"
+        "gerente" -> t("Gerente", "Manager")
+        "caixa" -> t("Caixa", "Till")
+        "garcom" -> t("Garçom", "Waiter")
+        "cheff" -> t("Cozinha", "Kitchen")
+        "entregador" -> t("Entregador", "Courier")
+        else -> item.canceladoPorPerfil?.takeIf { it.isNotBlank() }
+    }
+    val actorDisplay = when {
+        !item.canceladoPorNome.isNullOrBlank() && !roleLabel.isNullOrBlank() ->
+            "${item.canceladoPorNome} ($roleLabel)"
+        !item.canceladoPorNome.isNullOrBlank() -> item.canceladoPorNome
+        !roleLabel.isNullOrBlank() -> roleLabel
+        else -> t("Não registrado", "Not recorded")
+    }
+    val actorMeta = buildString {
+        append(t("Cancelado por: $actorDisplay", "Cancelled by: $actorDisplay"))
+        if (!item.canceladoEm.isNullOrBlank()) {
+            append(" • ${item.canceladoEm}")
+        }
+    }
+    val reasonText = item.motivoCancelamento?.takeIf { it.isNotBlank() }
+        ?: t("Não informado", "Not provided")
+
+    Surface(
+        color = RedAlert.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, RedAlert.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "#${item.numeroPedido} • $originLabel",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+                    if (item.isPerdaEvasao) {
+                        Box(
+                            modifier = Modifier
+                                .background(RedAlert.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = t("PERDA / EVASÃO", "WALKOUT LOSS"),
+                                color = Color(0xFFFF8A80),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = formatMoney(item.valorTotal),
+                        color = RedAlert,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    if (item.horaPedido.isNotBlank()) {
+                        Text(
+                            text = item.horaPedido,
+                            color = Color.Gray,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+            Text(
+                text = actorMeta,
+                color = Color.LightGray,
+                fontSize = 12.sp
+            )
+            Text(
+                text = t("Motivo: $reasonText", "Reason: $reasonText"),
+                color = Color(0xFFFFCDD2),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }

@@ -8,6 +8,7 @@ import com.menupro.server.database.tables.Pagamentos
 import com.menupro.server.database.tables.Pedidos
 import com.menupro.server.database.tables.PontosCliente
 import com.menupro.server.database.tables.Produtos
+import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.models.*
 import com.menupro.server.plugins.RealtimeEvent
 import com.menupro.server.plugins.RealtimeHub
@@ -44,6 +45,14 @@ private data class CreatedOrderPayload(
     val tipoPedido: String,
     val awaitingTill: Boolean,
     val loyalty: LoyaltyAccrualResult? = null
+)
+
+private data class CancelAuditEntry(
+    val usuarioNome: String?,
+    val perfilUsuario: String?,
+    val createdAt: Instant,
+    val tipo: String,
+    val descricao: String?
 )
 
 private data class ComputedOrderItem(
@@ -549,11 +558,57 @@ fun Route.pedidosRoutes() {
                             emptyMap()
                         }
 
-                        val formatter = DateTimeFormatter.ofPattern("HH:mm")
-                            .withZone(ZoneId.systemDefault())
+                        val storeZone = loadStoreZone(lojaUuid)
+                        val formatter = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+                            .withZone(storeZone)
+
+                        val cancelledRows = rows.filter { it[Pedidos.status] == "cancelado" }
+                        val cancelledPedidoIds = cancelledRows.map { it[Pedidos.id].value }
+                        val cancelledByIds = cancelledRows.mapNotNull { it[Pedidos.canceladoPor] }.distinct()
+
+                        val cancelledUsersById = if (cancelledByIds.isNotEmpty()) {
+                            Usuarios.selectAll()
+                                .where { Usuarios.id inList cancelledByIds }
+                                .associate { it[Usuarios.id].value to (it[Usuarios.nome] to it[Usuarios.perfil]) }
+                        } else {
+                            emptyMap()
+                        }
+
+                        val cancelAuditByPedidoId = if (cancelledPedidoIds.isNotEmpty()) {
+                            Auditoria.selectAll()
+                                .where {
+                                    (Auditoria.lojaId eq lojaUuid) and
+                                        (Auditoria.tabelaAfetada eq "pedidos") and
+                                        (Auditoria.registroId inList cancelledPedidoIds)
+                                }
+                                .orderBy(Auditoria.createdAt, SortOrder.DESC)
+                                .mapNotNull { auditRow ->
+                                    val regId = auditRow[Auditoria.registroId] ?: return@mapNotNull null
+                                    regId to CancelAuditEntry(
+                                        usuarioNome = auditRow[Auditoria.usuarioNome],
+                                        perfilUsuario = auditRow[Auditoria.perfilUsuario],
+                                        createdAt = auditRow[Auditoria.createdAt],
+                                        tipo = auditRow[Auditoria.tipo],
+                                        descricao = auditRow[Auditoria.descricao]
+                                    )
+                                }
+                                .groupBy { it.first }
+                                .mapValues { (_, pairs) ->
+                                    val entries = pairs.map { it.second }
+                                    entries.firstOrNull { entry ->
+                                        val desc = entry.descricao?.lowercase().orEmpty()
+                                        desc.contains("cancelado") || desc.contains("baixa de conta")
+                                    } ?: entries.firstOrNull { it.tipo == "alerta" } ?: entries.firstOrNull()
+                                }
+                        } else {
+                            emptyMap()
+                        }
 
                         rows.map { row ->
                             val pedidoId = row[Pedidos.id].value
+                            val isCancelled = row[Pedidos.status] == "cancelado"
+                            val cancelAudit = if (isCancelled) cancelAuditByPedidoId[pedidoId] else null
+                            val cancelUser = if (isCancelled) row[Pedidos.canceladoPor]?.let { cancelledUsersById[it] } else null
                             val itens = itemsByPedido[pedidoId].orEmpty().map { itemRow ->
                                 val parsedVariacoes = runCatching {
                                     wsOrderJson.decodeFromString<List<VariacaoSelecionadaDTO>>(
@@ -585,7 +640,17 @@ fun Route.pedidosRoutes() {
                                 total = row[Pedidos.valorTotal].toDouble(),
                                 horaPedido = formatter.format(row[Pedidos.horaPedido]),
                                 observacoes = row[Pedidos.observacoesGerais],
-                                statusPagamento = row[Pedidos.statusPagamento]
+                                statusPagamento = row[Pedidos.statusPagamento],
+                                motivoCancelamento = if (isCancelled) row[Pedidos.motivoCancelamento]?.takeIf { it.isNotBlank() } else null,
+                                canceladoPorNome = if (isCancelled) {
+                                    cancelAudit?.usuarioNome?.takeIf { it.isNotBlank() } ?: cancelUser?.first
+                                } else null,
+                                canceladoPorPerfil = if (isCancelled) {
+                                    cancelAudit?.perfilUsuario?.takeIf { it.isNotBlank() } ?: cancelUser?.second
+                                } else null,
+                                canceladoEm = if (isCancelled) {
+                                    cancelAudit?.createdAt?.let { formatter.format(it) }
+                                } else null
                             )
                         }
                     }

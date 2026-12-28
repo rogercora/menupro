@@ -112,7 +112,11 @@ data class PedidoDTO(
     val total: Double,
     val horaPedido: String,
     val observacoes: String? = null,
-    val statusPagamento: String = "pendente"
+    val statusPagamento: String = "pendente",
+    val motivoCancelamento: String? = null,
+    val canceladoPorNome: String? = null,
+    val canceladoPorPerfil: String? = null,
+    val canceladoEm: String? = null
 )
 
 @Serializable
