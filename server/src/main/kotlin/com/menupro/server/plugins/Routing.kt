@@ -14,6 +14,7 @@ import com.menupro.server.routes.mesasRoutes
 import com.menupro.server.routes.networkOwnerRoutes
 import com.menupro.server.routes.pedidosRoutes
 import com.menupro.server.routes.produtosRoutes
+import com.menupro.server.routes.pwaRoutes
 import com.menupro.server.routes.relatoriosRoutes
 import com.menupro.server.routes.reservasRoutes
 import com.menupro.server.routes.segurancaRoutes
@@ -34,6 +35,9 @@ fun Application.configureRouting() {
         get("/health") {
             call.respond(mapOf("status" to "ok", "version" to "1.0.0"))
         }
+
+        // Surgical Mobile & KDS PWA (/app/)
+        pwaRoutes()
 
         // Realtime WebSocket (/ws)
         realtimeRoutes()

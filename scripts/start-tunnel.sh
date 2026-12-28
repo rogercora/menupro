@@ -27,7 +27,8 @@ if ! command -v cloudflared >/dev/null 2>&1; then
 fi
 
 echo "Iniciando túnel HTTPS gratuito para http://localhost:${PORT} ..."
-echo "Copie a URL https://*.trycloudflare.com exibida abaixo para API_BASE_URL no local.properties."
+echo "Android APK: copie a URL https://*.trycloudflare.com para API_BASE_URL no local.properties."
+echo "iPhone / iPad PWA: abra https://<seu-tunel>.trycloudflare.com/app no Safari e toque em Compartilhar -> Adicionar à Tela de Início."
 echo "Pressione Ctrl+C para encerrar o túnel."
 echo ""
 
