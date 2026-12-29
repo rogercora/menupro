@@ -404,7 +404,7 @@ private fun TransactionCard(
     val (methodLabel, methodColor) = when (tx.forma) {
         "pix", "pix_online" -> AppLocaleManager.paymentMethodLabel("pix", appLocale.isEnglish) to Color(0xFF00BCD4)
         "cartao_credito" -> AppLocaleManager.paymentMethodLabel("credito", appLocale.isEnglish) to Color(0xFF2196F3)
-        "cartao_debito" -> AppLocaleManager.paymentMethodLabel("debito", appLocale.isEnglish) to Color(0xFF9C27B0)
+        "cartao_debito" -> AppLocaleManager.paymentMethodLabel("debito", appLocale.isEnglish) to Color(0xFF0288D1)
         "dinheiro" -> AppLocaleManager.paymentMethodLabel("dinheiro", appLocale.isEnglish) to Color(0xFF4CAF50)
         "voucher" -> AppLocaleManager.paymentMethodLabel("voucher", appLocale.isEnglish) to Color(0xFFFF9800)
         else -> AppLocaleManager.paymentMethodLabel(tx.forma, appLocale.isEnglish) to Color.Gray

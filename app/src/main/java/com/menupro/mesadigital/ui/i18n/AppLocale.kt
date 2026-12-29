@@ -133,9 +133,18 @@ object AppLocaleManager {
     fun paymentMethodLabel(code: String, isEnglish: Boolean = current.isEnglish): String =
         when (code.trim().lowercase()) {
             "pix" -> "PIX"
-            "dinheiro" -> if (isEnglish) "Cash" else "Dinheiro"
-            "credito" -> if (isEnglish) "Credit Card" else "Cartão de Crédito"
-            "debito" -> if (isEnglish) "Debit Card" else "Cartão de Débito"
+            "dinheiro", "cash" -> if (isEnglish) "Cash" else "Dinheiro"
+            "card", "chip_pin" -> if (isEnglish) "Card (Chip & Pin)" else "Cartão"
+            "credito", "cartao_credito" -> when {
+                current.isUk -> "Card"
+                isEnglish -> "Credit Card"
+                else -> "Cartão de Crédito"
+            }
+            "debito", "cartao_debito" -> when {
+                current.isUk -> "Card"
+                isEnglish -> "Debit Card"
+                else -> "Cartão de Débito"
+            }
             "voucher" -> "Voucher"
             else -> code.replaceFirstChar { it.uppercase() }
         }

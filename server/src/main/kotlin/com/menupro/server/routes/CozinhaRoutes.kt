@@ -87,22 +87,25 @@ fun Route.cozinhaRoutes() {
                             .where { ItensPedido.pedidoId inList pedidoIds }
                             .groupBy { it[ItensPedido.pedidoId] }
 
-                        pedidoRows.map { pedidoRow ->
+                        pedidoRows.mapNotNull { pedidoRow ->
                             val pedidoId = pedidoRow[Pedidos.id].value
-                            val items = itemsByPedido[pedidoId].orEmpty().map { itemRow ->
-                                val parsedVariacoes = runCatching {
-                                    kitchenJson.decodeFromString<List<VariacaoSelecionadaDTO>>(
-                                        itemRow[ItensPedido.variacoesJson]
+                            val items = itemsByPedido[pedidoId].orEmpty()
+                                .filter { it[ItensPedido.enviarCozinha] }
+                                .map { itemRow ->
+                                    val parsedVariacoes = runCatching {
+                                        kitchenJson.decodeFromString<List<VariacaoSelecionadaDTO>>(
+                                            itemRow[ItensPedido.variacoesJson]
+                                        )
+                                    }.getOrDefault(emptyList())
+                                    KitchenOrderItemDTO(
+                                        id = itemRow[ItensPedido.id].toString(),
+                                        nomeProduto = itemRow[ItensPedido.nomeProduto],
+                                        quantidade = itemRow[ItensPedido.quantidade],
+                                        observacao = itemRow[ItensPedido.observacaoItem],
+                                        variacoes = parsedVariacoes
                                     )
-                                }.getOrDefault(emptyList())
-                                KitchenOrderItemDTO(
-                                    id = itemRow[ItensPedido.id].toString(),
-                                    nomeProduto = itemRow[ItensPedido.nomeProduto],
-                                    quantidade = itemRow[ItensPedido.quantidade],
-                                    observacao = itemRow[ItensPedido.observacaoItem],
-                                    variacoes = parsedVariacoes
-                                )
-                            }
+                                }
+                            if (items.isEmpty()) return@mapNotNull null
 
                             KitchenOrderDTO(
                                 id = pedidoId.toString(),
@@ -265,13 +268,31 @@ fun Route.cozinhaRoutes() {
 
                 try {
                     val stats = dbQuery {
-                        val activeRows = Pedidos
+                        val candidateRows = Pedidos
                             .selectAll()
                             .where {
                                 (Pedidos.lojaId eq lojaUuid) and
                                     (Pedidos.status inList KITCHEN_QUEUE_STATUSES)
                             }
                             .toList()
+                            .filterNot { row ->
+                                row[Pedidos.statusPagamento] != "pago" &&
+                                    row[Pedidos.observacoesGerais]?.contains(TOTEM_AWAITING_PAYMENT_TAG) == true
+                            }
+
+                        val activeRows = if (candidateRows.isEmpty()) {
+                            emptyList()
+                        } else {
+                            val candidateIds = candidateRows.map { it[Pedidos.id].value }
+                            val kitchenOrderIds = ItensPedido.selectAll()
+                                .where {
+                                    (ItensPedido.pedidoId inList candidateIds) and
+                                        (ItensPedido.enviarCozinha eq true)
+                                }
+                                .map { it[ItensPedido.pedidoId] }
+                                .toSet()
+                            candidateRows.filter { it[Pedidos.id].value in kitchenOrderIds }
+                        }
 
                         val pendingCount = activeRows.count { it[Pedidos.status] == "pendente" }
                         val preparingCount = activeRows.count { it[Pedidos.status] == "em_preparo" }

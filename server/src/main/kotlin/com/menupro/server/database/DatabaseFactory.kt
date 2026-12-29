@@ -538,6 +538,24 @@ object DatabaseFactory {
             }
             conn.commit()
 
+            // Step 9: Quick Till shortcuts, optional barcode, KDS routing per product/order item
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS codigo_barras VARCHAR(64)")
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS atalho_caixa BOOLEAN NOT NULL DEFAULT false")
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS cor_botao_caixa VARCHAR(16)")
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS ordem_caixa INTEGER NOT NULL DEFAULT 0")
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS enviar_cozinha BOOLEAN NOT NULL DEFAULT true")
+                stmt.execute(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_produtos_loja_codigo_barras
+                    ON produtos(loja_id, codigo_barras)
+                    WHERE codigo_barras IS NOT NULL AND ativo = true
+                    """.trimIndent()
+                )
+                stmt.execute("ALTER TABLE itens_pedido ADD COLUMN IF NOT EXISTS enviar_cozinha BOOLEAN NOT NULL DEFAULT true")
+            }
+            conn.commit()
+
             val rlsTables = listOf(
                 "organizacoes", "lojas", "usuarios", "mesas", "clientes_mesa", "categorias", "produtos",
                 "variacoes", "opcoes_variacao", "pedidos", "itens_pedido", "fila_cozinha",

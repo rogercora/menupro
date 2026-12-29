@@ -48,6 +48,11 @@ data class ProdutoDTO(
     val tempoPreparoEstimado: Int? = null,
     val disponivel: Boolean = true,
     val destaque: Boolean = false,
+    val codigoBarras: String? = null,
+    val atalhoCaixa: Boolean = false,
+    val corBotaoCaixa: String? = null,
+    val ordemCaixa: Int = 0,
+    val enviarCozinha: Boolean = true,
     val variacoes: List<VariacaoDTO> = emptyList()
 )
 
@@ -62,13 +67,22 @@ data class MesaDTO(
 
 @Serializable
 data class ItemPedidoDTO(
-    val produtoId: String,
+    val produtoId: String = "",
     val nomeProduto: String,
     val quantidade: Int,
     val precoUnitario: Double,
     val precoTotal: Double,
     val observacao: String? = null,
-    val variacoes: List<VariacaoSelecionadaDTO> = emptyList()
+    val variacoes: List<VariacaoSelecionadaDTO> = emptyList(),
+    val itemAvulso: Boolean = false,
+    val enviarCozinha: Boolean? = null
+)
+
+@Serializable
+data class QuickTillPaymentDTO(
+    val forma: String,
+    val valor: Double,
+    val observacao: String? = null
 )
 
 @Serializable
@@ -95,7 +109,9 @@ data class CriarPedidoRequest(
     val fluxoTotem: Boolean = false,
     val pagamentoTotem: String? = null,
     val formaPagamentoTotem: String? = null,
-    val fidelidadeCodigo: String? = null
+    val fidelidadeCodigo: String? = null,
+    val fluxoCaixaRapido: Boolean = false,
+    val pagamentosBalcao: List<QuickTillPaymentDTO> = emptyList()
 )
 
 @Serializable

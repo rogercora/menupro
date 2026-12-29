@@ -8,11 +8,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -48,6 +50,16 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
+val TILL_TILE_PALETTE = listOf(
+    "#C62828", "#D84315", "#EF6C00", "#F9A825",
+    "#2E7D32", "#00838F", "#0277BD", "#546E7A"
+)
+
+private fun parseTileColor(hex: String?, fallback: Color = Color(0xFFFF6B35)): Color {
+    if (hex.isNullOrBlank()) return fallback
+    return runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
+}
+
 data class ProductDto(
     val id: String = "",
     val nome: String = "",
@@ -60,6 +72,11 @@ data class ProductDto(
     val disponivel: Boolean = true,
     val ativo: Boolean = true,
     val destaque: Boolean = false,
+    val codigoBarras: String = "",
+    val atalhoCaixa: Boolean = false,
+    val corBotaoCaixa: String? = null,
+    val ordemCaixa: Int = 0,
+    val enviarCozinha: Boolean = true,
     val variacoesCount: Int = 0
 )
 
@@ -117,6 +134,11 @@ class ProductsViewModel @Inject constructor(
                             disponivel = p.disponivel,
                             ativo = true,
                             destaque = p.destaque,
+                            codigoBarras = p.codigoBarras ?: "",
+                            atalhoCaixa = p.atalhoCaixa,
+                            corBotaoCaixa = p.corBotaoCaixa,
+                            ordemCaixa = p.ordemCaixa,
+                            enviarCozinha = p.enviarCozinha,
                             variacoesCount = p.variacoes.size
                         )
                     } ?: emptyList()
@@ -132,7 +154,7 @@ class ProductsViewModel @Inject constructor(
                     products = products,
                     categories = categories,
                     isLoading = false,
-                    error = if (!productsResponse.success) productsResponse.message else null
+                    error = if (!productsResponse.success) (productsResponse.error ?: productsResponse.message) else null
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
@@ -161,17 +183,32 @@ class ProductsViewModel @Inject constructor(
     
     fun createProduct(
         nome: String, descricao: String, preco: Double, categoriaId: String,
-        imagemUrl: String, tempoPreparo: Int, destaque: Boolean
+        imagemUrl: String, tempoPreparo: Int, destaque: Boolean,
+        codigoBarras: String, atalhoCaixa: Boolean, corBotaoCaixa: String?,
+        ordemCaixa: Int, enviarCozinha: Boolean
     ) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
-                val response = apiClient.createProduct(nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque)
+                val response = apiClient.createProduct(
+                    nome = nome,
+                    descricao = descricao,
+                    preco = preco,
+                    categoriaId = categoriaId,
+                    imagemUrl = imagemUrl,
+                    tempoPreparo = tempoPreparo,
+                    destaque = destaque,
+                    codigoBarras = codigoBarras,
+                    atalhoCaixa = atalhoCaixa,
+                    corBotaoCaixa = corBotaoCaixa,
+                    ordemCaixa = ordemCaixa,
+                    enviarCozinha = enviarCozinha
+                )
                 if (response.success) {
                     hideAddDialog()
                     loadData()
                 } else {
-                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                    _uiState.value = _uiState.value.copy(error = response.error ?: response.message, isLoading = false)
                 }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
@@ -181,17 +218,35 @@ class ProductsViewModel @Inject constructor(
     
     fun updateProduct(
         id: String, nome: String, descricao: String, preco: Double, categoriaId: String,
-        imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean
+        imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean,
+        codigoBarras: String, atalhoCaixa: Boolean, corBotaoCaixa: String?,
+        ordemCaixa: Int, enviarCozinha: Boolean
     ) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
-                val response = apiClient.updateProduct(id, nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, disponivel, ativo, destaque)
+                val response = apiClient.updateProduct(
+                    id = id,
+                    nome = nome,
+                    descricao = descricao,
+                    preco = preco,
+                    categoriaId = categoriaId,
+                    imagemUrl = imagemUrl,
+                    tempoPreparo = tempoPreparo,
+                    disponivel = disponivel,
+                    ativo = ativo,
+                    destaque = destaque,
+                    codigoBarras = codigoBarras,
+                    atalhoCaixa = atalhoCaixa,
+                    corBotaoCaixa = corBotaoCaixa,
+                    ordemCaixa = ordemCaixa,
+                    enviarCozinha = enviarCozinha
+                )
                 if (response.success) {
                     hideEditDialog()
                     loadData()
                 } else {
-                    _uiState.value = _uiState.value.copy(error = response.message, isLoading = false)
+                    _uiState.value = _uiState.value.copy(error = response.error ?: response.message, isLoading = false)
                 }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(error = e.message, isLoading = false)
@@ -493,8 +548,11 @@ fun ProductsManagementScreen(
             onUploadUri = { ctx, uri, prev, onOk -> viewModel.uploadProductImageFromUri(ctx, uri, prev, onOk) },
             onUploadBitmap = { bmp, prev, onOk -> viewModel.uploadProductImageFromBitmap(bmp, prev, onOk) },
             onDismiss = { viewModel.hideAddDialog() },
-            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque ->
-                viewModel.createProduct(nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque)
+            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque, codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha ->
+                viewModel.createProduct(
+                    nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque,
+                    codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha
+                )
             }
         )
     }
@@ -508,10 +566,11 @@ fun ProductsManagementScreen(
             onUploadUri = { ctx, uri, prev, onOk -> viewModel.uploadProductImageFromUri(ctx, uri, prev, onOk) },
             onUploadBitmap = { bmp, prev, onOk -> viewModel.uploadProductImageFromBitmap(bmp, prev, onOk) },
             onDismiss = { viewModel.hideEditDialog() },
-            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, disponivel, ativo, destaque ->
+            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, disponivel, ativo, destaque, codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha ->
                 viewModel.updateProduct(
                     uiState.selectedProduct!!.id, nome, descricao, preco, categoriaId,
-                    imagemUrl, tempoPreparo, disponivel, ativo, destaque
+                    imagemUrl, tempoPreparo, disponivel, ativo, destaque,
+                    codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha
                 )
             }
         )
@@ -636,6 +695,47 @@ private fun ProductCard(
                                 .background(Color(0xFF2196F3).copy(alpha = 0.18f), RoundedCornerShape(4.dp))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
+                    }
+                }
+                if (product.codigoBarras.isNotBlank() || product.atalhoCaixa || !product.enviarCozinha) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (product.atalhoCaixa) {
+                            val tileColor = parseTileColor(product.corBotaoCaixa)
+                            Text(
+                                text = t("Caixa Rápido", "Quick Till"),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .background(tileColor.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        if (!product.enviarCozinha) {
+                            Text(
+                                text = t("Só Balcão", "Counter Only"),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF4DD0E1),
+                                modifier = Modifier
+                                    .background(Color(0xFF00838F).copy(alpha = 0.28f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        if (product.codigoBarras.isNotBlank()) {
+                            Text(
+                                text = product.codigoBarras,
+                                fontSize = 10.sp,
+                                color = Color.White.copy(alpha = 0.78f),
+                                modifier = Modifier
+                                    .background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
                 if (!product.disponivel || !product.ativo) {
@@ -866,6 +966,122 @@ private fun ProductImagePickerSection(
     }
 }
 
+@Composable
+private fun ProductQuickTillFields(
+    codigoBarras: String,
+    onCodigoBarrasChange: (String) -> Unit,
+    enviarCozinha: Boolean,
+    onEnviarCozinhaChange: (Boolean) -> Unit,
+    atalhoCaixa: Boolean,
+    onAtalhoCaixaChange: (Boolean) -> Unit,
+    corBotaoCaixa: String?,
+    onCorBotaoCaixaChange: (String?) -> Unit,
+    ordemCaixa: String,
+    onOrdemCaixaChange: (String) -> Unit,
+    textFieldColors: TextFieldColors,
+    switchColors: SwitchColors
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+        Text(
+            text = t("Caixa Rápido & Cozinha", "Quick Till & Kitchen"),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFFFFB74D)
+        )
+        OutlinedTextField(
+            value = codigoBarras,
+            onValueChange = { onCodigoBarrasChange(it.filter { ch -> ch.code >= 32 }.take(64)) },
+            label = { Text(t("Código de Barras (opcional)", "Barcode (optional)")) },
+            singleLine = true,
+            leadingIcon = {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color.White.copy(alpha = 0.7f))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = textFieldColors
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(t("Enviar para Cozinha (KDS)", "Send to Kitchen (KDS)"), color = Color.White, fontSize = 14.sp)
+                Text(
+                    t("Desligue para bebidas prontas e itens de balcão", "Turn off for retail drinks & counter items"),
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 11.sp
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(checked = enviarCozinha, onCheckedChange = onEnviarCozinhaChange, colors = switchColors)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(t("Mostrar na Tela Rápida do Caixa", "Show on Quick Till"), color = Color.White, fontSize = 14.sp)
+                Text(
+                    t("Cria um botão de toque rápido no balcão", "Adds a quick-tap button on the Till"),
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 11.sp
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(checked = atalhoCaixa, onCheckedChange = onAtalhoCaixaChange, colors = switchColors)
+        }
+        if (atalhoCaixa) {
+            Text(
+                t("Cor do Botão no Caixa", "Till Button Colour"),
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.75f)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TILL_TILE_PALETTE.forEach { hex ->
+                    val swatch = parseTileColor(hex)
+                    val selected = corBotaoCaixa.equals(hex, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(
+                                width = if (selected) 2.5.dp else 1.dp,
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                shape = CircleShape
+                            )
+                            .clickable { onCorBotaoCaixaChange(hex) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = ordemCaixa,
+                onValueChange = { onOrdemCaixaChange(it.filter { c -> c.isDigit() }) },
+                label = { Text(t("Ordem no Caixa Rápido", "Quick Till Order")) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = textFieldColors
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddProductDialog(
@@ -875,7 +1091,12 @@ private fun AddProductDialog(
     onUploadUri: (Context, Uri, String?, (String, Int) -> Unit) -> Unit,
     onUploadBitmap: (Bitmap, String?, (String, Int) -> Unit) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (nome: String, descricao: String, preco: Double, categoriaId: String, imagemUrl: String, tempoPreparo: Int, destaque: Boolean) -> Unit
+    onConfirm: (
+        nome: String, descricao: String, preco: Double, categoriaId: String,
+        imagemUrl: String, tempoPreparo: Int, destaque: Boolean,
+        codigoBarras: String, atalhoCaixa: Boolean, corBotaoCaixa: String?,
+        ordemCaixa: Int, enviarCozinha: Boolean
+    ) -> Unit
 ) {
     var nome by remember { mutableStateOf("") }
     var descricao by remember { mutableStateOf("") }
@@ -885,6 +1106,11 @@ private fun AddProductDialog(
     var lastSizeKb by remember { mutableStateOf<Int?>(null) }
     var tempoPreparo by remember { mutableStateOf("15") }
     var destaque by remember { mutableStateOf(false) }
+    var codigoBarras by remember { mutableStateOf("") }
+    var atalhoCaixa by remember { mutableStateOf(false) }
+    var corBotaoCaixa by remember { mutableStateOf<String?>(TILL_TILE_PALETTE.first()) }
+    var ordemCaixa by remember { mutableStateOf("0") }
+    var enviarCozinha by remember { mutableStateOf(true) }
     var expanded by remember { mutableStateOf(false) }
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
@@ -895,6 +1121,10 @@ private fun AddProductDialog(
         focusedLabelColor = Color(0xFFFF6B35),
         unfocusedLabelColor = Color.Gray,
         cursorColor = Color(0xFFFF6B35)
+    )
+    val switchColors = SwitchDefaults.colors(
+        checkedThumbColor = Color.White,
+        checkedTrackColor = Color(0xFFFF6B35)
     )
     
     AlertDialog(
@@ -982,12 +1212,23 @@ private fun AddProductDialog(
                     Switch(
                         checked = destaque, 
                         onCheckedChange = { destaque = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFFFF6B35)
-                        )
+                        colors = switchColors
                     )
                 }
+                ProductQuickTillFields(
+                    codigoBarras = codigoBarras,
+                    onCodigoBarrasChange = { codigoBarras = it },
+                    enviarCozinha = enviarCozinha,
+                    onEnviarCozinhaChange = { enviarCozinha = it },
+                    atalhoCaixa = atalhoCaixa,
+                    onAtalhoCaixaChange = { atalhoCaixa = it },
+                    corBotaoCaixa = corBotaoCaixa,
+                    onCorBotaoCaixaChange = { corBotaoCaixa = it },
+                    ordemCaixa = ordemCaixa,
+                    onOrdemCaixaChange = { ordemCaixa = it },
+                    textFieldColors = textFieldColors,
+                    switchColors = switchColors
+                )
             }
         },
         confirmButton = {
@@ -998,7 +1239,12 @@ private fun AddProductDialog(
                         preco.toDoubleOrNull() ?: 0.0,
                         categoriaId, imagemUrl,
                         tempoPreparo.toIntOrNull() ?: 15,
-                        destaque
+                        destaque,
+                        codigoBarras,
+                        atalhoCaixa,
+                        if (atalhoCaixa) corBotaoCaixa else null,
+                        ordemCaixa.toIntOrNull() ?: 0,
+                        enviarCozinha
                     )
                 },
                 enabled = nome.isNotBlank() && preco.isNotBlank() && categoriaId.isNotBlank() && !isUploadingImage,
@@ -1025,7 +1271,12 @@ private fun EditProductDialog(
     onUploadUri: (Context, Uri, String?, (String, Int) -> Unit) -> Unit,
     onUploadBitmap: (Bitmap, String?, (String, Int) -> Unit) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (nome: String, descricao: String, preco: Double, categoriaId: String, imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean) -> Unit
+    onConfirm: (
+        nome: String, descricao: String, preco: Double, categoriaId: String,
+        imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean,
+        codigoBarras: String, atalhoCaixa: Boolean, corBotaoCaixa: String?,
+        ordemCaixa: Int, enviarCozinha: Boolean
+    ) -> Unit
 ) {
     var nome by remember { mutableStateOf(product.nome) }
     var descricao by remember { mutableStateOf(product.descricao) }
@@ -1037,6 +1288,11 @@ private fun EditProductDialog(
     var disponivel by remember { mutableStateOf(product.disponivel) }
     var ativo by remember { mutableStateOf(product.ativo) }
     var destaque by remember { mutableStateOf(product.destaque) }
+    var codigoBarras by remember { mutableStateOf(product.codigoBarras) }
+    var atalhoCaixa by remember { mutableStateOf(product.atalhoCaixa) }
+    var corBotaoCaixa by remember { mutableStateOf<String?>(product.corBotaoCaixa ?: TILL_TILE_PALETTE.first()) }
+    var ordemCaixa by remember { mutableStateOf(product.ordemCaixa.toString()) }
+    var enviarCozinha by remember { mutableStateOf(product.enviarCozinha) }
     var expanded by remember { mutableStateOf(false) }
     
     val textFieldColors = OutlinedTextFieldDefaults.colors(
@@ -1148,6 +1404,20 @@ private fun EditProductDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(checked = destaque, onCheckedChange = { destaque = it }, colors = switchColors)
                 }
+                ProductQuickTillFields(
+                    codigoBarras = codigoBarras,
+                    onCodigoBarrasChange = { codigoBarras = it },
+                    enviarCozinha = enviarCozinha,
+                    onEnviarCozinhaChange = { enviarCozinha = it },
+                    atalhoCaixa = atalhoCaixa,
+                    onAtalhoCaixaChange = { atalhoCaixa = it },
+                    corBotaoCaixa = corBotaoCaixa,
+                    onCorBotaoCaixaChange = { corBotaoCaixa = it },
+                    ordemCaixa = ordemCaixa,
+                    onOrdemCaixaChange = { ordemCaixa = it },
+                    textFieldColors = textFieldColors,
+                    switchColors = switchColors
+                )
             }
         },
         confirmButton = {
@@ -1158,7 +1428,12 @@ private fun EditProductDialog(
                         preco.toDoubleOrNull() ?: product.preco,
                         categoriaId, imagemUrl,
                         tempoPreparo.toIntOrNull() ?: product.tempoPreparo,
-                        disponivel, ativo, destaque
+                        disponivel, ativo, destaque,
+                        codigoBarras,
+                        atalhoCaixa,
+                        if (atalhoCaixa) corBotaoCaixa else null,
+                        ordemCaixa.toIntOrNull() ?: 0,
+                        enviarCozinha
                     )
                 },
                 enabled = nome.isNotBlank() && preco.isNotBlank() && !isUploadingImage,

@@ -672,7 +672,12 @@ class ApiClient @Inject constructor(
     
     suspend fun createProduct(
         nome: String, descricao: String, preco: Double, categoriaId: String,
-        imagemUrl: String, tempoPreparo: Int, destaque: Boolean
+        imagemUrl: String, tempoPreparo: Int, destaque: Boolean,
+        codigoBarras: String? = null,
+        atalhoCaixa: Boolean = false,
+        corBotaoCaixa: String? = null,
+        ordemCaixa: Int = 0,
+        enviarCozinha: Boolean = true
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Creating product: $nome")
@@ -683,7 +688,12 @@ class ApiClient @Inject constructor(
                 categoriaId = categoriaId,
                 imagemUrl = imagemUrl,
                 tempoPreparoEstimado = tempoPreparo,
-                destaque = destaque
+                destaque = destaque,
+                codigoBarras = codigoBarras?.trim()?.takeIf { it.isNotEmpty() },
+                atalhoCaixa = atalhoCaixa,
+                corBotaoCaixa = corBotaoCaixa?.trim()?.takeIf { it.isNotEmpty() },
+                ordemCaixa = ordemCaixa,
+                enviarCozinha = enviarCozinha
             )
             val response = client.post("$baseUrl/api/produtos") {
                 contentType(ContentType.Application.Json)
@@ -703,7 +713,12 @@ class ApiClient @Inject constructor(
     
     suspend fun updateProduct(
         id: String, nome: String, descricao: String, preco: Double, categoriaId: String,
-        imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean
+        imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean,
+        codigoBarras: String? = null,
+        atalhoCaixa: Boolean = false,
+        corBotaoCaixa: String? = null,
+        ordemCaixa: Int = 0,
+        enviarCozinha: Boolean = true
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Updating product: $id")
@@ -716,7 +731,12 @@ class ApiClient @Inject constructor(
                 tempoPreparoEstimado = tempoPreparo,
                 disponivel = disponivel,
                 ativo = ativo,
-                destaque = destaque
+                destaque = destaque,
+                codigoBarras = codigoBarras?.trim()?.takeIf { it.isNotEmpty() },
+                atalhoCaixa = atalhoCaixa,
+                corBotaoCaixa = corBotaoCaixa?.trim()?.takeIf { it.isNotEmpty() },
+                ordemCaixa = ordemCaixa,
+                enviarCozinha = enviarCozinha
             )
             val response = client.put("$baseUrl/api/produtos/$id") {
                 contentType(ContentType.Application.Json)
@@ -731,6 +751,51 @@ class ApiClient @Inject constructor(
         } catch (e: Exception) {
             Timber.e(e, "Error updating product")
             ApiResponse(success = false, error = "Erro ao atualizar: ${e.message}")
+        }
+    }
+
+    suspend fun patchProductTillShortcut(
+        id: String,
+        atalhoCaixa: Boolean? = null,
+        corBotaoCaixa: String? = null,
+        ordemCaixa: Int? = null,
+        enviarCozinha: Boolean? = null
+    ): ApiResponse<Map<String, String>> {
+        return try {
+            val response = client.patch("$baseUrl/api/produtos/$id/caixa-atalho") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(
+                    PatchProductTillShortcutBody(
+                        atalhoCaixa = atalhoCaixa,
+                        corBotaoCaixa = corBotaoCaixa,
+                        ordemCaixa = ordemCaixa,
+                        enviarCozinha = enviarCozinha
+                    )
+                )
+            }
+            response.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout updating quick till shortcut")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
+        } catch (e: Exception) {
+            Timber.e(e, "Error updating quick till shortcut")
+            ApiResponse(success = false, error = "Erro ao atualizar atalho: ${e.message}")
+        }
+    }
+
+    suspend fun getProductByBarcode(barcode: String): ApiResponse<ProdutoApi> {
+        return try {
+            val encoded = barcode.trim().encodeURLPathPart()
+            client.get("$baseUrl/api/produtos/codigo-barras/$encoded") {
+                addAuthHeader()
+            }.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout looking up barcode")
+            ApiResponse(success = false, error = "Tempo esgotado. Servidor não respondeu.")
+        } catch (e: Exception) {
+            Timber.e(e, "Error looking up barcode")
+            ApiResponse(success = false, error = "Erro ao buscar código de barras: ${e.message}")
         }
     }
     
@@ -1869,7 +1934,19 @@ data class ProdutoApi(
     val tempoPreparoEstimado: Int? = null,
     val disponivel: Boolean = true,
     val destaque: Boolean = false,
+    val codigoBarras: String? = null,
+    val atalhoCaixa: Boolean = false,
+    val corBotaoCaixa: String? = null,
+    val ordemCaixa: Int = 0,
+    val enviarCozinha: Boolean = true,
     val variacoes: List<VariacaoApi> = emptyList()
+)
+
+@Serializable
+data class QuickTillPaymentRequest(
+    val forma: String,
+    val valor: Double,
+    val observacao: String? = null
 )
 
 @Serializable
@@ -1888,18 +1965,22 @@ data class CriarPedidoRequest(
     val fluxoTotem: Boolean = false,
     val pagamentoTotem: String? = null,
     val formaPagamentoTotem: String? = null,
-    val fidelidadeCodigo: String? = null
+    val fidelidadeCodigo: String? = null,
+    val fluxoCaixaRapido: Boolean = false,
+    val pagamentosBalcao: List<QuickTillPaymentRequest> = emptyList()
 )
 
 @Serializable
 data class ItemPedidoRequest(
-    val produtoId: String,
+    val produtoId: String = "",
     val nomeProduto: String,
     val quantidade: Int,
     val precoUnitario: Double,
     val precoTotal: Double,
     val observacao: String? = null,
-    val variacoes: List<VariacaoRequest> = emptyList()
+    val variacoes: List<VariacaoRequest> = emptyList(),
+    val itemAvulso: Boolean = false,
+    val enviarCozinha: Boolean? = null
 )
 
 @Serializable
@@ -2134,7 +2215,12 @@ data class CreateProductRequestBody(
     val categoriaId: String? = null,
     val imagemUrl: String? = null,
     val tempoPreparoEstimado: Int? = null,
-    val destaque: Boolean = false
+    val destaque: Boolean = false,
+    val codigoBarras: String? = null,
+    val atalhoCaixa: Boolean = false,
+    val corBotaoCaixa: String? = null,
+    val ordemCaixa: Int = 0,
+    val enviarCozinha: Boolean = true
 )
 
 @Serializable
@@ -2147,7 +2233,20 @@ data class UpdateProductRequestBody(
     val tempoPreparoEstimado: Int? = null,
     val disponivel: Boolean = true,
     val ativo: Boolean = true,
-    val destaque: Boolean = false
+    val destaque: Boolean = false,
+    val codigoBarras: String? = null,
+    val atalhoCaixa: Boolean = false,
+    val corBotaoCaixa: String? = null,
+    val ordemCaixa: Int = 0,
+    val enviarCozinha: Boolean = true
+)
+
+@Serializable
+data class PatchProductTillShortcutBody(
+    val atalhoCaixa: Boolean? = null,
+    val corBotaoCaixa: String? = null,
+    val ordemCaixa: Int? = null,
+    val enviarCozinha: Boolean? = null
 )
 
 @Serializable

@@ -38,12 +38,36 @@ internal const val TOTEM_PAID_TAG = "[TOTEM_PAGO]"
 private val VALID_ORDER_STATUSES = setOf("pendente", "em_preparo", "pronto", "em_entrega", "entregue", "cancelado")
 private val wsOrderJson = Json { ignoreUnknownKeys = true }
 
+internal fun resolveOrderItemKitchenRouting(
+    isOpenItem: Boolean,
+    catalogSendToKitchen: Boolean,
+    requestedSendToKitchen: Boolean?
+): Boolean = if (isOpenItem) requestedSendToKitchen ?: false else catalogSendToKitchen
+
+internal fun normalizeQuickTillPaymentMethod(raw: String, pais: String): String {
+    return when (raw.trim().lowercase()) {
+        "dinheiro", "cash" -> "dinheiro"
+        "credito", "cartao_credito" -> "cartao_credito"
+        "debito", "cartao_debito", "card", "chip_pin" -> "cartao_debito"
+        "voucher" -> "voucher"
+        "pix" -> {
+            if (pais.equals("UK", ignoreCase = true)) {
+                throw IllegalArgumentException("PIX is not available for UK stores")
+            }
+            "pix"
+        }
+        else -> throw IllegalArgumentException("Forma de pagamento inválida: $raw")
+    }
+}
+
 private data class CreatedOrderPayload(
     val pedidoId: UUID,
     val numeroPedido: Int,
     val total: BigDecimal,
     val tipoPedido: String,
     val awaitingTill: Boolean,
+    val hasKitchenItems: Boolean,
+    val quickTillPaid: Boolean = false,
     val loyalty: LoyaltyAccrualResult? = null
 )
 
@@ -56,7 +80,7 @@ private data class CancelAuditEntry(
 )
 
 private data class ComputedOrderItem(
-    val produtoId: UUID,
+    val produtoId: UUID?,
     val nomeProduto: String,
     val quantidade: Int,
     val variacoesJson: String,
@@ -64,7 +88,8 @@ private data class ComputedOrderItem(
     val precoAdicional: BigDecimal,
     val precoUnitarioFinal: BigDecimal,
     val precoTotal: BigDecimal,
-    val observacao: String?
+    val observacao: String?,
+    val enviarCozinha: Boolean
 )
 
 fun Route.pedidosRoutes() {
@@ -95,11 +120,26 @@ fun Route.pedidosRoutes() {
                         return@post
                     }
 
-                    val produtoUuids = request.itens.mapNotNull {
+                    val isQuickTill = request.fluxoCaixaRapido
+                    val hasOpenItems = request.itens.any { it.itemAvulso }
+                    val canUseQuickTill = principal.getPerfil() in setOf("caixa", "gerente", "admin")
+                    if ((isQuickTill || hasOpenItems) && !canUseQuickTill) {
+                        call.respond(
+                            HttpStatusCode.Forbidden,
+                            ApiResponse<Map<String, String>>(
+                                success = false,
+                                error = "Apenas Caixa, Gerente ou Admin podem usar venda rápida ou item avulso"
+                            )
+                        )
+                        return@post
+                    }
+
+                    val regularItems = request.itens.filterNot { it.itemAvulso }
+                    val produtoUuids = regularItems.mapNotNull {
                         runCatching { UUID.fromString(it.produtoId) }.getOrNull()
                     }.distinct()
 
-                    if (produtoUuids.size != request.itens.map { it.produtoId }.distinct().size) {
+                    if (produtoUuids.size != regularItems.map { it.produtoId }.distinct().size) {
                         call.respond(
                             HttpStatusCode.BadRequest,
                             ApiResponse<Map<String, String>>(success = false, error = "Um ou mais produtoId são inválidos")
@@ -108,15 +148,20 @@ fun Route.pedidosRoutes() {
                     }
 
                     val isTotem = request.fluxoTotem
-                    val normalizedTipo = if (isTotem && request.tipoPedido.trim().lowercase() == "para_levar") "para_levar" else "mesa"
+                    val normalizedTipo = when {
+                        isQuickTill && request.tipoPedido.trim().lowercase() == "mesa" -> "mesa"
+                        isQuickTill -> "para_levar"
+                        isTotem && request.tipoPedido.trim().lowercase() == "para_levar" -> "para_levar"
+                        else -> "mesa"
+                    }
                     val origemPedido = when {
-                        isTotem -> "balcao"
+                        isTotem || isQuickTill -> "balcao"
                         principal.getPerfil() == "garcom" -> "tablet_garcom"
                         else -> "tablet_mesa"
                     }
                     val totemPayMode = request.pagamentoTotem?.trim()?.lowercase() ?: "pagar_no_caixa"
                     val isTotemPaidNow = isTotem && totemPayMode == "pago_totem"
-                    val canApplyDiscount = principal.getPerfil() in setOf("caixa", "gerente", "admin")
+                    val canApplyDiscount = canUseQuickTill
                     val creatorUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
 
                     val result = dbQuery {
@@ -136,7 +181,7 @@ fun Route.pedidosRoutes() {
 
                         // Resolve mesaId within store (only for dine-in / Eat In)
                         val mesaRow = when {
-                            isTotem && normalizedTipo == "para_levar" -> null
+                            (isTotem || isQuickTill) && normalizedTipo == "para_levar" -> null
                             request.mesaNumero != null -> Mesas.selectAll()
                                 .where { (Mesas.lojaId eq lojaUuid) and (Mesas.numero eq request.mesaNumero) }
                                 .singleOrNull()
@@ -155,19 +200,58 @@ fun Route.pedidosRoutes() {
                         val resolvedMesaNumero = mesaRow?.get(Mesas.numero)
 
                         // Batch-load real products from database to prevent price tampering
-                        val produtosMap = Produtos.selectAll()
-                            .where {
-                                (Produtos.lojaId eq lojaUuid) and
-                                    (Produtos.id inList produtoUuids) and
-                                    (Produtos.ativo eq true)
-                            }
-                            .associateBy { it[Produtos.id].value }
+                        val produtosMap = if (produtoUuids.isNotEmpty()) {
+                            Produtos.selectAll()
+                                .where {
+                                    (Produtos.lojaId eq lojaUuid) and
+                                        (Produtos.id inList produtoUuids) and
+                                        (Produtos.ativo eq true)
+                                }
+                                .associateBy { it[Produtos.id].value }
+                        } else {
+                            emptyMap()
+                        }
 
                         // Batch-load variations and options to validate required groups and prevent price tampering
-                        val variacoesMap = loadVariacoesByProduto(produtoUuids)
+                        val variacoesMap = if (produtoUuids.isNotEmpty()) {
+                            loadVariacoesByProduto(produtoUuids)
+                        } else {
+                            emptyMap()
+                        }
 
                         val computedItems = mutableListOf<ComputedOrderItem>()
                         for (item in request.itens) {
+                            if (item.itemAvulso) {
+                                if (item.precoUnitario <= 0.0 || item.precoUnitario > 50000.0 || item.precoUnitario.isNaN()) {
+                                    return@dbQuery Result.failure<CreatedOrderPayload>(
+                                        IllegalArgumentException("Valor inválido para item avulso")
+                                    )
+                                }
+                                val unitFinal = BigDecimal.valueOf(item.precoUnitario).setScale(2, RoundingMode.HALF_UP)
+                                val lineTotal = (unitFinal * BigDecimal.valueOf(item.quantidade.toLong()))
+                                    .setScale(2, RoundingMode.HALF_UP)
+                                val openName = item.nomeProduto.trim().ifBlank {
+                                    if (storeSettings.pais.equals("UK", ignoreCase = true)) "Open Item" else "Item Avulso"
+                                }
+                                computedItems += ComputedOrderItem(
+                                    produtoId = null,
+                                    nomeProduto = openName,
+                                    quantidade = item.quantidade,
+                                    variacoesJson = "[]",
+                                    precoUnitarioBase = unitFinal,
+                                    precoAdicional = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                                    precoUnitarioFinal = unitFinal,
+                                    precoTotal = lineTotal,
+                                    observacao = item.observacao?.takeIf { it.isNotBlank() },
+                                    enviarCozinha = resolveOrderItemKitchenRouting(
+                                        isOpenItem = true,
+                                        catalogSendToKitchen = false,
+                                        requestedSendToKitchen = item.enviarCozinha
+                                    )
+                                )
+                                continue
+                            }
+
                             val prodUuid = UUID.fromString(item.produtoId)
                             val prodRow = produtosMap[prodUuid]
                                 ?: return@dbQuery Result.failure<CreatedOrderPayload>(
@@ -243,7 +327,12 @@ fun Route.pedidosRoutes() {
                                 precoAdicional = unitAdd,
                                 precoUnitarioFinal = unitFinal,
                                 precoTotal = lineTotal,
-                                observacao = item.observacao?.takeIf { it.isNotBlank() }
+                                observacao = item.observacao?.takeIf { it.isNotBlank() },
+                                enviarCozinha = resolveOrderItemKitchenRouting(
+                                    isOpenItem = false,
+                                    catalogSendToKitchen = prodRow[Produtos.enviarCozinha],
+                                    requestedSendToKitchen = null
+                                )
                             )
                         }
 
@@ -263,6 +352,29 @@ fun Route.pedidosRoutes() {
                             BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
                         }
                         val total = (subtotal - desconto + taxaServico).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                        val hasKitchenItems = computedItems.any { it.enviarCozinha }
+
+                        val validatedQuickPayments = mutableListOf<Triple<String, BigDecimal, String?>>()
+                        if (isQuickTill && request.pagamentosBalcao.isNotEmpty()) {
+                            for (p in request.pagamentosBalcao) {
+                                if (p.valor <= 0.0 || p.valor.isNaN()) {
+                                    return@dbQuery Result.failure<CreatedOrderPayload>(
+                                        IllegalArgumentException("Valor de pagamento inválido")
+                                    )
+                                }
+                                val normalizedMethod = try {
+                                    normalizeQuickTillPaymentMethod(p.forma, storeSettings.pais)
+                                } catch (e: IllegalArgumentException) {
+                                    return@dbQuery Result.failure<CreatedOrderPayload>(e)
+                                }
+                                val amountBd = BigDecimal.valueOf(p.valor).setScale(2, RoundingMode.HALF_UP)
+                                validatedQuickPayments += Triple(normalizedMethod, amountBd, p.observacao?.trim()?.takeIf { it.isNotBlank() })
+                            }
+                        }
+                        val quickTillPaidSum = validatedQuickPayments.fold(BigDecimal.ZERO) { acc, p -> acc + p.second }
+                        val isQuickTillFullyPaid = isQuickTill && validatedQuickPayments.isNotEmpty() &&
+                            quickTillPaidSum >= total && total >= BigDecimal.ZERO
+                        val primaryQuickMethod = validatedQuickPayments.firstOrNull()?.first
 
                         val newPedidoId = UUID.randomUUID()
                         val now = Instant.now()
@@ -280,6 +392,12 @@ fun Route.pedidosRoutes() {
                             else -> baseObs
                         }
 
+                        val initialOrderStatus = if (isQuickTill && isQuickTillFullyPaid && !hasKitchenItems) {
+                            "entregue"
+                        } else {
+                            "pendente"
+                        }
+
                         val insertedPedido = Pedidos.insert {
                             it[id] = newPedidoId
                             it[lojaId] = lojaUuid
@@ -288,6 +406,8 @@ fun Route.pedidosRoutes() {
                             it[mesaId] = resolvedMesaId
                             it[clienteNome] = request.clienteNome.trim().ifBlank {
                                 when {
+                                    isQuickTill && normalizedTipo == "para_levar" ->
+                                        if (storeSettings.pais.equals("UK", ignoreCase = true)) "Counter" else "Balcão"
                                     isTotem && normalizedTipo == "para_levar" -> "Takeaway"
                                     resolvedMesaNumero != null -> "Mesa $resolvedMesaNumero"
                                     request.mesaNumero != null -> "Table ${request.mesaNumero}"
@@ -296,16 +416,22 @@ fun Route.pedidosRoutes() {
                                 }
                             }
                             it[clienteTelefone] = request.clienteTelefone?.takeIf { t -> t.isNotBlank() }
-                            it[status] = "pendente"
+                            it[status] = initialOrderStatus
                             it[horaPedido] = now
+                            if (initialOrderStatus == "entregue") {
+                                it[horaEntregue] = now
+                            }
                             it[subtotalItens] = subtotal
                             it[descontoValor] = desconto
                             it[taxaServicoValor] = taxaServico
                             it[valorTotal] = total
                             it[observacoesGerais] = finalObs
-                            it[statusPagamento] = if (isTotemPaidNow) "pago" else "pendente"
+                            it[statusPagamento] = if (isTotemPaidNow || isQuickTillFullyPaid) "pago" else "pendente"
                             if (isTotemPaidNow) {
                                 it[formaPagamento] = formaTotem
+                                it[pagoEm] = now
+                            } else if (isQuickTillFullyPaid) {
+                                it[formaPagamento] = primaryQuickMethod
                                 it[pagoEm] = now
                             }
                             if (!isTotem && principal.getPerfil() != "cliente_mesa") {
@@ -329,8 +455,29 @@ fun Route.pedidosRoutes() {
                                 it[precoUnitarioFinal] = ci.precoUnitarioFinal
                                 it[precoTotal] = ci.precoTotal
                                 it[observacaoItem] = ci.observacao
-                                it[statusItem] = "pendente"
+                                it[enviarCozinha] = ci.enviarCozinha
+                                it[statusItem] = if (isQuickTill && !ci.enviarCozinha) "entregue" else "pendente"
                                 it[createdAt] = now
+                            }
+                        }
+
+                        if (isQuickTill && validatedQuickPayments.isNotEmpty()) {
+                            validatedQuickPayments.forEach { (formaPag, amountBd, obsPag) ->
+                                Pagamentos.insert {
+                                    it[id] = UUID.randomUUID()
+                                    it[lojaId] = lojaUuid
+                                    it[pedidoId] = newPedidoId
+                                    it[nomePagador] = obsPag ?: request.clienteNome.trim().takeIf { n -> n.isNotBlank() }
+                                    it[forma] = formaPag
+                                    it[valor] = amountBd
+                                    it[gorjetaIncluida] = BigDecimal.ZERO
+                                    it[valorTotalCobrado] = amountBd
+                                    it[status] = "confirmado"
+                                    it[caixaResponsavelId] = creatorUuid
+                                    it[horaSolicitacao] = now
+                                    it[horaConfirmacao] = now
+                                    it[createdAt] = now
+                                }
                             }
                         }
 
@@ -379,8 +526,8 @@ fun Route.pedidosRoutes() {
                             }
                         }
 
-                        // Table tent numbers in Totem mode do NOT lock waiter table status
-                        if (!isTotem && resolvedMesaId != null) {
+                        // Table tent numbers in Totem mode and counter Quick Till do NOT lock waiter table status
+                        if (!isTotem && !isQuickTill && resolvedMesaId != null) {
                             Mesas.update({ (Mesas.id eq resolvedMesaId) and (Mesas.lojaId eq lojaUuid) }) {
                                 it[status] = "ocupada"
                             }
@@ -393,6 +540,8 @@ fun Route.pedidosRoutes() {
                                 total = total,
                                 tipoPedido = normalizedTipo,
                                 awaitingTill = isTotem && !isTotemPaidNow,
+                                hasKitchenItems = hasKitchenItems,
+                                quickTillPaid = isQuickTillFullyPaid,
                                 loyalty = loyaltyAccrual
                             )
                         )
@@ -421,20 +570,22 @@ fun Route.pedidosRoutes() {
                             )
                         )
                     } else {
-                        RealtimeHub.broadcast(
-                            lojaId = lojaUuid.toString(),
-                            event = RealtimeEvent(
-                                type = "order_created",
+                        if (created.hasKitchenItems) {
+                            RealtimeHub.broadcast(
                                 lojaId = lojaUuid.toString(),
-                                payload = mapOf(
-                                    "pedidoId" to created.pedidoId.toString(),
-                                    "numeroPedido" to created.numeroPedido.toString(),
-                                    "mesaNumero" to (request.mesaNumero?.toString() ?: ""),
-                                    "status" to "pendente",
-                                    "total" to created.total.toPlainString()
+                                event = RealtimeEvent(
+                                    type = "order_created",
+                                    lojaId = lojaUuid.toString(),
+                                    payload = mapOf(
+                                        "pedidoId" to created.pedidoId.toString(),
+                                        "numeroPedido" to created.numeroPedido.toString(),
+                                        "mesaNumero" to (request.mesaNumero?.toString() ?: ""),
+                                        "status" to "pendente",
+                                        "total" to created.total.toPlainString()
+                                    )
                                 )
                             )
-                        )
+                        }
                         if (isTotemPaidNow) {
                             RealtimeHub.broadcast(
                                 lojaId = lojaUuid.toString(),
@@ -447,6 +598,21 @@ fun Route.pedidosRoutes() {
                                         "pedidoQuitado" to "true"
                                     )
                                 )
+                            )
+                        }
+                        if (isQuickTill && created.quickTillPaid) {
+                            RealtimeHub.broadcast(
+                                lojaId = lojaUuid.toString(),
+                                event = RealtimeEvent(
+                                    type = "payment_confirmed",
+                                    lojaId = lojaUuid.toString(),
+                                    payload = mapOf(
+                                        "pedidoId" to created.pedidoId.toString(),
+                                        "numeroPedido" to created.numeroPedido.toString(),
+                                        "pedidoQuitado" to "true"
+                                    )
+                                ),
+                                targetRoles = setOf("caixa", "gerente", "admin")
                             )
                         }
                     }
@@ -623,7 +789,9 @@ fun Route.pedidosRoutes() {
                                     precoUnitario = itemRow[ItensPedido.precoUnitarioFinal].toDouble(),
                                     precoTotal = itemRow[ItensPedido.precoTotal].toDouble(),
                                     observacao = itemRow[ItensPedido.observacaoItem],
-                                    variacoes = parsedVariacoes
+                                    variacoes = parsedVariacoes,
+                                    itemAvulso = itemRow[ItensPedido.produtoId] == null,
+                                    enviarCozinha = itemRow[ItensPedido.enviarCozinha]
                                 )
                             }
 

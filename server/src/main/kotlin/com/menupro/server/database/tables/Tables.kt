@@ -32,6 +32,11 @@ object Produtos : UUIDTable("produtos") {
     val disponivel = bool("disponivel").default(true)
     val ativo = bool("ativo").default(true)
     val destaque = bool("destaque").default(false)
+    val codigoBarras = varchar("codigo_barras", 64).nullable()
+    val atalhoCaixa = bool("atalho_caixa").default(false)
+    val corBotaoCaixa = varchar("cor_botao_caixa", 16).nullable()
+    val ordemCaixa = integer("ordem_caixa").default(0)
+    val enviarCozinha = bool("enviar_cozinha").default(true)
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
 }
 
@@ -94,6 +99,7 @@ object ItensPedido : UUIDTable("itens_pedido") {
     val precoTotal = decimal("preco_total", 10, 2)
     val observacaoItem = text("observacao_item").nullable()
     val statusItem = pgEnum("status_item", "status_pedido").default("pendente")
+    val enviarCozinha = bool("enviar_cozinha").default(true)
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
 }
 

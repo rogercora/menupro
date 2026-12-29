@@ -2,6 +2,7 @@ package com.menupro.mesadigital.ui.cashier
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,8 +15,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +83,24 @@ fun CashierScreen(
     val uiState by viewModel.uiState.collectAsState()
     val appLocale = LocalAppLocale.current
     val currencyFormat = remember(appLocale.idioma) { NumberFormat.getCurrencyInstance(appLocale.javaLocale) }
+    val barcodeBuffer = remember { HardwareBarcodeBuffer() }
+    val quickFocusRequester = remember { FocusRequester() }
+    val hasAnyModalOpen = uiState.showOpenItemDialog ||
+        uiState.showBarcodeDialog ||
+        uiState.showVoucherDialog ||
+        uiState.showManageQuickProductsDialog ||
+        uiState.pendingCardTerminalPayment != null ||
+        uiState.pendingVariationProduct != null ||
+        uiState.editingTileProduct != null ||
+        uiState.selectedOrder != null ||
+        uiState.showTipsDialog ||
+        uiState.previewDocument != null
+
+    LaunchedEffect(uiState.activeTab, hasAnyModalOpen, uiState.isEditingBoard) {
+        if (uiState.activeTab == CashierTab.QUICK_SALE && !hasAnyModalOpen && !uiState.isEditingBoard) {
+            runCatching { quickFocusRequester.requestFocus() }
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -104,13 +130,101 @@ fun CashierScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(t("Caixa", "Till"), fontWeight = FontWeight.Bold)
+                    val quickSelected = uiState.activeTab == CashierTab.QUICK_SALE
+                    val billsSelected = uiState.activeTab == CashierTab.BILLS
+                    val cartCount = uiState.quickCart.sumOf { it.quantidade }
+                    val hasWalkout = uiState.pendingOrders.any { it.pendenciaSemPagamento }
+                    val pendingCount = uiState.pendingOrders.size
+                    val highlightAlert = uiState.livePendingAlertBanner != null && quickSelected && pendingCount > 0
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
-                            t("Fechamento de Contas", "Bills & Payments"),
-                            fontSize = 12.sp,
-                            color = Color.Gray
+                            t("Caixa", "Till"),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
+                        Surface(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .clickable { viewModel.setActiveTab(CashierTab.QUICK_SALE) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (quickSelected) Color(0xFFFF6B35) else Color(0xFF2D2D2D)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                Text(
+                                    t("Venda", "Quick"),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                if (cartCount > 0) {
+                                    Surface(shape = RoundedCornerShape(8.dp), color = Color.White.copy(alpha = 0.25f)) {
+                                        Text(
+                                            "$cartCount",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .clickable { viewModel.setActiveTab(CashierTab.BILLS) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (billsSelected) Color(0xFFFF6B35) else Color(0xFF2D2D2D),
+                            border = if (highlightAlert) {
+                                androidx.compose.foundation.BorderStroke(
+                                    1.5.dp,
+                                    if (hasWalkout) Color(0xFFFF5252) else Color(0xFFFFB74D)
+                                )
+                            } else null
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                Text(
+                                    t("Contas", "Bills"),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                if (pendingCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = if (hasWalkout) Color(0xFFD32F2F) else Color(0xFFFF6B35)
+                                    ) {
+                                        Text(
+                                            "$pendingCount",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 },
                 navigationIcon = {
@@ -119,90 +233,87 @@ fun CashierScreen(
                     }
                 },
                 actions = {
+                    val compactActionPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                     if (appLocale.isModuleEnabled("delivery")) {
-                        TextButton(onClick = onNavigateToDelivery) {
+                        TextButton(onClick = onNavigateToDelivery, contentPadding = compactActionPadding) {
                             Icon(
                                 Icons.Default.DeliveryDining,
                                 contentDescription = null,
                                 tint = Color(0xFFFF8A65),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(t("Delivery", "Delivery"), color = Color(0xFFFF8A65), fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(t("Delivery", "Delivery"), color = Color(0xFFFF8A65), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
 
                     if (appLocale.isModuleEnabled("reservas")) {
-                        TextButton(onClick = onNavigateToReservations) {
+                        TextButton(onClick = onNavigateToReservations, contentPadding = compactActionPadding) {
                             Icon(
                                 Icons.Default.EventSeat,
                                 contentDescription = null,
                                 tint = Color(0xFF90CAF9),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(t("Reservas", "Bookings"), color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(t("Reservas", "Bookings"), color = Color(0xFF90CAF9), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
 
-                    TextButton(onClick = onNavigateToTransactions) {
+                    TextButton(onClick = onNavigateToTransactions, contentPadding = compactActionPadding) {
                         Icon(
                             Icons.AutoMirrored.Filled.ReceiptLong,
                             contentDescription = null,
                             tint = Color(0xFF00BCD4),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(t("Transações", "Transactions"), color = Color(0xFF00BCD4), fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(t("Trans.", "Transactions"), color = Color(0xFF00BCD4), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
 
                     if (appLocale.isModuleEnabled("gorjetas")) {
-                        TextButton(onClick = { viewModel.openTipsDialog() }) {
+                        TextButton(onClick = { viewModel.openTipsDialog() }, contentPadding = compactActionPadding) {
                             Icon(
                                 Icons.Default.VolunteerActivism,
                                 contentDescription = null,
                                 tint = Color(0xFF4CAF50),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(t("Gorjetas", "Tips"), color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(t("Gorjetas", "Tips"), color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
 
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = Color(0xFF4CAF50).copy(alpha = 0.2f)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Default.AttachMoney,
-                                contentDescription = null,
-                                tint = Color(0xFF4CAF50),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 currencyFormat.format(uiState.totalToday),
                                 color = Color(0xFF4CAF50),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    IconButton(onClick = { viewModel.loadOrders() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
+                    IconButton(onClick = {
+                        viewModel.loadOrders()
+                        viewModel.loadCatalog()
+                    }) {
+                        Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"), modifier = Modifier.size(20.dp))
                     }
 
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = t("Sair", "Sign Out"), tint = Color.Red, modifier = Modifier.size(20.dp))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -212,7 +323,7 @@ fun CashierScreen(
             )
         }
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -222,103 +333,244 @@ fun CashierScreen(
                 )
                 .padding(padding)
         ) {
-            if (uiState.isLoading && uiState.pendingOrders.isEmpty()) {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center),
-                    color = Color(0xFFFF6B35)
-                )
-            } else {
-                Row(
+            if (uiState.activeTab == CashierTab.QUICK_SALE) {
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    // Pending payments column
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
-                        Text(
-                            t("Aguardando Pagamento", "Awaiting Payment"),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            t("${uiState.pendingOrders.size} pedidos", "${uiState.pendingOrders.size} orders"),
-                            fontSize = 12.sp,
-                            color = Color.Gray
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        if (uiState.pendingOrders.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(48.dp),
-                                        tint = Color(0xFF4CAF50)
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(t("Nenhum pagamento pendente", "No pending payments"), color = Color.Gray)
+                        .focusRequester(quickFocusRequester)
+                        .focusable()
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (hasAnyModalOpen || uiState.isEditingBoard) return@onPreviewKeyEvent false
+                            if (keyEvent.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
+                            when (keyEvent.key) {
+                                Key.Enter, Key.NumPadEnter, Key.Tab -> {
+                                    val scanned = barcodeBuffer.onEnter(System.currentTimeMillis())
+                                    if (scanned != null) {
+                                        viewModel.lookupAndAddBarcode(scanned)
+                                        true
+                                    } else false
                                 }
-                            }
-                        } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(uiState.pendingOrders, key = { it.id }) { order ->
-                                    OrderCard(
-                                        order = order,
-                                        currencyFormat = currencyFormat,
-                                        onClick = { viewModel.selectOrder(order) },
-                                        onPrint = null
-                                    )
+                                else -> {
+                                    val unicode = keyEvent.nativeKeyEvent.unicodeChar
+                                    if (unicode >= 32) {
+                                        barcodeBuffer.onChar(unicode.toChar(), System.currentTimeMillis())
+                                    } else false
                                 }
                             }
                         }
-                    }
-
-                    // Paid today column
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
-                        Text(
-                            t("Pagos Hoje", "Paid Today"),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = Color.White
+                ) {
+                    QuickTillPanel(
+                        catalogProducts = uiState.catalogProducts,
+                        catalogCategories = uiState.catalogCategories,
+                        isLoadingCatalog = uiState.isLoadingCatalog,
+                        selectedCategoryId = uiState.selectedQuickCategoryId,
+                        quickCart = uiState.quickCart,
+                        quantityMultiplier = uiState.quickQuantityMultiplier,
+                        discountAmount = uiState.quickDiscountAmount,
+                        appliedPayments = uiState.quickAppliedPayments,
+                        isCheckingOut = uiState.isCheckingOutQuickSale,
+                        isEditingBoard = uiState.isEditingBoard,
+                        isLookingUpBarcode = uiState.isLookingUpBarcode,
+                        lastScannedFeedback = uiState.lastScannedFeedback,
+                        lastScannedWasMiss = uiState.lastScannedWasMiss,
+                        userProfile = uiState.userProfile,
+                        maxDiscountPercent = uiState.maxDiscountPercent,
+                        currencyFormat = currencyFormat,
+                        onSelectCategory = { viewModel.selectQuickCategory(it) },
+                        onProductTap = { viewModel.onQuickProductTapped(it) },
+                        onSetMultiplier = { viewModel.setQuickMultiplier(it) },
+                        onUpdateItemQty = { key, delta -> viewModel.updateQuickCartQuantity(key, delta) },
+                        onClearCart = { viewModel.clearQuickCart() },
+                        onOpenItemClick = { viewModel.openOpenItemDialog() },
+                        onOpenBarcodeDialog = { viewModel.openBarcodeDialog() },
+                        onClearScannedFeedback = { viewModel.clearScannedFeedback() },
+                        onApplyDiscountPercent = { viewModel.applyQuickDiscountPercent(it) },
+                        onRemoveAppliedPayment = { viewModel.removeAppliedQuickPayment(it) },
+                        onOpenVoucherDialog = { viewModel.openVoucherDialog() },
+                        onStartCardPayment = { viewModel.startCardTerminalPayment(it) },
+                        onCheckout = { method -> viewModel.checkoutQuickSale(method) },
+                        onToggleEditBoard = { viewModel.toggleEditBoard() },
+                        onOpenManageQuickProducts = { viewModel.openManageQuickProductsDialog() },
+                        onReorderQuickBoard = { from, to -> viewModel.reorderQuickBoardInMemory(from, to) },
+                        onCommitQuickBoardOrder = { viewModel.persistQuickBoardOrder() }
+                    )
+                }
+            } else {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (uiState.isLoading && uiState.pendingOrders.isEmpty()) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.align(Alignment.Center),
+                            color = Color(0xFFFF6B35)
                         )
-                        Text(
-                            t("${uiState.paidOrders.size} pedidos", "${uiState.paidOrders.size} orders"),
-                            fontSize = 12.sp,
-                            color = Color.Gray
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(uiState.paidOrders, key = { it.id }) { order ->
-                                OrderCard(
-                                    order = order,
-                                    currencyFormat = currencyFormat,
-                                    isPaid = true,
-                                    onClick = {},
-                                    onPrint = { viewModel.openReceiptPreview(order) }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            // Pending payments column
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            ) {
+                                Text(
+                                    t("Aguardando Pagamento", "Awaiting Payment"),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    color = Color.White
                                 )
+                                Text(
+                                    t("${uiState.pendingOrders.size} pedidos", "${uiState.pendingOrders.size} orders"),
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                if (uiState.pendingOrders.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(48.dp),
+                                                tint = Color(0xFF4CAF50)
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(t("Nenhum pagamento pendente", "No pending payments"), color = Color.Gray)
+                                        }
+                                    }
+                                } else {
+                                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(uiState.pendingOrders, key = { it.id }) { order ->
+                                            OrderCard(
+                                                order = order,
+                                                currencyFormat = currencyFormat,
+                                                onClick = { viewModel.selectOrder(order) },
+                                                onPrint = null
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Paid today column
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            ) {
+                                Text(
+                                    t("Pagos Hoje", "Paid Today"),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    color = Color.White
+                                )
+                                Text(
+                                    t("${uiState.paidOrders.size} pedidos", "${uiState.paidOrders.size} orders"),
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(uiState.paidOrders, key = { it.id }) { order ->
+                                        OrderCard(
+                                            order = order,
+                                            currencyFormat = currencyFormat,
+                                            isPaid = true,
+                                            onClick = {},
+                                            onPrint = { viewModel.openReceiptPreview(order) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (uiState.showOpenItemDialog) {
+        OpenItemDialog(
+            currencyFormat = currencyFormat,
+            onDismiss = { viewModel.closeOpenItemDialog() },
+            onAdd = { price, desc, sendToKitchen ->
+                viewModel.addOpenItemToQuickCart(price, desc, sendToKitchen)
+            }
+        )
+    }
+
+    if (uiState.showBarcodeDialog) {
+        BarcodeManualInputDialog(
+            onDismiss = { viewModel.closeBarcodeDialog() },
+            onSubmit = { code -> viewModel.lookupAndAddBarcode(code) }
+        )
+    }
+
+    if (uiState.showVoucherDialog) {
+        val quickTotals = calculateQuickTillTotals(
+            uiState.quickCart,
+            uiState.quickDiscountAmount,
+            uiState.quickAppliedPayments
+        )
+        QuickVoucherDialog(
+            remainingAmount = quickTotals.remaining,
+            currencyFormat = currencyFormat,
+            onDismiss = { viewModel.closeVoucherDialog() },
+            onApply = { amount, note -> viewModel.applyVoucherPayment(amount, note) }
+        )
+    }
+
+    uiState.pendingCardTerminalPayment?.let { (method, amount) ->
+        QuickCardTerminalDialog(
+            paymentMethod = method,
+            amount = amount,
+            terminalProvider = appLocale.totemTerminalProvedor,
+            terminalId = appLocale.totemTerminalId,
+            currencyFormat = currencyFormat,
+            isProcessing = uiState.isCheckingOutQuickSale,
+            onConfirmApproved = { viewModel.confirmCardTerminalPayment() },
+            onCancel = { viewModel.cancelCardTerminalPayment() }
+        )
+    }
+
+    uiState.pendingVariationProduct?.let { prod ->
+        QuickVariationPickerDialog(
+            product = prod,
+            currencyFormat = currencyFormat,
+            onDismiss = { viewModel.dismissVariationPicker() },
+            onConfirm = { vars -> viewModel.addCatalogProductToQuickCart(prod, vars) }
+        )
+    }
+
+    if (uiState.showManageQuickProductsDialog) {
+        ManageQuickBoardProductsDialog(
+            products = uiState.catalogProducts,
+            categories = uiState.catalogCategories,
+            currencyFormat = currencyFormat,
+            onToggleProduct = { prod, pinned -> viewModel.toggleProductOnQuickBoard(prod, pinned) },
+            onDismiss = { viewModel.closeManageQuickProductsDialog() }
+        )
+    }
+
+    uiState.editingTileProduct?.let { prod ->
+        EditTillTileDialog(
+            product = prod,
+            onDismiss = { viewModel.closeTileEditor() },
+            onMoveLeft = { viewModel.nudgeQuickBoardTile(prod.id, -1) },
+            onMoveRight = { viewModel.nudgeQuickBoardTile(prod.id, +1) },
+            onSave = { pinned, colorHex, order, sendToKitchen ->
+                viewModel.saveTileShortcut(prod.id, pinned, colorHex, order, sendToKitchen)
+            }
+        )
     }
 
     // Payment dialog
@@ -386,7 +638,7 @@ private fun OrderCard(
     val typeColor = when (order.tipo) {
         "mesa" -> Color(0xFF4CAF50)
         "delivery" -> Color(0xFFFF9800)
-        "para_levar" -> Color(0xFF9C27B0)
+        "para_levar" -> Color(0xFF00ACC1)
         else -> Color.Gray
     }
 
@@ -1269,45 +1521,66 @@ private fun PaymentDialog(
                         )
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if ("pix" in enabledMethods) {
+                            if (appLocale.isUk) {
                                 PaymentMethodOption(
-                                    icon = Icons.Default.QrCode,
-                                    label = AppLocaleManager.paymentMethodLabel("pix", appLocale.isEnglish),
-                                    selected = selectedMethod == "pix",
-                                    onClick = { selectedMethod = "pix" }
+                                    icon = Icons.Default.CreditCard,
+                                    label = "Card (Chip & Pin)",
+                                    selected = selectedMethod == "cartao_debito" || selectedMethod == "cartao_credito",
+                                    onClick = { selectedMethod = "cartao_debito" }
                                 )
-                            }
-                            if ("dinheiro" in enabledMethods) {
                                 PaymentMethodOption(
                                     icon = Icons.Default.Money,
-                                    label = AppLocaleManager.paymentMethodLabel("dinheiro", appLocale.isEnglish),
+                                    label = "Cash",
                                     selected = selectedMethod == "dinheiro",
                                     onClick = { selectedMethod = "dinheiro" }
                                 )
-                            }
-                            if ("credito" in enabledMethods || "cartao_credito" in enabledMethods) {
-                                PaymentMethodOption(
-                                    icon = Icons.Default.CreditCard,
-                                    label = AppLocaleManager.paymentMethodLabel("credito", appLocale.isEnglish),
-                                    selected = selectedMethod == "cartao_credito",
-                                    onClick = { selectedMethod = "cartao_credito" }
-                                )
-                            }
-                            if ("debito" in enabledMethods || "cartao_debito" in enabledMethods) {
-                                PaymentMethodOption(
-                                    icon = Icons.Default.CreditCard,
-                                    label = AppLocaleManager.paymentMethodLabel("debito", appLocale.isEnglish),
-                                    selected = selectedMethod == "cartao_debito",
-                                    onClick = { selectedMethod = "cartao_debito" }
-                                )
-                            }
-                            if ("voucher" in enabledMethods) {
                                 PaymentMethodOption(
                                     icon = Icons.Default.CardGiftcard,
-                                    label = AppLocaleManager.paymentMethodLabel("voucher", appLocale.isEnglish),
+                                    label = "Voucher",
                                     selected = selectedMethod == "voucher",
                                     onClick = { selectedMethod = "voucher" }
                                 )
+                            } else {
+                                if ("pix" in enabledMethods) {
+                                    PaymentMethodOption(
+                                        icon = Icons.Default.QrCode,
+                                        label = AppLocaleManager.paymentMethodLabel("pix", appLocale.isEnglish),
+                                        selected = selectedMethod == "pix",
+                                        onClick = { selectedMethod = "pix" }
+                                    )
+                                }
+                                if ("dinheiro" in enabledMethods) {
+                                    PaymentMethodOption(
+                                        icon = Icons.Default.Money,
+                                        label = AppLocaleManager.paymentMethodLabel("dinheiro", appLocale.isEnglish),
+                                        selected = selectedMethod == "dinheiro",
+                                        onClick = { selectedMethod = "dinheiro" }
+                                    )
+                                }
+                                if ("credito" in enabledMethods || "cartao_credito" in enabledMethods) {
+                                    PaymentMethodOption(
+                                        icon = Icons.Default.CreditCard,
+                                        label = AppLocaleManager.paymentMethodLabel("credito", appLocale.isEnglish),
+                                        selected = selectedMethod == "cartao_credito",
+                                        onClick = { selectedMethod = "cartao_credito" }
+                                    )
+                                }
+                                if ("debito" in enabledMethods || "cartao_debito" in enabledMethods) {
+                                    PaymentMethodOption(
+                                        icon = Icons.Default.CreditCard,
+                                        label = AppLocaleManager.paymentMethodLabel("debito", appLocale.isEnglish),
+                                        selected = selectedMethod == "cartao_debito",
+                                        onClick = { selectedMethod = "cartao_debito" }
+                                    )
+                                }
+                                if ("voucher" in enabledMethods) {
+                                    PaymentMethodOption(
+                                        icon = Icons.Default.CardGiftcard,
+                                        label = AppLocaleManager.paymentMethodLabel("voucher", appLocale.isEnglish),
+                                        selected = selectedMethod == "voucher",
+                                        onClick = { selectedMethod = "voucher" }
+                                    )
+                                }
                             }
                         }
 
