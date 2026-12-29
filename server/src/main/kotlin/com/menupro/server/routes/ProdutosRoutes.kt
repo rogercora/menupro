@@ -17,9 +17,66 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.UUID
+
+val UK_14_ALLERGENS: List<String> = listOf(
+    "celery", "gluten", "crustaceans", "eggs", "fish", "lupin", "milk",
+    "molluscs", "mustard", "nuts", "peanuts", "sesame", "soya", "sulphites"
+)
+private val UK_14_ALLERGENS_SET = UK_14_ALLERGENS.toSet()
+
+val DIETARY_TAGS: List<String> = listOf("vegetarian", "vegan", "gluten_free", "halal")
+private val DIETARY_TAGS_SET = DIETARY_TAGS.toSet()
+
+private val listJson = Json { ignoreUnknownKeys = true }
+
+fun normalizeAllergens(raw: List<String>?): List<String> {
+    if (raw.isNullOrEmpty()) return emptyList()
+    return raw.map { it.trim().lowercase() }
+        .filter { it in UK_14_ALLERGENS_SET }
+        .distinct()
+}
+
+fun normalizeDietaryTags(raw: List<String>?): List<String> {
+    if (raw.isNullOrEmpty()) return emptyList()
+    return raw.map { it.trim().lowercase() }
+        .filter { it in DIETARY_TAGS_SET }
+        .distinct()
+}
+
+fun normalizeRemovableIngredients(raw: List<String>?): List<String> {
+    if (raw.isNullOrEmpty()) return emptyList()
+    val seen = mutableSetOf<String>()
+    val result = mutableListOf<String>()
+    for (entry in raw) {
+        val clean = entry.trim().take(40)
+        if (clean.isNotEmpty() && seen.add(clean.lowercase())) {
+            result.add(clean)
+            if (result.size >= 20) break
+        }
+    }
+    return result
+}
+
+fun normalizePromoPrice(basePrice: Double, promoPrice: Double?): Double? {
+    if (promoPrice == null || promoPrice <= 0.0 || promoPrice >= basePrice) return null
+    return BigDecimal.valueOf(promoPrice).setScale(2, RoundingMode.HALF_UP).toDouble()
+}
+
+fun normalizeCalories(raw: Int?): Int? = raw?.takeIf { it > 0 }?.coerceAtMost(9999)
+
+private fun encodeStringListJson(list: List<String>): String = listJson.encodeToString(list)
+
+private fun decodeStringListJson(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching { listJson.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+}
 
 internal val ALLOWED_TILL_TILE_COLORS: Set<String> = setOf(
     "#C62828", "#D84315", "#EF6C00", "#F9A825",
@@ -52,6 +109,7 @@ data class CreateProdutoRequest(
     val nome: String,
     val descricao: String? = null,
     val preco: Double,
+    val precoPromocional: Double? = null,
     val categoriaId: String? = null,
     val imagemUrl: String? = null,
     val tempoPreparoEstimado: Int? = null,
@@ -60,7 +118,12 @@ data class CreateProdutoRequest(
     val atalhoCaixa: Boolean = false,
     val corBotaoCaixa: String? = null,
     val ordemCaixa: Int = 0,
-    val enviarCozinha: Boolean = true
+    val enviarCozinha: Boolean = true,
+    val ingredientes: String? = null,
+    val ingredientesRemoviveis: List<String> = emptyList(),
+    val alergenos: List<String> = emptyList(),
+    val tagsDieta: List<String> = emptyList(),
+    val calorias: Int? = null
 )
 
 @Serializable
@@ -68,6 +131,7 @@ data class UpdateProdutoRequest(
     val nome: String,
     val descricao: String? = null,
     val preco: Double,
+    val precoPromocional: Double? = null,
     val categoriaId: String? = null,
     val imagemUrl: String? = null,
     val tempoPreparoEstimado: Int? = null,
@@ -78,7 +142,12 @@ data class UpdateProdutoRequest(
     val atalhoCaixa: Boolean = false,
     val corBotaoCaixa: String? = null,
     val ordemCaixa: Int = 0,
-    val enviarCozinha: Boolean = true
+    val enviarCozinha: Boolean = true,
+    val ingredientes: String? = null,
+    val ingredientesRemoviveis: List<String> = emptyList(),
+    val alergenos: List<String> = emptyList(),
+    val tagsDieta: List<String> = emptyList(),
+    val calorias: Int? = null
 )
 
 @Serializable
@@ -153,6 +222,11 @@ fun Route.produtosRoutes() {
                                 corBotaoCaixa = row[Produtos.corBotaoCaixa],
                                 ordemCaixa = row[Produtos.ordemCaixa],
                                 enviarCozinha = row[Produtos.enviarCozinha],
+                                ingredientes = row[Produtos.ingredientes],
+                                ingredientesRemoviveis = decodeStringListJson(row[Produtos.ingredientesRemoviveis]),
+                                alergenos = decodeStringListJson(row[Produtos.alergenos]),
+                                tagsDieta = decodeStringListJson(row[Produtos.tagsDieta]),
+                                calorias = row[Produtos.calorias],
                                 variacoes = variacoesMap[prodId].orEmpty()
                             )
                         }
@@ -213,6 +287,11 @@ fun Route.produtosRoutes() {
                             corBotaoCaixa = row[Produtos.corBotaoCaixa],
                             ordemCaixa = row[Produtos.ordemCaixa],
                             enviarCozinha = row[Produtos.enviarCozinha],
+                            ingredientes = row[Produtos.ingredientes],
+                            ingredientesRemoviveis = decodeStringListJson(row[Produtos.ingredientesRemoviveis]),
+                            alergenos = decodeStringListJson(row[Produtos.alergenos]),
+                            tagsDieta = decodeStringListJson(row[Produtos.tagsDieta]),
+                            calorias = row[Produtos.calorias],
                             variacoes = variacoesMap[prodId].orEmpty()
                         )
                     }
@@ -278,6 +357,11 @@ fun Route.produtosRoutes() {
                                 corBotaoCaixa = row[Produtos.corBotaoCaixa],
                                 ordemCaixa = row[Produtos.ordemCaixa],
                                 enviarCozinha = row[Produtos.enviarCozinha],
+                                ingredientes = row[Produtos.ingredientes],
+                                ingredientesRemoviveis = decodeStringListJson(row[Produtos.ingredientesRemoviveis]),
+                                alergenos = decodeStringListJson(row[Produtos.alergenos]),
+                                tagsDieta = decodeStringListJson(row[Produtos.tagsDieta]),
+                                calorias = row[Produtos.calorias],
                                 variacoes = variacoesMap[prodId].orEmpty()
                             )
                         }
@@ -410,6 +494,12 @@ fun Route.produtosRoutes() {
                     }
 
                     val produtoId = UUID.randomUUID()
+                    val cleanPromo = normalizePromoPrice(request.preco, request.precoPromocional)
+                    val cleanIngredientes = request.ingredientes?.trim()?.takeIf { it.isNotBlank() }?.take(1000)
+                    val cleanRemoviveis = normalizeRemovableIngredients(request.ingredientesRemoviveis)
+                    val cleanAlergenos = normalizeAllergens(request.alergenos)
+                    val cleanTagsDieta = normalizeDietaryTags(request.tagsDieta)
+                    val cleanCalorias = normalizeCalories(request.calorias)
 
                     dbQuery {
                         Produtos.insert {
@@ -419,6 +509,7 @@ fun Route.produtosRoutes() {
                             it[nome] = request.nome.trim()
                             it[descricao] = request.descricao
                             it[precoBase] = request.preco.toBigDecimal()
+                            it[precoPromocional] = cleanPromo?.let { p -> BigDecimal.valueOf(p) }
                             it[imagemUrl] = request.imagemUrl
                             it[tempoPreparoEstimado] = request.tempoPreparoEstimado
                             it[disponivel] = true
@@ -429,6 +520,11 @@ fun Route.produtosRoutes() {
                             it[corBotaoCaixa] = normalizedColor
                             it[ordemCaixa] = request.ordemCaixa
                             it[enviarCozinha] = request.enviarCozinha
+                            it[ingredientes] = cleanIngredientes
+                            it[ingredientesRemoviveis] = encodeStringListJson(cleanRemoviveis)
+                            it[alergenos] = encodeStringListJson(cleanAlergenos)
+                            it[tagsDieta] = encodeStringListJson(cleanTagsDieta)
+                            it[calorias] = cleanCalorias
                         }
                     }
 
@@ -515,12 +611,20 @@ fun Route.produtosRoutes() {
                             ?.get(Produtos.imagemUrl)
                     }
 
+                    val cleanPromo = normalizePromoPrice(request.preco, request.precoPromocional)
+                    val cleanIngredientes = request.ingredientes?.trim()?.takeIf { it.isNotBlank() }?.take(1000)
+                    val cleanRemoviveis = normalizeRemovableIngredients(request.ingredientesRemoviveis)
+                    val cleanAlergenos = normalizeAllergens(request.alergenos)
+                    val cleanTagsDieta = normalizeDietaryTags(request.tagsDieta)
+                    val cleanCalorias = normalizeCalories(request.calorias)
+
                     val updated = dbQuery {
                         Produtos.update({ (Produtos.id eq produtoUuid) and (Produtos.lojaId eq lojaUuid) }) {
                             it[categoriaId] = categoriaUuid
                             it[nome] = request.nome.trim()
                             it[descricao] = request.descricao
                             it[precoBase] = request.preco.toBigDecimal()
+                            it[precoPromocional] = cleanPromo?.let { p -> BigDecimal.valueOf(p) }
                             it[imagemUrl] = request.imagemUrl
                             it[tempoPreparoEstimado] = request.tempoPreparoEstimado
                             it[disponivel] = request.disponivel
@@ -531,6 +635,11 @@ fun Route.produtosRoutes() {
                             it[corBotaoCaixa] = normalizedColor
                             it[ordemCaixa] = request.ordemCaixa
                             it[enviarCozinha] = request.enviarCozinha
+                            it[ingredientes] = cleanIngredientes
+                            it[ingredientesRemoviveis] = encodeStringListJson(cleanRemoviveis)
+                            it[alergenos] = encodeStringListJson(cleanAlergenos)
+                            it[tagsDieta] = encodeStringListJson(cleanTagsDieta)
+                            it[calorias] = cleanCalorias
                         }
                     }
 

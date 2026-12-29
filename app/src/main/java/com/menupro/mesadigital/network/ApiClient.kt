@@ -677,7 +677,13 @@ class ApiClient @Inject constructor(
         atalhoCaixa: Boolean = false,
         corBotaoCaixa: String? = null,
         ordemCaixa: Int = 0,
-        enviarCozinha: Boolean = true
+        enviarCozinha: Boolean = true,
+        precoPromocional: Double? = null,
+        ingredientes: String? = null,
+        ingredientesRemoviveis: List<String> = emptyList(),
+        alergenos: List<String> = emptyList(),
+        tagsDieta: List<String> = emptyList(),
+        calorias: Int? = null
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Creating product: $nome")
@@ -685,6 +691,7 @@ class ApiClient @Inject constructor(
                 nome = nome,
                 descricao = descricao,
                 preco = preco,
+                precoPromocional = precoPromocional,
                 categoriaId = categoriaId,
                 imagemUrl = imagemUrl,
                 tempoPreparoEstimado = tempoPreparo,
@@ -693,7 +700,12 @@ class ApiClient @Inject constructor(
                 atalhoCaixa = atalhoCaixa,
                 corBotaoCaixa = corBotaoCaixa?.trim()?.takeIf { it.isNotEmpty() },
                 ordemCaixa = ordemCaixa,
-                enviarCozinha = enviarCozinha
+                enviarCozinha = enviarCozinha,
+                ingredientes = ingredientes?.trim()?.takeIf { it.isNotEmpty() },
+                ingredientesRemoviveis = ingredientesRemoviveis,
+                alergenos = alergenos,
+                tagsDieta = tagsDieta,
+                calorias = calorias
             )
             val response = client.post("$baseUrl/api/produtos") {
                 contentType(ContentType.Application.Json)
@@ -718,7 +730,13 @@ class ApiClient @Inject constructor(
         atalhoCaixa: Boolean = false,
         corBotaoCaixa: String? = null,
         ordemCaixa: Int = 0,
-        enviarCozinha: Boolean = true
+        enviarCozinha: Boolean = true,
+        precoPromocional: Double? = null,
+        ingredientes: String? = null,
+        ingredientesRemoviveis: List<String> = emptyList(),
+        alergenos: List<String> = emptyList(),
+        tagsDieta: List<String> = emptyList(),
+        calorias: Int? = null
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Updating product: $id")
@@ -726,6 +744,7 @@ class ApiClient @Inject constructor(
                 nome = nome,
                 descricao = descricao,
                 preco = preco,
+                precoPromocional = precoPromocional,
                 categoriaId = categoriaId,
                 imagemUrl = imagemUrl,
                 tempoPreparoEstimado = tempoPreparo,
@@ -736,7 +755,12 @@ class ApiClient @Inject constructor(
                 atalhoCaixa = atalhoCaixa,
                 corBotaoCaixa = corBotaoCaixa?.trim()?.takeIf { it.isNotEmpty() },
                 ordemCaixa = ordemCaixa,
-                enviarCozinha = enviarCozinha
+                enviarCozinha = enviarCozinha,
+                ingredientes = ingredientes?.trim()?.takeIf { it.isNotEmpty() },
+                ingredientesRemoviveis = ingredientesRemoviveis,
+                alergenos = alergenos,
+                tagsDieta = tagsDieta,
+                calorias = calorias
             )
             val response = client.put("$baseUrl/api/produtos/$id") {
                 contentType(ContentType.Application.Json)
@@ -1576,6 +1600,33 @@ class ApiClient @Inject constructor(
         }
     }
 
+    suspend fun uploadKioskMedia(
+        imageBytes: ByteArray,
+        contentType: String = "image/webp",
+        previousImageUrl: String? = null
+    ): ApiResponse<UploadKioskMediaApi> {
+        return try {
+            val base64 = android.util.Base64.encodeToString(imageBytes, android.util.Base64.NO_WRAP)
+            client.post("$baseUrl/api/configuracoes/kiosk-midia") {
+                contentType(ContentType.Application.Json)
+                addAuthHeader()
+                setBody(
+                    UploadKioskMediaBody(
+                        imageBase64 = base64,
+                        contentType = contentType,
+                        previousImageUrl = previousImageUrl?.takeIf { it.isNotBlank() }
+                    )
+                )
+            }.body()
+        } catch (e: HttpRequestTimeoutException) {
+            Timber.e(e, "Timeout uploading kiosk media")
+            ApiResponse(success = false, error = "Tempo esgotado ao enviar imagem do quiosque.")
+        } catch (e: Exception) {
+            Timber.e(e, "Error uploading kiosk media")
+            ApiResponse(success = false, error = "Erro ao enviar mídia: ${e.message}")
+        }
+    }
+
     // ==================== REPORTS ENDPOINTS ====================
 
     suspend fun getCompleteReport(periodo: String = "hoje"): ApiResponse<RelatorioCompletoApi> {
@@ -1810,6 +1861,18 @@ class ApiClient @Inject constructor(
 }
 
 @Serializable
+data class UploadKioskMediaBody(
+    val imageBase64: String,
+    val contentType: String = "image/webp",
+    val previousImageUrl: String? = null
+)
+
+@Serializable
+data class UploadKioskMediaApi(
+    val imageUrl: String
+)
+
+@Serializable
 data class StoreSettingsApi(
     val nomeEstabelecimento: String = "MesaDigital Pro",
     val mensagemRodapeTicket: String = "Obrigado pela preferencia!",
@@ -1826,6 +1889,19 @@ data class StoreSettingsApi(
     val totemUsarMesasEatIn: Boolean = true,
     val totemTerminalProvedor: String = "demo_contactless",
     val totemTerminalId: String = "",
+    val totemOrientacao: String = "horizontal",
+    val totemLogoUrl: String = "",
+    val totemCorDestaque: String = "#EA580C",
+    val totemCorBotaoPrincipal: String = "#15803D",
+    val totemTituloEspera: String = "",
+    val totemSubtituloEspera: String = "",
+    val totemImagensEspera: List<String> = emptyList(),
+    val totemMostrarBannerTopo: Boolean = false,
+    val totemTextoBannerTopo: String = "",
+    val totemMostrarTelaTipoPedido: Boolean = true,
+    val totemTempoInatividadeSegundos: Int = 60,
+    val totemMostrarAbaDestaque: Boolean = true,
+    val totemNomeAbaDestaque: String = "",
     val modulosAtivos: Map<String, Boolean> = emptyMap()
 )
 
@@ -1845,7 +1921,20 @@ data class UpdateStoreSettingsBody(
     val totemPermitirPagarNoCaixa: Boolean? = null,
     val totemUsarMesasEatIn: Boolean? = null,
     val totemTerminalProvedor: String? = null,
-    val totemTerminalId: String? = null
+    val totemTerminalId: String? = null,
+    val totemOrientacao: String? = null,
+    val totemLogoUrl: String? = null,
+    val totemCorDestaque: String? = null,
+    val totemCorBotaoPrincipal: String? = null,
+    val totemTituloEspera: String? = null,
+    val totemSubtituloEspera: String? = null,
+    val totemImagensEspera: List<String>? = null,
+    val totemMostrarBannerTopo: Boolean? = null,
+    val totemTextoBannerTopo: String? = null,
+    val totemMostrarTelaTipoPedido: Boolean? = null,
+    val totemTempoInatividadeSegundos: Int? = null,
+    val totemMostrarAbaDestaque: Boolean? = null,
+    val totemNomeAbaDestaque: String? = null
 )
 
 // API Response DTOs
@@ -1939,6 +2028,11 @@ data class ProdutoApi(
     val corBotaoCaixa: String? = null,
     val ordemCaixa: Int = 0,
     val enviarCozinha: Boolean = true,
+    val ingredientes: String? = null,
+    val ingredientesRemoviveis: List<String> = emptyList(),
+    val alergenos: List<String> = emptyList(),
+    val tagsDieta: List<String> = emptyList(),
+    val calorias: Int? = null,
     val variacoes: List<VariacaoApi> = emptyList()
 )
 
@@ -2212,6 +2306,7 @@ data class CreateProductRequestBody(
     val nome: String,
     val descricao: String? = null,
     val preco: Double,
+    val precoPromocional: Double? = null,
     val categoriaId: String? = null,
     val imagemUrl: String? = null,
     val tempoPreparoEstimado: Int? = null,
@@ -2220,7 +2315,12 @@ data class CreateProductRequestBody(
     val atalhoCaixa: Boolean = false,
     val corBotaoCaixa: String? = null,
     val ordemCaixa: Int = 0,
-    val enviarCozinha: Boolean = true
+    val enviarCozinha: Boolean = true,
+    val ingredientes: String? = null,
+    val ingredientesRemoviveis: List<String> = emptyList(),
+    val alergenos: List<String> = emptyList(),
+    val tagsDieta: List<String> = emptyList(),
+    val calorias: Int? = null
 )
 
 @Serializable
@@ -2228,6 +2328,7 @@ data class UpdateProductRequestBody(
     val nome: String,
     val descricao: String? = null,
     val preco: Double,
+    val precoPromocional: Double? = null,
     val categoriaId: String? = null,
     val imagemUrl: String? = null,
     val tempoPreparoEstimado: Int? = null,
@@ -2238,7 +2339,12 @@ data class UpdateProductRequestBody(
     val atalhoCaixa: Boolean = false,
     val corBotaoCaixa: String? = null,
     val ordemCaixa: Int = 0,
-    val enviarCozinha: Boolean = true
+    val enviarCozinha: Boolean = true,
+    val ingredientes: String? = null,
+    val ingredientesRemoviveis: List<String> = emptyList(),
+    val alergenos: List<String> = emptyList(),
+    val tagsDieta: List<String> = emptyList(),
+    val calorias: Int? = null
 )
 
 @Serializable

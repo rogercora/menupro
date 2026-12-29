@@ -36,10 +36,12 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Base64
 import java.util.UUID
 
 private const val REGION_JSON_KEY = "regiao"
 private const val OPERATION_JSON_KEY = "operacao"
+private const val KIOSK_VISUAL_JSON_KEY = "kiosk_visual"
 private val configJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 private val VALID_COUNTRIES = setOf("BR", "UK")
 private val VALID_OPERATION_MODES = setOf("mesa_pos_pago", "totem_pre_pago")
@@ -47,6 +49,75 @@ private val VALID_TERMINAL_PROVIDERS = setOf("demo_contactless", "sumup", "strip
 private val VALID_PAYMENT_METHODS = setOf("pix", "dinheiro", "credito", "debito", "voucher")
 private val DEFAULT_BR_METHODS = listOf("pix", "dinheiro", "credito", "debito", "voucher")
 private val DEFAULT_UK_METHODS = listOf("credito", "debito", "dinheiro", "voucher")
+
+val VALID_KIOSK_ORIENTATIONS = setOf("vertical", "horizontal")
+val ALLOWED_KIOSK_COLORS = listOf(
+    "#EA580C", // Terracotta Orange
+    "#F97316", // Bright Orange
+    "#DC2626", // Gourmet Red
+    "#B91C1C", // Deep Crimson
+    "#D97706", // Warm Amber
+    "#EAB308", // Golden Yellow
+    "#15803D", // Emerald Green
+    "#16A34A", // Fresh Green
+    "#006241", // Café Forest
+    "#0F766E", // Deep Teal
+    "#0891B2", // Coastal Cyan
+    "#0284C7", // Ocean Blue
+    "#1D4ED8", // Royal Blue
+    "#B45309", // Espresso Bronze
+    "#78350F", // Dark Espresso
+    "#18181B"  // Charcoal Graphite
+)
+private val KIOSK_HEX_REGEX = Regex("^#[0-9A-F]{6}$")
+
+fun normalizeKioskOrientation(raw: String?): String {
+    val clean = raw?.trim()?.lowercase()
+    return if (clean in VALID_KIOSK_ORIENTATIONS) clean!! else "horizontal"
+}
+
+fun parseValidKioskHexOrNull(raw: String?): String? {
+    val trimmed = raw?.trim()?.uppercase().orEmpty()
+    if (trimmed.isEmpty()) return null
+    val normalized = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
+    return normalized.takeIf { KIOSK_HEX_REGEX.matches(it) }
+}
+
+fun normalizeKioskColor(raw: String?, fallback: String): String {
+    return parseValidKioskHexOrNull(raw) ?: fallback
+}
+
+fun normalizeKioskInactivitySeconds(raw: Int?): Int = (raw ?: 60).coerceIn(30, 180)
+
+fun normalizeKioskUrl(raw: String?): String {
+    val clean = raw?.trim().orEmpty()
+    if (clean.isEmpty() || clean.length > 512) return ""
+    return if (clean.startsWith("https://", ignoreCase = true) || clean.startsWith("http://", ignoreCase = true)) {
+        clean
+    } else {
+        ""
+    }
+}
+
+fun normalizeKioskAttractImages(raw: List<String>?): List<String> {
+    if (raw.isNullOrEmpty()) return emptyList()
+    return raw.map(::normalizeKioskUrl)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .take(5)
+}
+
+@Serializable
+data class UploadKioskMediaRequest(
+    val imageBase64: String,
+    val contentType: String = "image/webp",
+    val previousImageUrl: String? = null
+)
+
+@Serializable
+data class UploadKioskMediaResponse(
+    val imageUrl: String
+)
 
 @Serializable
 data class StoreSettingsDTO(
@@ -65,6 +136,19 @@ data class StoreSettingsDTO(
     val totemUsarMesasEatIn: Boolean = true,
     val totemTerminalProvedor: String = "demo_contactless",
     val totemTerminalId: String = "",
+    val totemOrientacao: String = "horizontal",
+    val totemLogoUrl: String = "",
+    val totemCorDestaque: String = "#EA580C",
+    val totemCorBotaoPrincipal: String = "#15803D",
+    val totemTituloEspera: String = "",
+    val totemSubtituloEspera: String = "",
+    val totemImagensEspera: List<String> = emptyList(),
+    val totemMostrarBannerTopo: Boolean = false,
+    val totemTextoBannerTopo: String = "",
+    val totemMostrarTelaTipoPedido: Boolean = true,
+    val totemTempoInatividadeSegundos: Int = 60,
+    val totemMostrarAbaDestaque: Boolean = true,
+    val totemNomeAbaDestaque: String = "",
     val modulosAtivos: Map<String, Boolean> = DEFAULT_STORE_MODULES
 )
 
@@ -84,7 +168,20 @@ data class UpdateStoreSettingsRequest(
     val totemPermitirPagarNoCaixa: Boolean? = null,
     val totemUsarMesasEatIn: Boolean? = null,
     val totemTerminalProvedor: String? = null,
-    val totemTerminalId: String? = null
+    val totemTerminalId: String? = null,
+    val totemOrientacao: String? = null,
+    val totemLogoUrl: String? = null,
+    val totemCorDestaque: String? = null,
+    val totemCorBotaoPrincipal: String? = null,
+    val totemTituloEspera: String? = null,
+    val totemSubtituloEspera: String? = null,
+    val totemImagensEspera: List<String>? = null,
+    val totemMostrarBannerTopo: Boolean? = null,
+    val totemTextoBannerTopo: String? = null,
+    val totemMostrarTelaTipoPedido: Boolean? = null,
+    val totemTempoInatividadeSegundos: Int? = null,
+    val totemMostrarAbaDestaque: Boolean? = null,
+    val totemNomeAbaDestaque: String? = null
 )
 
 private fun parseConfigJsonObject(raw: String?): JsonObject {
@@ -221,6 +318,33 @@ fun loadStoreSettings(lojaUuid: UUID): StoreSettingsDTO {
     val terminalProvedor = opObj?.get("totem_terminal_provedor")?.jsonPrimitive?.contentOrNull?.lowercase()
         ?.takeIf { it in VALID_TERMINAL_PROVIDERS } ?: "demo_contactless"
     val terminalId = opObj?.get("totem_terminal_id")?.jsonPrimitive?.contentOrNull.orEmpty()
+
+    val kioskObj = rootObj[KIOSK_VISUAL_JSON_KEY]?.let {
+        runCatching { it.jsonObject }.getOrNull()
+    }
+    val totemOrientacao = normalizeKioskOrientation(kioskObj?.get("orientacao")?.jsonPrimitive?.contentOrNull)
+    val totemLogoUrl = normalizeKioskUrl(kioskObj?.get("logo_url")?.jsonPrimitive?.contentOrNull)
+    val totemCorDestaque = normalizeKioskColor(kioskObj?.get("cor_destaque")?.jsonPrimitive?.contentOrNull, "#EA580C")
+    val totemCorBotaoPrincipal = normalizeKioskColor(kioskObj?.get("cor_botao_principal")?.jsonPrimitive?.contentOrNull, "#15803D")
+    val totemTituloEspera = kioskObj?.get("titulo_espera")?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(80)
+    val totemSubtituloEspera = kioskObj?.get("subtitulo_espera")?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(120)
+    val totemImagensEspera = kioskObj?.get("imagens_espera")?.let { el ->
+        runCatching {
+            el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull }
+        }.getOrNull()
+    }.let(::normalizeKioskAttractImages)
+    val totemMostrarBannerTopo = kioskObj?.get("mostrar_banner_topo")?.jsonPrimitive?.contentOrNull
+        ?.toBooleanStrictOrNull() ?: false
+    val totemTextoBannerTopo = kioskObj?.get("texto_banner_topo")?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(100)
+    val totemMostrarTelaTipoPedido = kioskObj?.get("mostrar_tela_tipo_pedido")?.jsonPrimitive?.contentOrNull
+        ?.toBooleanStrictOrNull() ?: true
+    val totemTempoInatividadeSegundos = normalizeKioskInactivitySeconds(
+        kioskObj?.get("tempo_inatividade_segundos")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+    )
+    val totemMostrarAbaDestaque = kioskObj?.get("mostrar_aba_destaque")?.jsonPrimitive?.contentOrNull
+        ?.toBooleanStrictOrNull() ?: true
+    val totemNomeAbaDestaque = kioskObj?.get("nome_aba_destaque")?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(32)
+
     val modulosAtivos = StorePresets.parseModulesFromIntegracoes(cfgRow?.get(ConfiguracoesSistema.integracoesJson))
 
     return StoreSettingsDTO(
@@ -239,6 +363,19 @@ fun loadStoreSettings(lojaUuid: UUID): StoreSettingsDTO {
         totemUsarMesasEatIn = usarMesasEatIn,
         totemTerminalProvedor = terminalProvedor,
         totemTerminalId = terminalId,
+        totemOrientacao = totemOrientacao,
+        totemLogoUrl = totemLogoUrl,
+        totemCorDestaque = totemCorDestaque,
+        totemCorBotaoPrincipal = totemCorBotaoPrincipal,
+        totemTituloEspera = totemTituloEspera,
+        totemSubtituloEspera = totemSubtituloEspera,
+        totemImagensEspera = totemImagensEspera,
+        totemMostrarBannerTopo = totemMostrarBannerTopo,
+        totemTextoBannerTopo = totemTextoBannerTopo,
+        totemMostrarTelaTipoPedido = totemMostrarTelaTipoPedido,
+        totemTempoInatividadeSegundos = totemTempoInatividadeSegundos,
+        totemMostrarAbaDestaque = totemMostrarAbaDestaque,
+        totemNomeAbaDestaque = totemNomeAbaDestaque,
         modulosAtivos = modulosAtivos
     )
 }
@@ -352,7 +489,53 @@ fun Route.configuracoesRoutes() {
                         }
                         val targetTerminalId = req.totemTerminalId?.trim() ?: current.totemTerminalId
 
-                        // CRITICAL: Merge only "regiao" and "operacao" inside integracoes_json to preserve other keys
+                        val rawOrientacao = req.totemOrientacao?.trim()?.lowercase()
+                        if (!rawOrientacao.isNullOrBlank() && rawOrientacao !in VALID_KIOSK_ORIENTATIONS) {
+                            return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "Orientação inválida. Use vertical ou horizontal."
+                            )
+                        }
+                        val targetOrientacao = if (!rawOrientacao.isNullOrBlank()) rawOrientacao else current.totemOrientacao
+
+                        val rawAccent = req.totemCorDestaque?.trim()
+                        val targetAccent = if (!rawAccent.isNullOrEmpty()) {
+                            parseValidKioskHexOrNull(rawAccent) ?: return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "Cor de destaque inválida. Use formato hexadecimal como #EA580C."
+                            )
+                        } else {
+                            current.totemCorDestaque
+                        }
+
+                        val rawCta = req.totemCorBotaoPrincipal?.trim()
+                        val targetCta = if (!rawCta.isNullOrEmpty()) {
+                            parseValidKioskHexOrNull(rawCta) ?: return@dbQuery HttpStatusCode.BadRequest to ApiResponse<StoreSettingsDTO>(
+                                success = false,
+                                error = "Cor do botão principal inválida. Use formato hexadecimal como #15803D."
+                            )
+                        } else {
+                            current.totemCorBotaoPrincipal
+                        }
+
+                        val targetLogoUrl = if (req.totemLogoUrl != null) normalizeKioskUrl(req.totemLogoUrl) else current.totemLogoUrl
+                        val targetTituloEspera = req.totemTituloEspera?.trim()?.take(80) ?: current.totemTituloEspera
+                        val targetSubtituloEspera = req.totemSubtituloEspera?.trim()?.take(120) ?: current.totemSubtituloEspera
+                        val targetImagensEspera = if (req.totemImagensEspera != null) {
+                            normalizeKioskAttractImages(req.totemImagensEspera)
+                        } else {
+                            current.totemImagensEspera
+                        }
+                        val targetMostrarBannerTopo = req.totemMostrarBannerTopo ?: current.totemMostrarBannerTopo
+                        val targetTextoBannerTopo = req.totemTextoBannerTopo?.trim()?.take(100) ?: current.totemTextoBannerTopo
+                        val targetMostrarTelaTipoPedido = req.totemMostrarTelaTipoPedido ?: current.totemMostrarTelaTipoPedido
+                        val targetInatividade = normalizeKioskInactivitySeconds(
+                            req.totemTempoInatividadeSegundos ?: current.totemTempoInatividadeSegundos
+                        )
+                        val targetMostrarAbaDestaque = req.totemMostrarAbaDestaque ?: current.totemMostrarAbaDestaque
+                        val targetNomeAbaDestaque = req.totemNomeAbaDestaque?.trim()?.take(32) ?: current.totemNomeAbaDestaque
+
+                        // CRITICAL: Merge only "regiao", "operacao" and "kiosk_visual" inside integracoes_json to preserve other keys
                         val existing = ConfiguracoesSistema.selectAll()
                             .where { ConfiguracoesSistema.lojaId eq lojaUuid }
                             .singleOrNull()
@@ -375,6 +558,22 @@ fun Route.configuracoesRoutes() {
                             "totem_terminal_id" to JsonPrimitive(targetTerminalId)
                         )
                         merged[OPERATION_JSON_KEY] = JsonObject(operationMap)
+                        val kioskVisualMap = linkedMapOf<String, JsonElement>(
+                            "orientacao" to JsonPrimitive(targetOrientacao),
+                            "logo_url" to JsonPrimitive(targetLogoUrl),
+                            "cor_destaque" to JsonPrimitive(targetAccent),
+                            "cor_botao_principal" to JsonPrimitive(targetCta),
+                            "titulo_espera" to JsonPrimitive(targetTituloEspera),
+                            "subtitulo_espera" to JsonPrimitive(targetSubtituloEspera),
+                            "imagens_espera" to JsonArray(targetImagensEspera.map { JsonPrimitive(it) }),
+                            "mostrar_banner_topo" to JsonPrimitive(targetMostrarBannerTopo),
+                            "texto_banner_topo" to JsonPrimitive(targetTextoBannerTopo),
+                            "mostrar_tela_tipo_pedido" to JsonPrimitive(targetMostrarTelaTipoPedido),
+                            "tempo_inatividade_segundos" to JsonPrimitive(targetInatividade),
+                            "mostrar_aba_destaque" to JsonPrimitive(targetMostrarAbaDestaque),
+                            "nome_aba_destaque" to JsonPrimitive(targetNomeAbaDestaque)
+                        )
+                        merged[KIOSK_VISUAL_JSON_KEY] = JsonObject(kioskVisualMap)
                         val serialized = configJson.encodeToString(JsonObject(merged))
                         val now = Instant.now()
                         val maxDiscBd = BigDecimal.valueOf(targetMaxDiscount).setScale(2, RoundingMode.HALF_UP)
@@ -437,6 +636,19 @@ fun Route.configuracoesRoutes() {
                             totemUsarMesasEatIn = targetUsarMesasEatIn,
                             totemTerminalProvedor = targetTerminalProvedor,
                             totemTerminalId = targetTerminalId,
+                            totemOrientacao = targetOrientacao,
+                            totemLogoUrl = targetLogoUrl,
+                            totemCorDestaque = targetAccent,
+                            totemCorBotaoPrincipal = targetCta,
+                            totemTituloEspera = targetTituloEspera,
+                            totemSubtituloEspera = targetSubtituloEspera,
+                            totemImagensEspera = targetImagensEspera,
+                            totemMostrarBannerTopo = targetMostrarBannerTopo,
+                            totemTextoBannerTopo = targetTextoBannerTopo,
+                            totemMostrarTelaTipoPedido = targetMostrarTelaTipoPedido,
+                            totemTempoInatividadeSegundos = targetInatividade,
+                            totemMostrarAbaDestaque = targetMostrarAbaDestaque,
+                            totemNomeAbaDestaque = targetNomeAbaDestaque,
                             modulosAtivos = current.modulosAtivos
                         )
                         HttpStatusCode.OK to ApiResponse(
@@ -458,7 +670,8 @@ fun Route.configuracoesRoutes() {
                                     "idioma" to d.idioma,
                                     "moeda" to d.moeda,
                                     "simboloMoeda" to d.simboloMoeda,
-                                    "modoOperacao" to d.modoOperacao
+                                    "modoOperacao" to d.modoOperacao,
+                                    "totemOrientacao" to d.totemOrientacao
                                 )
                             ),
                             targetRoles = null
@@ -470,6 +683,74 @@ fun Route.configuracoesRoutes() {
                     call.respond(
                         HttpStatusCode.InternalServerError,
                         ApiResponse<StoreSettingsDTO>(success = false, error = "Erro ao salvar configurações")
+                    )
+                }
+            }
+
+            // POST /api/configuracoes/kiosk-midia - Admin / Gerente only (Supabase Storage)
+            post("/kiosk-midia") {
+                val principal = call.requireRoles("admin", "gerente") ?: return@post
+                val lojaId = principal.getLojaId()
+
+                try {
+                    val req = call.receive<UploadKioskMediaRequest>()
+                    val rawBase64 = req.imageBase64
+                        .substringAfter("base64,", req.imageBase64)
+                        .trim()
+                    if (rawBase64.isEmpty()) {
+                        return@post call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<UploadKioskMediaResponse>(success = false, error = "Imagem vazia")
+                        )
+                    }
+
+                    val bytes = try {
+                        Base64.getDecoder().decode(rawBase64)
+                    } catch (_: Exception) {
+                        return@post call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiResponse<UploadKioskMediaResponse>(success = false, error = "Imagem Base64 inválida")
+                        )
+                    }
+
+                    val uploadResult = com.menupro.server.plugins.SupabaseStorageService.uploadProductImage(
+                        lojaId = lojaId,
+                        bytes = bytes,
+                        contentType = req.contentType
+                    )
+
+                    val publicUrl = uploadResult.getOrElse { err ->
+                        val status = if (err is IllegalArgumentException) {
+                            HttpStatusCode.BadRequest
+                        } else {
+                            HttpStatusCode.BadGateway
+                        }
+                        return@post call.respond(
+                            status,
+                            ApiResponse<UploadKioskMediaResponse>(
+                                success = false,
+                                error = err.message ?: "Erro ao enviar mídia do quiosque"
+                            )
+                        )
+                    }
+
+                    if (!req.previousImageUrl.isNullOrBlank() && req.previousImageUrl != publicUrl) {
+                        com.menupro.server.plugins.SupabaseStorageService.deleteManagedImage(lojaId, req.previousImageUrl)
+                    }
+
+                    call.respond(
+                        HttpStatusCode.OK,
+                        ApiResponse(
+                            success = true,
+                            data = UploadKioskMediaResponse(imageUrl = publicUrl),
+                            message = "Mídia enviada com sucesso"
+                        )
+                    )
+                } catch (e: Exception) {
+                    call.application.log.error("Error uploading kiosk media", e)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ApiResponse<UploadKioskMediaResponse>(success = false, error = "Erro ao enviar mídia do quiosque")
                     )
                 }
             }

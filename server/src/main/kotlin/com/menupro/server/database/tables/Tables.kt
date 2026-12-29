@@ -37,6 +37,11 @@ object Produtos : UUIDTable("produtos") {
     val corBotaoCaixa = varchar("cor_botao_caixa", 16).nullable()
     val ordemCaixa = integer("ordem_caixa").default(0)
     val enviarCozinha = bool("enviar_cozinha").default(true)
+    val ingredientes = text("ingredientes").nullable()
+    val ingredientesRemoviveis = text("ingredientes_removiveis").default("[]")
+    val alergenos = text("alergenos").default("[]")
+    val tagsDieta = text("tags_dieta").default("[]")
+    val calorias = integer("calorias").nullable()
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
 }
 

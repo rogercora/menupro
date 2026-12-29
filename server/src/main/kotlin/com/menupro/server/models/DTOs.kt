@@ -53,6 +53,11 @@ data class ProdutoDTO(
     val corBotaoCaixa: String? = null,
     val ordemCaixa: Int = 0,
     val enviarCozinha: Boolean = true,
+    val ingredientes: String? = null,
+    val ingredientesRemoviveis: List<String> = emptyList(),
+    val alergenos: List<String> = emptyList(),
+    val tagsDieta: List<String> = emptyList(),
+    val calorias: Int? = null,
     val variacoes: List<VariacaoDTO> = emptyList()
 )
 

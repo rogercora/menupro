@@ -222,37 +222,47 @@ class MenuRepository @Inject constructor(
     }
 }
 
-private fun ProdutoApi.toProduct() = Product(
-    id = id,
-    name = nome,
-    description = descricao ?: "",
-    price = precoPromocional ?: preco,
-    imageUrl = imagemUrl,
-    category = categoriaNome ?: "Outros",
-    available = disponivel,
-    preparationTimeMinutes = tempoPreparoEstimado,
-    variations = variacoes.map { v ->
-        ProductVariation(
-            id = v.id,
-            productId = v.produtoId,
-            name = v.nomeVariacao,
-            type = v.tipo,
-            required = v.obrigatorio,
-            order = v.ordemExibicao,
-            options = v.opcoes.filter { it.disponivel }.map { o ->
-                VariationOption(
-                    id = o.id,
-                    variationId = o.variacaoId,
-                    name = o.nomeOpcao,
-                    description = o.descricao,
-                    additionalPrice = o.precoAdicional,
-                    order = o.ordemExibicao,
-                    available = o.disponivel
-                )
-            }
-        )
-    }
-)
+private fun ProdutoApi.toProduct(): Product {
+    val hasPromo = precoPromocional != null && precoPromocional > 0.0 && precoPromocional < preco
+    return Product(
+        id = id,
+        name = nome,
+        description = descricao ?: "",
+        price = if (hasPromo) precoPromocional!! else preco,
+        originalPrice = if (hasPromo) preco else null,
+        imageUrl = imagemUrl,
+        category = categoriaNome ?: "Outros",
+        available = disponivel,
+        preparationTimeMinutes = tempoPreparoEstimado,
+        featured = destaque,
+        ingredients = ingredientes.orEmpty(),
+        removableIngredients = ingredientesRemoviveis,
+        allergens = alergenos,
+        dietaryTags = tagsDieta,
+        calories = calorias,
+        variations = variacoes.map { v ->
+            ProductVariation(
+                id = v.id,
+                productId = v.produtoId,
+                name = v.nomeVariacao,
+                type = v.tipo,
+                required = v.obrigatorio,
+                order = v.ordemExibicao,
+                options = v.opcoes.filter { it.disponivel }.map { o ->
+                    VariationOption(
+                        id = o.id,
+                        variationId = o.variacaoId,
+                        name = o.nomeOpcao,
+                        description = o.descricao,
+                        additionalPrice = o.precoAdicional,
+                        order = o.ordemExibicao,
+                        available = o.disponivel
+                    )
+                }
+            )
+        }
+    )
+}
 
 private fun ProdutoEntity.toProduct() = Product(
     id = id,

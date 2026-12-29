@@ -50,6 +50,19 @@ class AuthDataStore @Inject constructor(
         private val STORE_TOTEM_USE_TABLES_KEY = booleanPreferencesKey("store_totem_use_tables")
         private val STORE_TOTEM_TERMINAL_KEY = stringPreferencesKey("store_totem_terminal")
         private val STORE_TOTEM_TERMINAL_ID_KEY = stringPreferencesKey("store_totem_terminal_id")
+        private val STORE_TOTEM_ORIENTACAO_KEY = stringPreferencesKey("store_totem_orientacao")
+        private val STORE_TOTEM_LOGO_KEY = stringPreferencesKey("store_totem_logo_url")
+        private val STORE_TOTEM_ACCENT_KEY = stringPreferencesKey("store_totem_accent_color")
+        private val STORE_TOTEM_CTA_KEY = stringPreferencesKey("store_totem_cta_color")
+        private val STORE_TOTEM_ATTRACT_TITLE_KEY = stringPreferencesKey("store_totem_attract_title")
+        private val STORE_TOTEM_ATTRACT_SUBTITLE_KEY = stringPreferencesKey("store_totem_attract_subtitle")
+        private val STORE_TOTEM_ATTRACT_IMAGES_KEY = stringPreferencesKey("store_totem_attract_images")
+        private val STORE_TOTEM_TOP_BANNER_ON_KEY = booleanPreferencesKey("store_totem_top_banner_on")
+        private val STORE_TOTEM_TOP_BANNER_TEXT_KEY = stringPreferencesKey("store_totem_top_banner_text")
+        private val STORE_TOTEM_ORDER_TYPE_SCREEN_KEY = booleanPreferencesKey("store_totem_order_type_screen")
+        private val STORE_TOTEM_INACTIVITY_SEC_KEY = intPreferencesKey("store_totem_inactivity_sec")
+        private val STORE_TOTEM_FEATURED_TAB_ON_KEY = booleanPreferencesKey("store_totem_featured_tab_on")
+        private val STORE_TOTEM_FEATURED_TAB_NAME_KEY = stringPreferencesKey("store_totem_featured_tab_name")
         private val STORE_MODULOS_KEY = stringPreferencesKey("store_modulos_ativos")
     }
     
@@ -145,6 +158,23 @@ class AuthDataStore @Inject constructor(
             prefs[STORE_TOTEM_USE_TABLES_KEY] = state.totemUsarMesasEatIn
             prefs[STORE_TOTEM_TERMINAL_KEY] = state.totemTerminalProvedor
             prefs[STORE_TOTEM_TERMINAL_ID_KEY] = state.totemTerminalId
+            prefs[STORE_TOTEM_ORIENTACAO_KEY] = state.totemOrientacao
+            prefs[STORE_TOTEM_LOGO_KEY] = state.totemLogoUrl
+            prefs[STORE_TOTEM_ACCENT_KEY] = state.totemCorDestaque
+            prefs[STORE_TOTEM_CTA_KEY] = state.totemCorBotaoPrincipal
+            prefs[STORE_TOTEM_ATTRACT_TITLE_KEY] = state.totemTituloEspera
+            prefs[STORE_TOTEM_ATTRACT_SUBTITLE_KEY] = state.totemSubtituloEspera
+            prefs[STORE_TOTEM_ATTRACT_IMAGES_KEY] = state.totemImagensEspera
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .take(5)
+                .joinToString("\n")
+            prefs[STORE_TOTEM_TOP_BANNER_ON_KEY] = state.totemMostrarBannerTopo
+            prefs[STORE_TOTEM_TOP_BANNER_TEXT_KEY] = state.totemTextoBannerTopo
+            prefs[STORE_TOTEM_ORDER_TYPE_SCREEN_KEY] = state.totemMostrarTelaTipoPedido
+            prefs[STORE_TOTEM_INACTIVITY_SEC_KEY] = state.totemTempoInatividadeSegundos.coerceIn(30, 180)
+            prefs[STORE_TOTEM_FEATURED_TAB_ON_KEY] = state.totemMostrarAbaDestaque
+            prefs[STORE_TOTEM_FEATURED_TAB_NAME_KEY] = state.totemNomeAbaDestaque.trim().take(32)
             prefs[STORE_MODULOS_KEY] = (DEFAULT_STORE_MODULES + state.modulosAtivos)
                 .entries.joinToString(",") { "${it.key}=${if (it.value) "1" else "0"}" }
         }
@@ -185,6 +215,24 @@ class AuthDataStore @Inject constructor(
             totemUsarMesasEatIn = prefs[STORE_TOTEM_USE_TABLES_KEY] ?: true,
             totemTerminalProvedor = prefs[STORE_TOTEM_TERMINAL_KEY] ?: "demo_contactless",
             totemTerminalId = prefs[STORE_TOTEM_TERMINAL_ID_KEY] ?: "",
+            totemOrientacao = prefs[STORE_TOTEM_ORIENTACAO_KEY] ?: "horizontal",
+            totemLogoUrl = prefs[STORE_TOTEM_LOGO_KEY] ?: "",
+            totemCorDestaque = prefs[STORE_TOTEM_ACCENT_KEY] ?: "#EA580C",
+            totemCorBotaoPrincipal = prefs[STORE_TOTEM_CTA_KEY] ?: "#15803D",
+            totemTituloEspera = prefs[STORE_TOTEM_ATTRACT_TITLE_KEY] ?: "",
+            totemSubtituloEspera = prefs[STORE_TOTEM_ATTRACT_SUBTITLE_KEY] ?: "",
+            totemImagensEspera = prefs[STORE_TOTEM_ATTRACT_IMAGES_KEY]
+                .orEmpty()
+                .split("\n")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .take(5),
+            totemMostrarBannerTopo = prefs[STORE_TOTEM_TOP_BANNER_ON_KEY] ?: false,
+            totemTextoBannerTopo = prefs[STORE_TOTEM_TOP_BANNER_TEXT_KEY] ?: "",
+            totemMostrarTelaTipoPedido = prefs[STORE_TOTEM_ORDER_TYPE_SCREEN_KEY] ?: true,
+            totemTempoInatividadeSegundos = (prefs[STORE_TOTEM_INACTIVITY_SEC_KEY] ?: 60).coerceIn(30, 180),
+            totemMostrarAbaDestaque = prefs[STORE_TOTEM_FEATURED_TAB_ON_KEY] ?: true,
+            totemNomeAbaDestaque = prefs[STORE_TOTEM_FEATURED_TAB_NAME_KEY] ?: "",
             modulosAtivos = parsedModulos
         )
     }

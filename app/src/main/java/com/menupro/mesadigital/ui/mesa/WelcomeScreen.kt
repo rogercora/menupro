@@ -5,11 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Remove
@@ -20,16 +22,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.menupro.mesadigital.ui.i18n.CustomerBrLanguageToggle
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.kioskColor
 import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.theme.AccentOrange
 import com.menupro.mesadigital.ui.theme.Primary
@@ -218,203 +224,210 @@ fun WelcomeScreen(
 }
 
 @Composable
-private fun TotemWelcomeContent(
+fun TotemWelcomeContent(
     storeName: String,
-    onStartTotemOrder: (customerName: String, tableNumber: Int?, orderType: String) -> Unit
+    onStartTotemOrder: (customerName: String, tableNumber: Int?, orderType: String) -> Unit,
+    onBackToAttract: (() -> Unit)? = null
 ) {
-    var selectedType by remember { mutableStateOf<String?>(null) } // "mesa" or "para_levar"
-    var selectedTable by remember { mutableStateOf<Int?>(null) }
-    var customerName by remember { mutableStateOf("") }
-    val focusManager = LocalFocusManager.current
-    val canStart = when (selectedType) {
-        "para_levar" -> true
-        "mesa" -> selectedTable != null
-        else -> false
-    }
+    val appLocale = LocalAppLocale.current
+    val brandAccent = kioskColor(appLocale.totemCorDestaque, "#EA580C")
+    val ctaColor = kioskColor(appLocale.totemCorBotaoPrincipal, "#15803D")
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF141414), Color(0xFF1F1F1F))))
-            .imePadding(),
-        contentAlignment = Alignment.Center
-    ) {
-        CustomerBrLanguageToggle(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(16.dp)
-        )
-        Column(
+    val content: @Composable () -> Unit = {
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .background(Color(0xFFF8F9FA))
         ) {
-            Card(
+            // Top bar: Back button + Store logo/name + BR-only language toggle
+            Row(
                 modifier = Modifier
-                    .widthIn(max = 760.dp)
-                    .fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF222222)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (onBackToAttract != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clickable(onClick = onBackToAttract)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = t("Voltar", "Back"),
+                                    tint = Color(0xFF18181B)
+                                )
+                            }
+                        }
+                    }
+                    if (appLocale.totemLogoUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = appLocale.totemLogoUrl,
+                            contentDescription = storeName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                    }
                     Text(
                         text = storeName,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF18181B)
                     )
-                    Text(
-                        text = t("Onde você vai aproveitar seu pedido?", "Where are you enjoying your order?"),
-                        fontSize = 16.sp,
-                        color = Color.LightGray,
-                        textAlign = TextAlign.Center
-                    )
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        val eatInSelected = selectedType == "mesa"
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(130.dp)
-                                .clickable { selectedType = "mesa" },
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (eatInSelected) AccentOrange.copy(alpha = 0.22f) else Color(0xFF2C2C2C),
-                            border = BorderStroke(if (eatInSelected) 2.5.dp else 1.dp, if (eatInSelected) AccentOrange else Color(0xFF424242))
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(Icons.Default.Restaurant, contentDescription = null, tint = if (eatInSelected) AccentOrange else Color.White, modifier = Modifier.size(40.dp))
-                                Spacer(Modifier.height(10.dp))
-                                Text(t("Comer Aqui", "Eat In"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text(t("Informe o nº da placa/mesa", "Table tent required"), fontSize = 12.sp, color = Color.LightGray)
-                            }
-                        }
+                CustomerBrLanguageToggle()
+            }
 
-                        val takeAwaySelected = selectedType == "para_levar"
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(130.dp)
-                                .clickable {
-                                    selectedType = "para_levar"
-                                    selectedTable = null
-                                },
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (takeAwaySelected) Color(0xFF00ACC1).copy(alpha = 0.22f) else Color(0xFF2C2C2C),
-                            border = BorderStroke(if (takeAwaySelected) 2.5.dp else 1.dp, if (takeAwaySelected) Color(0xFF00ACC1) else Color(0xFF424242))
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(Icons.Default.ShoppingBag, contentDescription = null, tint = if (takeAwaySelected) Color(0xFF00ACC1) else Color.White, modifier = Modifier.size(40.dp))
-                                Spacer(Modifier.height(10.dp))
-                                Text(t("Para Levar", "Takeaway"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text(t("Retirar no balcão", "Collect at counter"), fontSize = 12.sp, color = Color.LightGray)
-                            }
-                        }
-                    }
+            // Clean McDonald's-style 1-tap Eat In / Takeaway selection
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 28.dp, vertical = 96.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = t("Onde você vai comer hoje?", "Where are you eating today?"),
+                    fontSize = 34.sp,
+                    lineHeight = 40.sp,
+                    fontWeight = FontWeight.Black,
+                    color = Color(0xFF18181B),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = t(
+                        "Escolha uma opção para abrir o cardápio",
+                        "Choose an option to start your order"
+                    ),
+                    fontSize = 16.sp,
+                    color = Color(0xFF64748B),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(36.dp))
 
-                    // Mandatory table tent picker for Eat In
-                    if (selectedType == "mesa") {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                t("Selecione o número da sua mesa / placa *", "Select your table / tent number *"),
-                                color = if (selectedTable == null) Color(0xFFFFB74D) else Color(0xFF81C784),
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
+                BoxWithConstraints(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                    val stacked = maxWidth < 560.dp
+                    if (stacked) {
+                        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                            KioskOrderTypeBigCard(
+                                title = t("Comer Aqui", "Eat In"),
+                                subtitle = t("Servimos ou retire no balcão", "Enjoy your meal inside"),
+                                icon = Icons.Default.Restaurant,
+                                accent = brandAccent,
+                                onClick = { onStartTotemOrder("", null, "mesa") },
+                                modifier = Modifier.fillMaxWidth().height(190.dp)
                             )
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(1..6, 7..12).forEach { rowRange ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                                    ) {
-                                        rowRange.forEach { num ->
-                                            val isSelected = selectedTable == num
-                                            Surface(
-                                                modifier = Modifier
-                                                    .size(width = 64.dp, height = 48.dp)
-                                                    .clickable { selectedTable = num },
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = if (isSelected) AccentOrange else Color(0xFF2E2E2E),
-                                                border = BorderStroke(1.dp, if (isSelected) AccentOrange else Color(0xFF454545))
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Text(
-                                                        num.toString(),
-                                                        color = Color.White,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 17.sp
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            KioskOrderTypeBigCard(
+                                title = t("Para Viagem", "Takeaway"),
+                                subtitle = t("Embalado para levar", "Packed to go"),
+                                icon = Icons.Default.ShoppingBag,
+                                accent = ctaColor,
+                                onClick = { onStartTotemOrder("", null, "para_levar") },
+                                modifier = Modifier.fillMaxWidth().height(190.dp)
+                            )
                         }
-                    }
-
-                    if (selectedType != null) {
-                        OutlinedTextField(
-                            value = customerName,
-                            onValueChange = { customerName = it },
-                            label = {
-                                Text(t("Seu nome ou apelido (opcional)", "Your name (optional)"))
-                            },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            val type = selectedType ?: return@Button
-                            onStartTotemOrder(customerName.trim(), if (type == "mesa") selectedTable else null, type)
-                        },
-                        enabled = canStart,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
-                    ) {
-                        Text(
-                            t("Ver Cardápio", "Browse Menu"),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            KioskOrderTypeBigCard(
+                                title = t("Comer Aqui", "Eat In"),
+                                subtitle = t("Aproveite aqui na loja", "Enjoy your meal inside"),
+                                icon = Icons.Default.Restaurant,
+                                accent = brandAccent,
+                                onClick = { onStartTotemOrder("", null, "mesa") },
+                                modifier = Modifier.weight(1f).height(250.dp)
+                            )
+                            KioskOrderTypeBigCard(
+                                title = t("Para Viagem", "Takeaway"),
+                                subtitle = t("Embalado para levar", "Packed to go"),
+                                icon = Icons.Default.ShoppingBag,
+                                accent = ctaColor,
+                                onClick = { onStartTotemOrder("", null, "para_levar") },
+                                modifier = Modifier.weight(1f).height(250.dp)
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    if (onBackToAttract != null) {
+        KioskInactivityGuard(
+            enabled = true,
+            timeoutSeconds = appLocale.totemTempoInatividadeSegundos,
+            ctaColor = ctaColor,
+            onTimeoutReset = onBackToAttract,
+            content = content
+        )
+    } else {
+        content()
+    }
+}
+
+@Composable
+private fun KioskOrderTypeBigCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(26.dp),
+        color = Color.White,
+        shadowElevation = 6.dp,
+        border = BorderStroke(2.dp, Color(0xFFE5E7EB))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(76.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(40.dp)
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = title,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Black,
+                color = Color(0xFF18181B),
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                fontSize = 14.sp,
+                color = Color(0xFF64748B),
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

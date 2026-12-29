@@ -38,7 +38,14 @@ data class Product(
     val imageUrl: String? = null,
     val available: Boolean = true,
     val preparationTimeMinutes: Int? = null,
-    val variations: List<ProductVariation> = emptyList()
+    val variations: List<ProductVariation> = emptyList(),
+    val originalPrice: Double? = null,
+    val featured: Boolean = false,
+    val ingredients: String = "",
+    val removableIngredients: List<String> = emptyList(),
+    val allergens: List<String> = emptyList(),
+    val dietaryTags: List<String> = emptyList(),
+    val calories: Int? = null
 )
 
 /**

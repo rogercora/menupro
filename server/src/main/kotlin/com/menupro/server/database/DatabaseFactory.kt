@@ -556,6 +556,16 @@ object DatabaseFactory {
             }
             conn.commit()
 
+            // Step 10: Kiosk product detail, removable ingredients, UK 14 FSA allergens, dietary tags, calories
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS ingredientes TEXT")
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS ingredientes_removiveis TEXT NOT NULL DEFAULT '[]'")
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS alergenos TEXT NOT NULL DEFAULT '[]'")
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS tags_dieta TEXT NOT NULL DEFAULT '[]'")
+                stmt.execute("ALTER TABLE produtos ADD COLUMN IF NOT EXISTS calorias INTEGER")
+            }
+            conn.commit()
+
             val rlsTables = listOf(
                 "organizacoes", "lojas", "usuarios", "mesas", "clientes_mesa", "categorias", "produtos",
                 "variacoes", "opcoes_variacao", "pedidos", "itens_pedido", "fila_cozinha",

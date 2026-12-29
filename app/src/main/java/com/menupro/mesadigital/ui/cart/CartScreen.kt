@@ -25,7 +25,10 @@ import com.menupro.mesadigital.data.model.CartItem
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.kioskColor
+import com.menupro.mesadigital.ui.i18n.kioskOnColor
 import com.menupro.mesadigital.ui.i18n.t
+import com.menupro.mesadigital.ui.mesa.KioskInactivityGuard
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -35,12 +38,18 @@ import androidx.compose.material.icons.automirrored.filled.Send
 fun CartScreen(
     onNavigateBack: () -> Unit,
     onOrderSent: () -> Unit,
+    onInactivityReset: (() -> Unit)? = null,
     viewModel: CartViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
     val appLocale = LocalAppLocale.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showTotemCheckout by remember { mutableStateOf(false) }
+
+    val isKioskLight = state.isTotemMode
+    val brandAccent = kioskColor(appLocale.totemCorDestaque, "#EA580C")
+    val ctaColor = kioskColor(appLocale.totemCorBotaoPrincipal, "#15803D")
+    val onCtaColor = kioskOnColor(appLocale.totemCorBotaoPrincipal, "#15803D")
 
     LaunchedEffect(state.orderSent) {
         if (state.orderSent) {
@@ -56,77 +65,105 @@ fun CartScreen(
         }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = { Text(t("Meu Carrinho", "My Basket"), fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
-                    }
-                },
-                actions = {
-                    if (!state.isEmpty) {
-                        TextButton(onClick = { viewModel.clearCart() }) {
-                            Text(
-                                t("Limpar", "Clear"),
-                                color = androidx.compose.ui.graphics.Color.White,
-                                fontWeight = FontWeight.SemiBold
+    val cartScaffold: @Composable () -> Unit = {
+        Scaffold(
+            containerColor = if (isKioskLight) Color(0xFFF8F9FA) else MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            t("Meu Carrinho", "My Basket"),
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
+                        }
+                    },
+                    actions = {
+                        if (!state.isEmpty) {
+                            TextButton(onClick = { viewModel.clearCart() }) {
+                                Text(
+                                    t("Limpar", "Clear"),
+                                    color = if (isKioskLight) Color(0xFFDC2626) else Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (isKioskLight) Color.White else MaterialTheme.colorScheme.primary,
+                        titleContentColor = if (isKioskLight) Color(0xFF18181B) else MaterialTheme.colorScheme.onPrimary,
+                        navigationIconContentColor = if (isKioskLight) Color(0xFF18181B) else MaterialTheme.colorScheme.onPrimary
+                    )
+                )
+            }
+        ) { paddingValues ->
+            if (state.isEmpty) {
+                EmptyCartContent(
+                    modifier = Modifier.fillMaxSize().padding(paddingValues),
+                    onBackToMenu = onNavigateBack
+                )
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(paddingValues)
+                ) {
+                    // Cart items list
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(state.items, key = { it.cartKey }) { item ->
+                            CartItemCard(
+                                item = item,
+                                isKioskLight = isKioskLight,
+                                accent = brandAccent,
+                                onQuantityChange = { newQty ->
+                                    viewModel.updateQuantity(item.cartKey, newQty)
+                                },
+                                onRemove = { viewModel.removeFromCart(item.cartKey) }
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            )
-        }
-    ) { paddingValues ->
-        if (state.isEmpty) {
-            EmptyCartContent(
-                modifier = Modifier.fillMaxSize().padding(paddingValues),
-                onBackToMenu = onNavigateBack
-            )
-        } else {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(paddingValues)
-            ) {
-                // Cart items list
-                LazyColumn(
-                    modifier = Modifier.weight(1f).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(state.items, key = { it.cartKey }) { item ->
-                        CartItemCard(
-                            item = item,
-                            onQuantityChange = { newQty ->
-                                viewModel.updateQuantity(item.cartKey, newQty)
-                            },
-                            onRemove = { viewModel.removeFromCart(item.cartKey) }
-                        )
-                    }
-                }
-                
-                // Order summary
-                OrderSummaryCard(
-                    subtotal = state.subtotal,
-                    serviceFee = state.serviceFee,
-                    total = state.total,
-                    isTotemMode = state.isTotemMode,
-                    isLoading = state.isLoading,
-                    onConfirmOrder = {
-                        if (state.isTotemMode) {
-                            showTotemCheckout = true
-                        } else {
-                            viewModel.sendOrder()
+
+                    // Order summary
+                    OrderSummaryCard(
+                        subtotal = state.subtotal,
+                        serviceFee = state.serviceFee,
+                        total = state.total,
+                        isTotemMode = state.isTotemMode,
+                        isLoading = state.isLoading,
+                        ctaColor = ctaColor,
+                        onCtaColor = onCtaColor,
+                        onConfirmOrder = {
+                            if (state.isTotemMode) {
+                                showTotemCheckout = true
+                            } else {
+                                viewModel.sendOrder()
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
+    }
+
+    if (isKioskLight && onInactivityReset != null) {
+        KioskInactivityGuard(
+            enabled = true,
+            timeoutSeconds = appLocale.totemTempoInatividadeSegundos,
+            ctaColor = ctaColor,
+            onTimeoutReset = {
+                viewModel.clearCart()
+                AppLocaleManager.setCustomerEnglishOverride(false)
+                onInactivityReset()
+            },
+            content = cartScaffold
+        )
+    } else {
+        cartScaffold()
     }
 
     if (showTotemCheckout && state.isTotemMode) {
@@ -203,13 +240,20 @@ private fun EmptyCartContent(
 @Composable
 private fun CartItemCard(
     item: CartItem,
+    isKioskLight: Boolean = false,
+    accent: Color = Color(0xFFEA580C),
     onQuantityChange: (Int) -> Unit,
     onRemove: () -> Unit
 ) {
     val appLocale = LocalAppLocale.current
+    val inkColor = if (isKioskLight) Color(0xFF18181B) else MaterialTheme.colorScheme.onSurface
+    val mutedColor = if (isKioskLight) Color(0xFF64748B) else MaterialTheme.colorScheme.onSurfaceVariant
+    val primaryTint = if (isKioskLight) accent else MaterialTheme.colorScheme.primary
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = if (isKioskLight) CardDefaults.cardColors(containerColor = Color.White) else CardDefaults.cardColors(),
+        border = if (isKioskLight) BorderStroke(1.dp, Color(0xFFE5E7EB)) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(
@@ -222,6 +266,7 @@ private fun CartItemCard(
                     text = item.product.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    color = inkColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -230,7 +275,7 @@ private fun CartItemCard(
                 Text(
                     text = t("${formatMoney(unitFinal)} cada", "${formatMoney(unitFinal)} each"),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = mutedColor
                 )
                 if (item.variations.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
@@ -243,7 +288,7 @@ private fun CartItemCard(
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        color = mutedColor
                     )
                 }
                 if (item.notes != null) {
@@ -251,7 +296,7 @@ private fun CartItemCard(
                     Text(
                         text = t("Obs: ${item.notes}", "Notes: ${item.notes}"),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = primaryTint
                     )
                 }
             }
@@ -264,7 +309,8 @@ private fun CartItemCard(
                 IconButton(
                     onClick = { onQuantityChange(item.quantity - 1) },
                     colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        containerColor = if (isKioskLight) Color(0xFFF1F5F9) else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = inkColor
                     )
                 ) {
                     Icon(Icons.Default.Remove, contentDescription = t("Diminuir", "Decrease"))
@@ -273,14 +319,15 @@ private fun CartItemCard(
                 Text(
                     text = "${item.quantity}",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = inkColor
                 )
                 
                 IconButton(
                     onClick = { onQuantityChange(item.quantity + 1) },
                     colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        containerColor = primaryTint,
+                        contentColor = Color.White
                     )
                 ) {
                     Icon(Icons.Default.Add, contentDescription = t("Aumentar", "Increase"))
@@ -295,7 +342,7 @@ private fun CartItemCard(
                     text = formatMoney(item.totalPrice),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = if (isKioskLight) inkColor else MaterialTheme.colorScheme.primary
                 )
                 IconButton(
                     onClick = onRemove,
@@ -320,12 +367,15 @@ private fun OrderSummaryCard(
     total: Double,
     isTotemMode: Boolean = false,
     isLoading: Boolean,
+    ctaColor: Color = Color(0xFF15803D),
+    onCtaColor: Color = Color.White,
     onConfirmOrder: () -> Unit
 ) {
+    val inkColor = if (isTotemMode) Color(0xFF18181B) else MaterialTheme.colorScheme.onSurface
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shadowElevation = 16.dp,
-        color = MaterialTheme.colorScheme.surface
+        color = if (isTotemMode) Color.White else MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier.padding(24.dp)
@@ -335,8 +385,8 @@ private fun OrderSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(t("Subtotal", "Subtotal"), style = MaterialTheme.typography.bodyLarge)
-                Text(formatMoney(subtotal), style = MaterialTheme.typography.bodyLarge)
+                Text(t("Subtotal", "Subtotal"), style = MaterialTheme.typography.bodyLarge, color = inkColor)
+                Text(formatMoney(subtotal), style = MaterialTheme.typography.bodyLarge, color = inkColor)
             }
 
             if (!isTotemMode && serviceFee > 0.0) {
@@ -359,7 +409,7 @@ private fun OrderSummaryCard(
             }
             
             Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
+            HorizontalDivider(color = if (isTotemMode) Color(0xFFE5E7EB) else DividerDefaults.color)
             Spacer(Modifier.height(16.dp))
             
             Row(
@@ -369,13 +419,14 @@ private fun OrderSummaryCard(
                 Text(
                     t("Total", "Total"),
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = inkColor
                 )
                 Text(
                     formatMoney(total),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = if (isTotemMode) ctaColor else MaterialTheme.colorScheme.primary
                 )
             }
             
@@ -383,27 +434,30 @@ private fun OrderSummaryCard(
             
             Button(
                 onClick = onConfirmOrder,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier.fillMaxWidth().height(58.dp),
                 enabled = !isLoading,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(16.dp),
+                colors = if (isTotemMode) ButtonDefaults.buttonColors(containerColor = ctaColor) else ButtonDefaults.buttonColors()
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = if (isTotemMode) onCtaColor else Color.White
                     )
                 } else {
                     Icon(
                         if (isTotemMode) Icons.Default.Contactless else Icons.AutoMirrored.Filled.Send,
                         null,
-                        Modifier.size(24.dp)
+                        Modifier.size(24.dp),
+                        tint = if (isTotemMode) onCtaColor else Color.White
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (isTotemMode) t("IR PARA PAGAMENTO", "PROCEED TO PAYMENT")
                         else t("ENVIAR PEDIDO", "SEND ORDER"),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = if (isTotemMode) onCtaColor else Color.White
                     )
                 }
             }

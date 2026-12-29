@@ -36,6 +36,104 @@ val ALL_STORE_MODULES = listOf(
 
 val DEFAULT_STORE_MODULES: Map<String, Boolean> = ALL_STORE_MODULES.associateWith { true }
 
+data class KioskColorOption(
+    val hex: String,
+    val labelPt: String,
+    val labelEn: String
+)
+
+val KIOSK_COLOR_PALETTE: List<KioskColorOption> = listOf(
+    KioskColorOption("#EA580C", "Laranja Terracota", "Terracotta Orange"),
+    KioskColorOption("#F97316", "Laranja Vibrante", "Bright Orange"),
+    KioskColorOption("#DC2626", "Vermelho Gourmet", "Gourmet Red"),
+    KioskColorOption("#B91C1C", "Carmesim", "Deep Crimson"),
+    KioskColorOption("#D97706", "Âmbar Dourado", "Warm Amber"),
+    KioskColorOption("#EAB308", "Amarelo Ouro", "Golden Yellow"),
+    KioskColorOption("#15803D", "Verde Esmeralda", "Emerald Green"),
+    KioskColorOption("#16A34A", "Verde Fresco", "Fresh Green"),
+    KioskColorOption("#006241", "Verde Café", "Café Forest"),
+    KioskColorOption("#0F766E", "Verde Petróleo", "Deep Teal"),
+    KioskColorOption("#0891B2", "Ciano", "Coastal Cyan"),
+    KioskColorOption("#0284C7", "Azul Oceano", "Ocean Blue"),
+    KioskColorOption("#1D4ED8", "Azul Royal", "Royal Blue"),
+    KioskColorOption("#B45309", "Bronze Café", "Espresso Bronze"),
+    KioskColorOption("#78350F", "Marrom Expresso", "Dark Espresso"),
+    KioskColorOption("#18181B", "Grafite Premium", "Charcoal Graphite")
+)
+
+private val KIOSK_HEX_REGEX = Regex("^#[0-9A-F]{6}$")
+
+fun normalizeKioskHexInput(raw: String?): String? {
+    val trimmed = raw?.trim()?.uppercase().orEmpty()
+    if (trimmed.isEmpty()) return null
+    val normalized = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
+    return normalized.takeIf { KIOSK_HEX_REGEX.matches(it) }
+}
+
+fun parseKioskHexColor(hex: String?, fallbackHex: String = "#EA580C"): Long {
+    val safeFallback = normalizeKioskHexInput(fallbackHex) ?: "#EA580C"
+    val candidate = normalizeKioskHexInput(hex) ?: safeFallback
+    val rgb = candidate.removePrefix("#").toLong(16)
+    return 0xFF000000L or rgb
+}
+
+fun isLightKioskColor(argb: Long): Boolean {
+    val r = (argb shr 16) and 0xFF
+    val g = (argb shr 8) and 0xFF
+    val b = argb and 0xFF
+    val luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+    return luminance > 0.62
+}
+
+fun kioskColor(hex: String?, fallbackHex: String = "#EA580C"): Color =
+    Color(parseKioskHexColor(hex, fallbackHex))
+
+fun kioskOnColor(hex: String?, fallbackHex: String = "#EA580C"): Color =
+    if (isLightKioskColor(parseKioskHexColor(hex, fallbackHex))) Color(0xFF18181B) else Color.White
+
+data class ProductTagOption(
+    val code: String,
+    val labelPt: String,
+    val labelEn: String,
+    val shortCode: String = ""
+)
+
+val UK_14_ALLERGENS: List<ProductTagOption> = listOf(
+    ProductTagOption("celery", "Aipo", "Celery"),
+    ProductTagOption("gluten", "Glúten", "Gluten"),
+    ProductTagOption("crustaceans", "Crustáceos", "Crustaceans"),
+    ProductTagOption("eggs", "Ovos", "Eggs"),
+    ProductTagOption("fish", "Peixe", "Fish"),
+    ProductTagOption("lupin", "Tremoço", "Lupin"),
+    ProductTagOption("milk", "Leite", "Milk"),
+    ProductTagOption("molluscs", "Moluscos", "Molluscs"),
+    ProductTagOption("mustard", "Mostarda", "Mustard"),
+    ProductTagOption("nuts", "Castanhas / Nozes", "Tree Nuts"),
+    ProductTagOption("peanuts", "Amendoim", "Peanuts"),
+    ProductTagOption("sesame", "Gergelim", "Sesame"),
+    ProductTagOption("soya", "Soja", "Soya"),
+    ProductTagOption("sulphites", "Sulfitos", "Sulphites")
+)
+
+val DIETARY_TAG_OPTIONS: List<ProductTagOption> = listOf(
+    ProductTagOption("vegetarian", "Vegetariano", "Vegetarian", "V"),
+    ProductTagOption("vegan", "Vegano", "Vegan", "VG"),
+    ProductTagOption("gluten_free", "Sem Glúten", "Gluten-Free", "GF"),
+    ProductTagOption("halal", "Halal", "Halal", "Halal")
+)
+
+fun allergenLabel(code: String, isEnglish: Boolean): String {
+    val found = UK_14_ALLERGENS.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) }
+    return if (found != null) {
+        if (isEnglish) found.labelEn else found.labelPt
+    } else {
+        code
+    }
+}
+
+fun dietaryTagOption(code: String): ProductTagOption? =
+    DIETARY_TAG_OPTIONS.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) }
+
 data class StoreLocaleState(
     val pais: String = "BR",
     val idioma: String = "pt-BR",
@@ -52,6 +150,19 @@ data class StoreLocaleState(
     val totemUsarMesasEatIn: Boolean = true,
     val totemTerminalProvedor: String = "demo_contactless",
     val totemTerminalId: String = "",
+    val totemOrientacao: String = "horizontal",
+    val totemLogoUrl: String = "",
+    val totemCorDestaque: String = "#EA580C",
+    val totemCorBotaoPrincipal: String = "#15803D",
+    val totemTituloEspera: String = "",
+    val totemSubtituloEspera: String = "",
+    val totemImagensEspera: List<String> = emptyList(),
+    val totemMostrarBannerTopo: Boolean = false,
+    val totemTextoBannerTopo: String = "",
+    val totemMostrarTelaTipoPedido: Boolean = true,
+    val totemTempoInatividadeSegundos: Int = 60,
+    val totemMostrarAbaDestaque: Boolean = true,
+    val totemNomeAbaDestaque: String = "",
     val modulosAtivos: Map<String, Boolean> = DEFAULT_STORE_MODULES,
     val customerEnglishOverride: Boolean = false
 ) {
@@ -59,6 +170,7 @@ data class StoreLocaleState(
     val isUk: Boolean get() = pais.equals("UK", ignoreCase = true)
     val isEnglish: Boolean get() = if (isBrazil) customerEnglishOverride else idioma.startsWith("en", ignoreCase = true)
     val isTotemMode: Boolean get() = modoOperacao.equals("totem_pre_pago", ignoreCase = true)
+    val isKioskVertical: Boolean get() = isTotemMode && totemOrientacao.equals("vertical", ignoreCase = true)
     /** Currency formatting always follows store currency/country, never customer UI language override. */
     val javaLocale: Locale get() = if (moeda.equals("GBP", ignoreCase = true) || isUk) Locale.UK else Locale("pt", "BR")
     fun isModuleEnabled(module: String): Boolean = modulosAtivos[module] != false

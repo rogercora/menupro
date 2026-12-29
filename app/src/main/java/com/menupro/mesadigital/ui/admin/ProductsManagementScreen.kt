@@ -36,6 +36,9 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.VariacaoApi
+import com.menupro.mesadigital.ui.i18n.DIETARY_TAG_OPTIONS
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.UK_14_ALLERGENS
 import com.menupro.mesadigital.ui.i18n.currencySymbol
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
@@ -65,6 +68,7 @@ data class ProductDto(
     val nome: String = "",
     val descricao: String = "",
     val preco: Double = 0.0,
+    val precoPromocional: Double? = null,
     val categoriaId: String = "",
     val categoriaNome: String = "",
     val imagemUrl: String = "",
@@ -77,6 +81,11 @@ data class ProductDto(
     val corBotaoCaixa: String? = null,
     val ordemCaixa: Int = 0,
     val enviarCozinha: Boolean = true,
+    val ingredientes: String = "",
+    val ingredientesRemoviveis: List<String> = emptyList(),
+    val alergenos: List<String> = emptyList(),
+    val tagsDieta: List<String> = emptyList(),
+    val calorias: Int? = null,
     val variacoesCount: Int = 0
 )
 
@@ -127,6 +136,7 @@ class ProductsViewModel @Inject constructor(
                             nome = p.nome,
                             descricao = p.descricao ?: "",
                             preco = p.preco,
+                            precoPromocional = p.precoPromocional,
                             categoriaId = p.categoriaId ?: "",
                             categoriaNome = p.categoriaNome ?: "",
                             imagemUrl = p.imagemUrl ?: "",
@@ -139,6 +149,11 @@ class ProductsViewModel @Inject constructor(
                             corBotaoCaixa = p.corBotaoCaixa,
                             ordemCaixa = p.ordemCaixa,
                             enviarCozinha = p.enviarCozinha,
+                            ingredientes = p.ingredientes.orEmpty(),
+                            ingredientesRemoviveis = p.ingredientesRemoviveis,
+                            alergenos = p.alergenos,
+                            tagsDieta = p.tagsDieta,
+                            calorias = p.calorias,
                             variacoesCount = p.variacoes.size
                         )
                     } ?: emptyList()
@@ -185,7 +200,13 @@ class ProductsViewModel @Inject constructor(
         nome: String, descricao: String, preco: Double, categoriaId: String,
         imagemUrl: String, tempoPreparo: Int, destaque: Boolean,
         codigoBarras: String, atalhoCaixa: Boolean, corBotaoCaixa: String?,
-        ordemCaixa: Int, enviarCozinha: Boolean
+        ordemCaixa: Int, enviarCozinha: Boolean,
+        precoPromocional: Double? = null,
+        ingredientes: String = "",
+        ingredientesRemoviveis: List<String> = emptyList(),
+        alergenos: List<String> = emptyList(),
+        tagsDieta: List<String> = emptyList(),
+        calorias: Int? = null
     ) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
@@ -202,7 +223,13 @@ class ProductsViewModel @Inject constructor(
                     atalhoCaixa = atalhoCaixa,
                     corBotaoCaixa = corBotaoCaixa,
                     ordemCaixa = ordemCaixa,
-                    enviarCozinha = enviarCozinha
+                    enviarCozinha = enviarCozinha,
+                    precoPromocional = precoPromocional,
+                    ingredientes = ingredientes,
+                    ingredientesRemoviveis = ingredientesRemoviveis,
+                    alergenos = alergenos,
+                    tagsDieta = tagsDieta,
+                    calorias = calorias
                 )
                 if (response.success) {
                     hideAddDialog()
@@ -220,7 +247,13 @@ class ProductsViewModel @Inject constructor(
         id: String, nome: String, descricao: String, preco: Double, categoriaId: String,
         imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean,
         codigoBarras: String, atalhoCaixa: Boolean, corBotaoCaixa: String?,
-        ordemCaixa: Int, enviarCozinha: Boolean
+        ordemCaixa: Int, enviarCozinha: Boolean,
+        precoPromocional: Double? = null,
+        ingredientes: String = "",
+        ingredientesRemoviveis: List<String> = emptyList(),
+        alergenos: List<String> = emptyList(),
+        tagsDieta: List<String> = emptyList(),
+        calorias: Int? = null
     ) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
@@ -240,7 +273,13 @@ class ProductsViewModel @Inject constructor(
                     atalhoCaixa = atalhoCaixa,
                     corBotaoCaixa = corBotaoCaixa,
                     ordemCaixa = ordemCaixa,
-                    enviarCozinha = enviarCozinha
+                    enviarCozinha = enviarCozinha,
+                    precoPromocional = precoPromocional,
+                    ingredientes = ingredientes,
+                    ingredientesRemoviveis = ingredientesRemoviveis,
+                    alergenos = alergenos,
+                    tagsDieta = tagsDieta,
+                    calorias = calorias
                 )
                 if (response.success) {
                     hideEditDialog()
@@ -548,10 +587,11 @@ fun ProductsManagementScreen(
             onUploadUri = { ctx, uri, prev, onOk -> viewModel.uploadProductImageFromUri(ctx, uri, prev, onOk) },
             onUploadBitmap = { bmp, prev, onOk -> viewModel.uploadProductImageFromBitmap(bmp, prev, onOk) },
             onDismiss = { viewModel.hideAddDialog() },
-            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque, codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha ->
+            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque, codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha, precoPromocional, ingredientes, ingredientesRemoviveis, alergenos, tagsDieta, calorias ->
                 viewModel.createProduct(
                     nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, destaque,
-                    codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha
+                    codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha,
+                    precoPromocional, ingredientes, ingredientesRemoviveis, alergenos, tagsDieta, calorias
                 )
             }
         )
@@ -566,11 +606,12 @@ fun ProductsManagementScreen(
             onUploadUri = { ctx, uri, prev, onOk -> viewModel.uploadProductImageFromUri(ctx, uri, prev, onOk) },
             onUploadBitmap = { bmp, prev, onOk -> viewModel.uploadProductImageFromBitmap(bmp, prev, onOk) },
             onDismiss = { viewModel.hideEditDialog() },
-            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, disponivel, ativo, destaque, codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha ->
+            onConfirm = { nome, descricao, preco, categoriaId, imagemUrl, tempoPreparo, disponivel, ativo, destaque, codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha, precoPromocional, ingredientes, ingredientesRemoviveis, alergenos, tagsDieta, calorias ->
                 viewModel.updateProduct(
                     uiState.selectedProduct!!.id, nome, descricao, preco, categoriaId,
                     imagemUrl, tempoPreparo, disponivel, ativo, destaque,
-                    codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha
+                    codigoBarras, atalhoCaixa, corBotaoCaixa, ordemCaixa, enviarCozinha,
+                    precoPromocional, ingredientes, ingredientesRemoviveis, alergenos, tagsDieta, calorias
                 )
             }
         )
@@ -697,12 +738,34 @@ private fun ProductCard(
                         )
                     }
                 }
-                if (product.codigoBarras.isNotBlank() || product.atalhoCaixa || !product.enviarCozinha) {
+                if (product.codigoBarras.isNotBlank() || product.atalhoCaixa || !product.enviarCozinha || product.destaque || product.alergenos.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (product.destaque) {
+                            Text(
+                                text = t("★ Destaque", "★ Featured"),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF18181B),
+                                modifier = Modifier
+                                    .background(Color(0xFFF59E0B), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        if (product.alergenos.isNotEmpty()) {
+                            Text(
+                                text = t("${product.alergenos.size} alérg.", "${product.alergenos.size} allergens"),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFBBF24),
+                                modifier = Modifier
+                                    .background(Color(0xFF78350F).copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                         if (product.atalhoCaixa) {
                             val tileColor = parseTileColor(product.corBotaoCaixa)
                             Text(
@@ -1082,6 +1145,148 @@ private fun ProductQuickTillFields(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProductKioskAllergenFields(
+    precoPromocional: String,
+    onPrecoPromocionalChange: (String) -> Unit,
+    calorias: String,
+    onCaloriasChange: (String) -> Unit,
+    ingredientes: String,
+    onIngredientesChange: (String) -> Unit,
+    ingredientesRemoviveisRaw: String,
+    onIngredientesRemoviveisRawChange: (String) -> Unit,
+    selectedDietaryTags: Set<String>,
+    onToggleDietaryTag: (String) -> Unit,
+    selectedAllergens: Set<String>,
+    onToggleAllergen: (String) -> Unit,
+    textFieldColors: TextFieldColors
+) {
+    val isEnglish = LocalAppLocale.current.isEnglish
+    val sym = currencySymbol()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF262626), RoundedCornerShape(10.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = t("Quiosque, Ingredientes e Alérgenos (UK FSA)", "Kiosk, Ingredients & Allergens (UK FSA)"),
+            color = Color(0xFFFFB74D),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = precoPromocional,
+                onValueChange = { onPrecoPromocionalChange(it.filter { c -> c.isDigit() || c == '.' }) },
+                label = { Text(t("Promo ($sym)", "Sale ($sym)"), fontSize = 11.sp) },
+                placeholder = { Text(t("Opcional", "Optional")) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                colors = textFieldColors
+            )
+            OutlinedTextField(
+                value = calorias,
+                onValueChange = { onCaloriasChange(it.filter { c -> c.isDigit() }.take(4)) },
+                label = { Text("kcal", fontSize = 11.sp) },
+                placeholder = { Text(t("Ex.: 540", "e.g. 540")) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                colors = textFieldColors
+            )
+        }
+        OutlinedTextField(
+            value = ingredientes,
+            onValueChange = onIngredientesChange,
+            label = { Text(t("Ingredientes (visível ao cliente)", "Ingredients (shown to customer)"), fontSize = 11.sp) },
+            maxLines = 3,
+            modifier = Modifier.fillMaxWidth(),
+            colors = textFieldColors
+        )
+        OutlinedTextField(
+            value = ingredientesRemoviveisRaw,
+            onValueChange = onIngredientesRemoviveisRawChange,
+            label = { Text(t("Removíveis (vírgula)", "Removable (comma-separated)"), fontSize = 11.sp) },
+            placeholder = { Text(t("Alface, Tomate, Cebola, Picles", "Lettuce, Tomato, Onion, Pickles")) },
+            supportingText = {
+                Text(
+                    t("Viram botões de retirar no Quiosque", "Become 1-tap remove chips in Kiosk"),
+                    color = Color.LightGray,
+                    fontSize = 10.sp
+                )
+            },
+            maxLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+            colors = textFieldColors
+        )
+
+        Text(
+            t("Selos de Dieta (Opcional):", "Dietary Tags (Optional):"),
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            DIETARY_TAG_OPTIONS.forEach { tag ->
+                val selected = tag.code in selectedDietaryTags
+                FilterChip(
+                    selected = selected,
+                    onClick = { onToggleDietaryTag(tag.code) },
+                    label = {
+                        Text(
+                            if (isEnglish) "${tag.labelEn} (${tag.shortCode})" else "${tag.labelPt} (${tag.shortCode})",
+                            fontSize = 11.sp
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF15803D).copy(alpha = 0.35f),
+                        selectedLabelColor = Color.White,
+                        containerColor = Color(0xFF333333),
+                        labelColor = Color.White.copy(alpha = 0.78f)
+                    )
+                )
+            }
+        }
+
+        Text(
+            t(
+                "14 Alérgenos Oficiais (UK FSA) — ${selectedAllergens.size}/14:",
+                "14 Official UK FSA Allergens — ${selectedAllergens.size}/14:"
+            ),
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            UK_14_ALLERGENS.forEach { allergen ->
+                val selected = allergen.code in selectedAllergens
+                FilterChip(
+                    selected = selected,
+                    onClick = { onToggleAllergen(allergen.code) },
+                    label = { Text(if (isEnglish) allergen.labelEn else allergen.labelPt, fontSize = 10.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFD97706).copy(alpha = 0.42f),
+                        selectedLabelColor = Color.White,
+                        containerColor = Color(0xFF333333),
+                        labelColor = Color.White.copy(alpha = 0.75f)
+                    )
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddProductDialog(
@@ -1095,12 +1300,21 @@ private fun AddProductDialog(
         nome: String, descricao: String, preco: Double, categoriaId: String,
         imagemUrl: String, tempoPreparo: Int, destaque: Boolean,
         codigoBarras: String, atalhoCaixa: Boolean, corBotaoCaixa: String?,
-        ordemCaixa: Int, enviarCozinha: Boolean
+        ordemCaixa: Int, enviarCozinha: Boolean,
+        precoPromocional: Double?, ingredientes: String,
+        ingredientesRemoviveis: List<String>, alergenos: List<String>,
+        tagsDieta: List<String>, calorias: Int?
     ) -> Unit
 ) {
     var nome by remember { mutableStateOf("") }
     var descricao by remember { mutableStateOf("") }
     var preco by remember { mutableStateOf("") }
+    var precoPromocional by remember { mutableStateOf("") }
+    var calorias by remember { mutableStateOf("") }
+    var ingredientes by remember { mutableStateOf("") }
+    var ingredientesRemoviveisRaw by remember { mutableStateOf("") }
+    var selectedDietaryTags by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedAllergens by remember { mutableStateOf<Set<String>>(emptySet()) }
     var categoriaId by remember { mutableStateOf(categories.firstOrNull()?.id ?: "") }
     var imagemUrl by remember { mutableStateOf("") }
     var lastSizeKb by remember { mutableStateOf<Int?>(null) }
@@ -1207,7 +1421,7 @@ private fun AddProductDialog(
                     colors = textFieldColors
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("Destaque", "Featured"), color = Color.White)
+                    Text(t("Destaque no Quiosque (1ª aba)", "Featured in Kiosk (1st tab)"), color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = destaque, 
@@ -1215,6 +1429,25 @@ private fun AddProductDialog(
                         colors = switchColors
                     )
                 }
+                ProductKioskAllergenFields(
+                    precoPromocional = precoPromocional,
+                    onPrecoPromocionalChange = { precoPromocional = it },
+                    calorias = calorias,
+                    onCaloriasChange = { calorias = it },
+                    ingredientes = ingredientes,
+                    onIngredientesChange = { ingredientes = it },
+                    ingredientesRemoviveisRaw = ingredientesRemoviveisRaw,
+                    onIngredientesRemoviveisRawChange = { ingredientesRemoviveisRaw = it },
+                    selectedDietaryTags = selectedDietaryTags,
+                    onToggleDietaryTag = { code ->
+                        selectedDietaryTags = if (code in selectedDietaryTags) selectedDietaryTags - code else selectedDietaryTags + code
+                    },
+                    selectedAllergens = selectedAllergens,
+                    onToggleAllergen = { code ->
+                        selectedAllergens = if (code in selectedAllergens) selectedAllergens - code else selectedAllergens + code
+                    },
+                    textFieldColors = textFieldColors
+                )
                 ProductQuickTillFields(
                     codigoBarras = codigoBarras,
                     onCodigoBarrasChange = { codigoBarras = it },
@@ -1234,6 +1467,7 @@ private fun AddProductDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val removableList = ingredientesRemoviveisRaw.split(",").map { it.trim() }.filter { it.isNotBlank() }
                     onConfirm(
                         nome, descricao,
                         preco.toDoubleOrNull() ?: 0.0,
@@ -1244,7 +1478,13 @@ private fun AddProductDialog(
                         atalhoCaixa,
                         if (atalhoCaixa) corBotaoCaixa else null,
                         ordemCaixa.toIntOrNull() ?: 0,
-                        enviarCozinha
+                        enviarCozinha,
+                        precoPromocional.toDoubleOrNull(),
+                        ingredientes,
+                        removableList,
+                        selectedAllergens.toList(),
+                        selectedDietaryTags.toList(),
+                        calorias.toIntOrNull()
                     )
                 },
                 enabled = nome.isNotBlank() && preco.isNotBlank() && categoriaId.isNotBlank() && !isUploadingImage,
@@ -1275,12 +1515,21 @@ private fun EditProductDialog(
         nome: String, descricao: String, preco: Double, categoriaId: String,
         imagemUrl: String, tempoPreparo: Int, disponivel: Boolean, ativo: Boolean, destaque: Boolean,
         codigoBarras: String, atalhoCaixa: Boolean, corBotaoCaixa: String?,
-        ordemCaixa: Int, enviarCozinha: Boolean
+        ordemCaixa: Int, enviarCozinha: Boolean,
+        precoPromocional: Double?, ingredientes: String,
+        ingredientesRemoviveis: List<String>, alergenos: List<String>,
+        tagsDieta: List<String>, calorias: Int?
     ) -> Unit
 ) {
     var nome by remember { mutableStateOf(product.nome) }
     var descricao by remember { mutableStateOf(product.descricao) }
     var preco by remember { mutableStateOf(product.preco.toString()) }
+    var precoPromocional by remember { mutableStateOf(product.precoPromocional?.toString().orEmpty()) }
+    var calorias by remember { mutableStateOf(product.calorias?.toString().orEmpty()) }
+    var ingredientes by remember { mutableStateOf(product.ingredientes) }
+    var ingredientesRemoviveisRaw by remember { mutableStateOf(product.ingredientesRemoviveis.joinToString(", ")) }
+    var selectedDietaryTags by remember { mutableStateOf(product.tagsDieta.toSet()) }
+    var selectedAllergens by remember { mutableStateOf(product.alergenos.toSet()) }
     var categoriaId by remember { mutableStateOf(product.categoriaId) }
     var imagemUrl by remember { mutableStateOf(product.imagemUrl) }
     var lastSizeKb by remember { mutableStateOf<Int?>(null) }
@@ -1400,10 +1649,29 @@ private fun EditProductDialog(
                     Switch(checked = ativo, onCheckedChange = { ativo = it }, colors = switchColors)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("Destaque", "Featured"), color = Color.White)
+                    Text(t("Destaque no Quiosque (1ª aba)", "Featured in Kiosk (1st tab)"), color = Color.White)
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(checked = destaque, onCheckedChange = { destaque = it }, colors = switchColors)
                 }
+                ProductKioskAllergenFields(
+                    precoPromocional = precoPromocional,
+                    onPrecoPromocionalChange = { precoPromocional = it },
+                    calorias = calorias,
+                    onCaloriasChange = { calorias = it },
+                    ingredientes = ingredientes,
+                    onIngredientesChange = { ingredientes = it },
+                    ingredientesRemoviveisRaw = ingredientesRemoviveisRaw,
+                    onIngredientesRemoviveisRawChange = { ingredientesRemoviveisRaw = it },
+                    selectedDietaryTags = selectedDietaryTags,
+                    onToggleDietaryTag = { code ->
+                        selectedDietaryTags = if (code in selectedDietaryTags) selectedDietaryTags - code else selectedDietaryTags + code
+                    },
+                    selectedAllergens = selectedAllergens,
+                    onToggleAllergen = { code ->
+                        selectedAllergens = if (code in selectedAllergens) selectedAllergens - code else selectedAllergens + code
+                    },
+                    textFieldColors = textFieldColors
+                )
                 ProductQuickTillFields(
                     codigoBarras = codigoBarras,
                     onCodigoBarrasChange = { codigoBarras = it },
@@ -1423,6 +1691,7 @@ private fun EditProductDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val removableList = ingredientesRemoviveisRaw.split(",").map { it.trim() }.filter { it.isNotBlank() }
                     onConfirm(
                         nome, descricao,
                         preco.toDoubleOrNull() ?: product.preco,
@@ -1433,7 +1702,13 @@ private fun EditProductDialog(
                         atalhoCaixa,
                         if (atalhoCaixa) corBotaoCaixa else null,
                         ordemCaixa.toIntOrNull() ?: 0,
-                        enviarCozinha
+                        enviarCozinha,
+                        precoPromocional.toDoubleOrNull(),
+                        ingredientes,
+                        removableList,
+                        selectedAllergens.toList(),
+                        selectedDietaryTags.toList(),
+                        calorias.toIntOrNull()
                     )
                 },
                 enabled = nome.isNotBlank() && preco.isNotBlank() && !isUploadingImage,

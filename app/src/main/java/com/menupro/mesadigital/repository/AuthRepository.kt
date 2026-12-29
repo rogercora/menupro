@@ -165,6 +165,19 @@ class AuthRepository @Inject constructor(
         totemUsarMesasEatIn = totemUsarMesasEatIn,
         totemTerminalProvedor = totemTerminalProvedor,
         totemTerminalId = totemTerminalId,
+        totemOrientacao = totemOrientacao,
+        totemLogoUrl = totemLogoUrl,
+        totemCorDestaque = totemCorDestaque,
+        totemCorBotaoPrincipal = totemCorBotaoPrincipal,
+        totemTituloEspera = totemTituloEspera,
+        totemSubtituloEspera = totemSubtituloEspera,
+        totemImagensEspera = totemImagensEspera,
+        totemMostrarBannerTopo = totemMostrarBannerTopo,
+        totemTextoBannerTopo = totemTextoBannerTopo,
+        totemMostrarTelaTipoPedido = totemMostrarTelaTipoPedido,
+        totemTempoInatividadeSegundos = totemTempoInatividadeSegundos,
+        totemMostrarAbaDestaque = totemMostrarAbaDestaque,
+        totemNomeAbaDestaque = totemNomeAbaDestaque,
         modulosAtivos = DEFAULT_STORE_MODULES + modulosAtivos
     )
 

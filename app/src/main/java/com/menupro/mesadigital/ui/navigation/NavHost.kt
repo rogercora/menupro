@@ -1,5 +1,7 @@
 package com.menupro.mesadigital.ui.navigation
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,12 +32,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -43,6 +50,7 @@ import androidx.navigation.NavType
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.menupro.mesadigital.data.model.UserProfile
@@ -59,6 +67,10 @@ import com.menupro.mesadigital.ui.admin.CategoriesManagementScreen
 import com.menupro.mesadigital.ui.admin.FeedbackManagementScreen
 import com.menupro.mesadigital.ui.admin.OrdersManagementScreen
 import com.menupro.mesadigital.ui.admin.SettingsScreen
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
+import com.menupro.mesadigital.ui.i18n.kioskColor
+import com.menupro.mesadigital.ui.i18n.kioskOnColor
 import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.auth.LoginScreen
 import com.menupro.mesadigital.ui.auth.LoginViewModel
@@ -70,15 +82,44 @@ import com.menupro.mesadigital.ui.delivery.CourierMobileScreen
 import com.menupro.mesadigital.ui.delivery.DeliveryScreen
 import com.menupro.mesadigital.ui.kitchen.KitchenScreen
 import com.menupro.mesadigital.ui.manager.ManagerScreen
+import com.menupro.mesadigital.ui.mesa.KioskAttractScreen
 import com.menupro.mesadigital.ui.mesa.MenuScreen
 import com.menupro.mesadigital.ui.mesa.MenuViewModel
+import com.menupro.mesadigital.ui.mesa.TotemWelcomeContent
 import com.menupro.mesadigital.ui.mesa.WelcomeScreen
 import com.menupro.mesadigital.ui.network.NetworkOwnerScreen
 import com.menupro.mesadigital.ui.reservations.ReservationsScreen
 import com.menupro.mesadigital.ui.superadmin.SuperAdminScreen
 import com.menupro.mesadigital.ui.waiter.WaiterScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+
+/**
+ * Resolves the desired Android Activity orientation for the active route and store mode.
+ * Only customer-facing Self-Order Kiosk routes switch to portrait when configured as vertical.
+ */
+fun resolveDesiredOrientation(
+    route: String?,
+    isTotemMode: Boolean,
+    totemOrientacao: String
+): Int {
+    val cleanRoute = route?.substringBefore("?").orEmpty()
+    val isCustomerKioskRoute = cleanRoute in setOf(
+        Routes.KIOSK_ATTRACT,
+        Routes.KIOSK_ORDER_TYPE,
+        Routes.WELCOME,
+        Routes.MENU,
+        Routes.CART,
+        Routes.ORDER_SENT,
+        Routes.ADMIN_MESA_PREVIEW
+    )
+    return if (isTotemMode && totemOrientacao.equals("vertical", ignoreCase = true) && isCustomerKioskRoute) {
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+    } else {
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+}
 
 /**
  * Navigation routes for MesaDigital Pro
@@ -87,7 +128,9 @@ object Routes {
     // Authentication
     const val LOGIN = "login"
     
-    // Mesa (Customer) routes
+    // Mesa (Customer) / Self-Order Kiosk routes
+    const val KIOSK_ATTRACT = "kiosk_attract"
+    const val KIOSK_ORDER_TYPE = "kiosk_order_type"
     const val WELCOME = "welcome"
     const val MENU = "menu"
     const val CART = "cart"
@@ -143,6 +186,22 @@ fun MesaDigitalNavHost(
     // Shared LoginViewModel for logout functionality across screens
     val loginViewModel: LoginViewModel = hiltViewModel()
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val appLocale = LocalAppLocale.current
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+
+    LaunchedEffect(currentRoute, appLocale.modoOperacao, appLocale.totemOrientacao) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        val desired = resolveDesiredOrientation(
+            route = currentRoute,
+            isTotemMode = appLocale.isTotemMode,
+            totemOrientacao = appLocale.totemOrientacao
+        )
+        if (activity.requestedOrientation != desired) {
+            activity.requestedOrientation = desired
+        }
+    }
     
     // Helper function to perform logout without login/logout race condition
     val performLogout: () -> Unit = {
@@ -195,11 +254,50 @@ fun MesaDigitalNavHost(
         }
         
         // Customer (Mesa / Self-Order Kiosk) flow
+        composable(Routes.KIOSK_ATTRACT) {
+            val menuViewModel: MenuViewModel = hiltViewModel()
+            val products by menuViewModel.products.collectAsState()
+            val locale = LocalAppLocale.current
+            KioskAttractScreen(
+                productImageUrls = products.mapNotNull { it.imageUrl },
+                onStart = {
+                    val nextRoute = if (locale.totemMostrarTelaTipoPedido) {
+                        Routes.KIOSK_ORDER_TYPE
+                    } else {
+                        "${Routes.MENU}?mesa=0&cliente=&tipo=para_levar&totem=true"
+                    }
+                    navController.navigate(nextRoute)
+                },
+                onKioskExitAuthorized = {
+                    (context as? com.menupro.mesadigital.ui.MainActivity)?.exitKioskMode()
+                    performLogout()
+                }
+            )
+        }
+
+        composable(Routes.KIOSK_ORDER_TYPE) {
+            val locale = LocalAppLocale.current
+            TotemWelcomeContent(
+                storeName = locale.nomeEstabelecimento,
+                onStartTotemOrder = { customerName, tableNumber, orderType ->
+                    val encoded = java.net.URLEncoder.encode(customerName, "UTF-8")
+                    val mesaArg = tableNumber ?: 0
+                    navController.navigate("${Routes.MENU}?mesa=$mesaArg&cliente=$encoded&tipo=$orderType&totem=true")
+                },
+                onBackToAttract = {
+                    AppLocaleManager.setCustomerEnglishOverride(false)
+                    navController.navigate(Routes.KIOSK_ATTRACT) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                    }
+                }
+            )
+        }
+
         composable(Routes.WELCOME) {
-            val isTotem = com.menupro.mesadigital.ui.i18n.LocalAppLocale.current.isTotemMode
+            val isTotem = LocalAppLocale.current.isTotemMode
             if (isTotem) {
                 LaunchedEffect(Unit) {
-                    navController.navigate("${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true") {
+                    navController.navigate(Routes.KIOSK_ATTRACT) {
                         popUpTo(Routes.WELCOME) { inclusive = true }
                     }
                 }
@@ -270,6 +368,12 @@ fun MesaDigitalNavHost(
                     (context as? com.menupro.mesadigital.ui.MainActivity)?.exitKioskMode()
                     performLogout()
                 },
+                onReturnToAttract = {
+                    AppLocaleManager.setCustomerEnglishOverride(false)
+                    navController.navigate(Routes.KIOSK_ATTRACT) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                    }
+                },
                 cartViewModel = cartViewModel
             )
         }
@@ -287,6 +391,11 @@ fun MesaDigitalNavHost(
                 onOrderSent = {
                     navController.navigate(Routes.ORDER_SENT) {
                         popUpTo(parentEntry.destination.route ?: Routes.MENU) { inclusive = false }
+                    }
+                },
+                onInactivityReset = {
+                    navController.navigate(Routes.KIOSK_ATTRACT) {
+                        popUpTo(navController.graph.id) { inclusive = true }
                     }
                 },
                 viewModel = cartViewModel
@@ -308,9 +417,9 @@ fun MesaDigitalNavHost(
                 loyaltySummary = cartState.lastLoyaltySummary,
                 onBackToMenu = {
                     if (cartState.isTotemMode) {
-                        com.menupro.mesadigital.ui.i18n.AppLocaleManager.setCustomerEnglishOverride(false)
-                        val freshTotemRoute = "${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true"
-                        navController.navigate(freshTotemRoute) {
+                        cartViewModel.clearCart()
+                        AppLocaleManager.setCustomerEnglishOverride(false)
+                        navController.navigate(Routes.KIOSK_ATTRACT) {
                             popUpTo(navController.graph.id) { inclusive = true }
                         }
                     } else {
@@ -528,8 +637,9 @@ fun MesaDigitalNavHost(
 
         composable(Routes.ADMIN_MESA_PREVIEW) {
             val previewNavController = rememberNavController()
-            val isTotemPreview = com.menupro.mesadigital.ui.i18n.LocalAppLocale.current.isTotemMode
-            val previewStart = if (isTotemPreview) "${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true" else Routes.WELCOME
+            val locale = LocalAppLocale.current
+            val isTotemPreview = locale.isTotemMode
+            val previewStart = if (isTotemPreview) Routes.KIOSK_ATTRACT else Routes.WELCOME
             Column(modifier = Modifier.fillMaxSize()) {
                 Surface(
                     color = Color(0xFF2196F3),
@@ -583,6 +693,37 @@ fun MesaDigitalNavHost(
                         navController = previewNavController,
                         startDestination = previewStart
                     ) {
+                        composable(Routes.KIOSK_ATTRACT) {
+                            val menuViewModel: MenuViewModel = hiltViewModel()
+                            val products by menuViewModel.products.collectAsState()
+                            KioskAttractScreen(
+                                productImageUrls = products.mapNotNull { it.imageUrl },
+                                onStart = {
+                                    val nextRoute = if (locale.totemMostrarTelaTipoPedido) {
+                                        Routes.KIOSK_ORDER_TYPE
+                                    } else {
+                                        "${Routes.MENU}?mesa=0&cliente=&tipo=para_levar&totem=true"
+                                    }
+                                    previewNavController.navigate(nextRoute)
+                                }
+                            )
+                        }
+                        composable(Routes.KIOSK_ORDER_TYPE) {
+                            TotemWelcomeContent(
+                                storeName = locale.nomeEstabelecimento,
+                                onStartTotemOrder = { customerName, tableNumber, orderType ->
+                                    val encoded = java.net.URLEncoder.encode(customerName, "UTF-8")
+                                    val mesaArg = tableNumber ?: 0
+                                    previewNavController.navigate("${Routes.MENU}?mesa=$mesaArg&cliente=$encoded&tipo=$orderType&totem=true")
+                                },
+                                onBackToAttract = {
+                                    AppLocaleManager.setCustomerEnglishOverride(false)
+                                    previewNavController.navigate(Routes.KIOSK_ATTRACT) {
+                                        popUpTo(previewNavController.graph.id) { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
                         composable(Routes.WELCOME) {
                             WelcomeScreen(
                                 onStartOrder = { customerName, tableNumber ->
@@ -635,6 +776,12 @@ fun MesaDigitalNavHost(
                                 onNavigateToCart = { previewNavController.navigate(Routes.CART) },
                                 onNavigateBack = { previewNavController.popBackStack() },
                                 onNavigateToOrders = { previewNavController.navigate(Routes.ORDERS) },
+                                onReturnToAttract = {
+                                    AppLocaleManager.setCustomerEnglishOverride(false)
+                                    previewNavController.navigate(Routes.KIOSK_ATTRACT) {
+                                        popUpTo(previewNavController.graph.id) { inclusive = true }
+                                    }
+                                },
                                 cartViewModel = cartViewModel
                             )
                         }
@@ -648,6 +795,11 @@ fun MesaDigitalNavHost(
                                 onOrderSent = {
                                     previewNavController.navigate(Routes.ORDER_SENT) {
                                         popUpTo(parentEntry.destination.route ?: Routes.MENU) { inclusive = false }
+                                    }
+                                },
+                                onInactivityReset = {
+                                    previewNavController.navigate(Routes.KIOSK_ATTRACT) {
+                                        popUpTo(previewNavController.graph.id) { inclusive = true }
                                     }
                                 },
                                 viewModel = cartViewModel
@@ -668,9 +820,9 @@ fun MesaDigitalNavHost(
                                 loyaltySummary = cartState.lastLoyaltySummary,
                                 onBackToMenu = {
                                     if (cartState.isTotemMode) {
-                                        com.menupro.mesadigital.ui.i18n.AppLocaleManager.setCustomerEnglishOverride(false)
-                                        val freshTotemRoute = "${Routes.MENU}?mesa=0&cliente=&tipo=mesa&totem=true"
-                                        previewNavController.navigate(freshTotemRoute) {
+                                        cartViewModel.clearCart()
+                                        AppLocaleManager.setCustomerEnglishOverride(false)
+                                        previewNavController.navigate(Routes.KIOSK_ATTRACT) {
                                             popUpTo(previewNavController.graph.id) { inclusive = true }
                                         }
                                     } else {
@@ -801,101 +953,135 @@ private fun OrderSentScreen(
     loyaltySummary: String? = null,
     onBackToMenu: () -> Unit
 ) {
+    val appLocale = LocalAppLocale.current
+    val brandAccent = kioskColor(appLocale.totemCorDestaque, "#EA580C")
+    val ctaColor = kioskColor(appLocale.totemCorBotaoPrincipal, "#15803D")
+    val onCtaColor = kioskOnColor(appLocale.totemCorBotaoPrincipal, "#15803D")
+    var autoReturnSeconds by remember(isTotemMode) { mutableIntStateOf(12) }
+
+    LaunchedEffect(isTotemMode) {
+        if (!isTotemMode) return@LaunchedEffect
+        while (autoReturnSeconds > 0) {
+            delay(1000L)
+            autoReturnSeconds -= 1
+        }
+        onBackToMenu()
+    }
+
+    val containerColor = if (isTotemMode) Color(0xFFF8F9FA) else MaterialTheme.colorScheme.background
+    val titleColor = if (isTotemMode) Color(0xFF18181B) else MaterialTheme.colorScheme.onBackground
+    val subtitleColor = if (isTotemMode) Color(0xFF64748B) else MaterialTheme.colorScheme.onSurfaceVariant
+
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(containerColor),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier.padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = if (isTotemMode) Color.White else Color.Transparent,
+            shadowElevation = if (isTotemMode) 8.dp else 0.dp,
+            modifier = Modifier.padding(24.dp)
         ) {
-            Icon(
-                imageVector = if (awaitingTill) Icons.Default.Visibility else Icons.Default.CheckCircle,
-                contentDescription = null,
-                modifier = Modifier.size(100.dp),
-                tint = if (awaitingTill) Color(0xFFFFB300) else Color(0xFF4CAF50)
-            )
-
-            if (isTotemMode && orderNumber != null && orderNumber > 0) {
-                Text(
-                    text = t("SENHA #$orderNumber", "ORDER #$orderNumber"),
-                    fontSize = 42.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (orderType == "para_levar") Color(0xFF00ACC1).copy(alpha = 0.25f) else Color(0xFFFF6B35).copy(alpha = 0.25f)
-                ) {
-                    Text(
-                        text = when {
-                            orderType == "para_levar" -> t("PARA LEVAR", "TAKEAWAY")
-                            tableNumber > 0 -> t("COMER AQUI • MESA $tableNumber", "EAT IN • TABLE $tableNumber")
-                            else -> t("COMER AQUI", "EAT IN")
-                        },
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = when {
-                    isTotemMode && awaitingTill -> t("Dirija-se ao Caixa para Pagar", "Please Pay at the Till")
-                    isTotemMode -> t("Pagamento com sucesso! Seu pedido está sendo preparado!", "Payment Successful! Your order is being prepared!")
-                    else -> t("Pedido Enviado!", "Order Sent!")
-                },
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                text = when {
-                    isTotemMode && awaitingTill -> t(
-                        "Seu pedido só entra em preparo após a confirmação do pagamento no Caixa.",
-                        "Your order will be sent to the kitchen once paid at the Till."
-                    )
-                    isTotemMode && (orderType == "para_levar" || tableNumber <= 0) -> t(
-                        "Aguarde sua senha ser chamada no balcão.",
-                        "Please wait for your order number at the counter."
-                    )
-                    isTotemMode -> t(
-                        "Sente-se na mesa $tableNumber — levaremos seu pedido até você!",
-                        "Please take a seat at table $tableNumber — we'll bring it right over!"
-                    )
-                    else -> t("Acompanhe o status em Meus Pedidos", "Track your order status in My Orders")
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (!loyaltySummary.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF00ACC1).copy(alpha = 0.18f)
-                ) {
-                    Text(
-                        text = loyaltySummary,
-                        color = Color(0xFF80DEEA),
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Button(
-                onClick = onBackToMenu,
-                modifier = Modifier.padding(horizontal = 32.dp).height(54.dp)
+            Column(
+                modifier = Modifier.padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Text(
-                    if (isTotemMode) t("Novo Pedido", "Start New Order")
-                    else t("Continuar Pedindo", "Keep Ordering"),
-                    fontWeight = FontWeight.Bold
+                Icon(
+                    imageVector = if (awaitingTill) Icons.Default.Visibility else Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(100.dp),
+                    tint = if (awaitingTill) Color(0xFFD97706) else if (isTotemMode) ctaColor else Color(0xFF4CAF50)
                 )
+
+                if (isTotemMode && orderNumber != null && orderNumber > 0) {
+                    Text(
+                        text = t("SENHA #$orderNumber", "ORDER #$orderNumber"),
+                        fontSize = 42.sp,
+                        fontWeight = FontWeight.Black,
+                        color = titleColor
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = (if (orderType == "para_levar") ctaColor else brandAccent).copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = when {
+                                orderType == "para_levar" -> t("PARA VIAGEM", "TAKEAWAY")
+                                tableNumber > 0 -> t("COMER AQUI • MESA $tableNumber", "EAT IN • TABLE $tableNumber")
+                                else -> t("COMER AQUI", "EAT IN")
+                            },
+                            color = if (orderType == "para_levar") ctaColor else brandAccent,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = when {
+                        isTotemMode && awaitingTill -> t("Dirija-se ao Caixa para Pagar", "Please Pay at the Till")
+                        isTotemMode -> t("Pagamento confirmado! Seu pedido está em preparo!", "Payment Confirmed! Your order is being prepared!")
+                        else -> t("Pedido Enviado!", "Order Sent!")
+                    },
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = titleColor,
+                    textAlign = TextAlign.Center
+                )
+
+                Text(
+                    text = when {
+                        isTotemMode && awaitingTill -> t(
+                            "Seu pedido só entra em preparo após a confirmação do pagamento no Caixa.",
+                            "Your order will be sent to the kitchen once paid at the Till."
+                        )
+                        isTotemMode && (orderType == "para_levar" || tableNumber <= 0) -> t(
+                            "Aguarde sua senha ser chamada no balcão.",
+                            "Please wait for your order number at the counter."
+                        )
+                        isTotemMode -> t(
+                            "Sente-se na mesa $tableNumber — levaremos seu pedido até você!",
+                            "Please take a seat at table $tableNumber — we'll bring it right over!"
+                        )
+                        else -> t("Acompanhe o status em Meus Pedidos", "Track your order status in My Orders")
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = subtitleColor,
+                    textAlign = TextAlign.Center
+                )
+
+                if (!loyaltySummary.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isTotemMode) brandAccent.copy(alpha = 0.12f) else Color(0xFF00ACC1).copy(alpha = 0.18f)
+                    ) {
+                        Text(
+                            text = loyaltySummary,
+                            color = if (isTotemMode) brandAccent else Color(0xFF80DEEA),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = onBackToMenu,
+                    modifier = Modifier.padding(horizontal = 24.dp).height(54.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = if (isTotemMode) ButtonDefaults.buttonColors(containerColor = ctaColor) else ButtonDefaults.buttonColors()
+                ) {
+                    Text(
+                        if (isTotemMode) t("Novo Pedido (${autoReturnSeconds}s)", "Start New Order (${autoReturnSeconds}s)")
+                        else t("Continuar Pedindo", "Keep Ordering"),
+                        fontWeight = FontWeight.Bold,
+                        color = if (isTotemMode) onCtaColor else Color.White
+                    )
+                }
             }
         }
     }

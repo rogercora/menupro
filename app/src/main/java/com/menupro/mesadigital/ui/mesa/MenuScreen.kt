@@ -32,8 +32,10 @@ import com.menupro.mesadigital.ui.MainActivity
 import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.CustomerBrLanguageToggle
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.currencySymbol
 import com.menupro.mesadigital.ui.i18n.formatMoney
+import com.menupro.mesadigital.ui.i18n.kioskColor
 import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.orders.FeedbackDialog
 import com.menupro.mesadigital.ui.orders.SplitBillDialog
@@ -48,6 +50,7 @@ fun MenuScreen(
     onNavigateBack: () -> Unit,
     onNavigateToOrders: (() -> Unit)? = null,
     onKioskExitAuthorized: (() -> Unit)? = null,
+    onReturnToAttract: (() -> Unit)? = null,
     showBackButton: Boolean = false,
     cartViewModel: CartViewModel = hiltViewModel(),
     menuViewModel: MenuViewModel = hiltViewModel()
@@ -124,17 +127,29 @@ fun MenuScreen(
         )
     }
 
-    // Product Customization Dialog
+    // Product Customization Dialog (light-mode detailed modal for Kiosk; classic dialog for Table Service)
     customizingProduct?.let { product ->
-        ProductCustomizationDialog(
-            product = product,
-            onDismiss = { customizingProduct = null },
-            onConfirm = { qty, notes, selectedVariations ->
-                cartViewModel.addToCart(product, qty, notes, selectedVariations)
-                customizingProduct = null
-                showAddedMessage = true
-            }
-        )
+        if (cartState.isTotemMode) {
+            KioskProductDetailDialog(
+                product = product,
+                onDismiss = { customizingProduct = null },
+                onConfirm = { qty, notes, selectedVariations ->
+                    cartViewModel.addToCart(product, qty, notes, selectedVariations)
+                    customizingProduct = null
+                    showAddedMessage = true
+                }
+            )
+        } else {
+            ProductCustomizationDialog(
+                product = product,
+                onDismiss = { customizingProduct = null },
+                onConfirm = { qty, notes, selectedVariations ->
+                    cartViewModel.addToCart(product, qty, notes, selectedVariations)
+                    customizingProduct = null
+                    showAddedMessage = true
+                }
+            )
+        }
     }
 
     // Pay / Request Bill Dialog (shown from TopAppBar button when open orders exist)
@@ -274,6 +289,79 @@ fun MenuScreen(
                 onKioskExitAuthorized()
             }
         )
+    }
+
+    if (cartState.isTotemMode) {
+        val appLocale = LocalAppLocale.current
+        val ctaColor = kioskColor(appLocale.totemCorBotaoPrincipal, "#15803D")
+        val productQuantities = remember(cartState.items) {
+            cartState.items.groupBy { it.product.id }
+                .mapValues { (_, list) -> list.sumOf { it.quantity } }
+        }
+        val resetToAttract: () -> Unit = {
+            cartViewModel.clearCart()
+            AppLocaleManager.setCustomerEnglishOverride(false)
+            if (onReturnToAttract != null) {
+                onReturnToAttract()
+            } else {
+                onNavigateBack()
+            }
+        }
+        KioskInactivityGuard(
+            enabled = true,
+            timeoutSeconds = appLocale.totemTempoInatividadeSegundos,
+            ctaColor = ctaColor,
+            onTimeoutReset = resetToAttract
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                KioskMenuExperience(
+                    products = products,
+                    categories = categories,
+                    selectedCategory = selectedCategory,
+                    onSelectCategory = { selectedCategory = it },
+                    isLoading = isLoading,
+                    menuError = menuError,
+                    onRetryLoad = { menuViewModel.loadProducts() },
+                    cartItemCount = cartState.itemCount,
+                    cartTotal = cartState.total,
+                    orderType = cartState.orderType,
+                    productQuantities = productQuantities,
+                    onToggleOrderType = { newType ->
+                        cartViewModel.configureTotemSession(
+                            newType,
+                            if (newType == "mesa" && cartState.tableNumber > 0) cartState.tableNumber else null,
+                            cartState.customerName
+                        )
+                    },
+                    showLoyaltyButton = loyaltyConfig?.ativo == true,
+                    onOpenLoyalty = { showLoyaltyDialog = true },
+                    onProductClick = { product ->
+                        customizingProduct = product
+                    },
+                    onViewCart = onNavigateToCart,
+                    onCancelAndReset = resetToAttract,
+                    onHeaderSecretTap = {
+                        if (onKioskExitAuthorized != null) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastHeaderTapTime > 3000L) headerTapCount = 0
+                            headerTapCount += 1
+                            lastHeaderTapTime = now
+                            if (headerTapCount >= 5) {
+                                headerTapCount = 0
+                                showKioskExitDialog = true
+                            }
+                        }
+                    }
+                )
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 86.dp)
+                )
+            }
+        }
+        return
     }
 
     Scaffold(
