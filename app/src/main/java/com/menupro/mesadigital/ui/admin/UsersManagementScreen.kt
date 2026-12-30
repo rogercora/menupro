@@ -751,7 +751,7 @@ private fun EditUserDialog(
 }
 
 @Composable
-private fun getPerfilLabel(perfil: String): String = when (perfil) {
+internal fun getPerfilLabel(perfil: String): String = when (perfil) {
     "admin" -> t("Administrador", "Admin")
     "gerente" -> t("Gerente", "Manager")
     "cheff" -> t("Cozinha", "Kitchen")

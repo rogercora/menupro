@@ -25,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.ExpedienteAtualApi
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.network.StockDashboardApi
 import com.menupro.mesadigital.repository.AuthRepository
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 
 data class AdminDashboardUiState(
     val expedienteAtual: ExpedienteAtualApi? = null,
+    val stockDashboard: StockDashboardApi? = null,
     val isNetworkOwner: Boolean = false,
     val isReturningToNetwork: Boolean = false,
     val showCloseDayDialog: Boolean = false,
@@ -109,6 +111,12 @@ class AdminDashboardViewModel @Inject constructor(
             val resp = apiClient.getCurrentExpediente()
             if (resp.success && resp.data != null) {
                 _uiState.value = _uiState.value.copy(expedienteAtual = resp.data)
+            }
+            if (AppLocaleManager.current.isModuleEnabled("estoque")) {
+                val stockResp = apiClient.getStockDashboard()
+                if (stockResp.success && stockResp.data != null) {
+                    _uiState.value = _uiState.value.copy(stockDashboard = stockResp.data)
+                }
             }
         }
     }
@@ -193,6 +201,10 @@ fun AdminScreen(
     val currencyFormat = remember(appLocale.idioma) { NumberFormat.getCurrencyInstance(appLocale.javaLocale) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(Unit) {
+        dashboardViewModel.loadExpediente()
+    }
+
     LaunchedEffect(dashState.error) {
         dashState.error?.let {
             snackbarHostState.showSnackbar(it)
@@ -205,6 +217,19 @@ fun AdminScreen(
             snackbarHostState.showSnackbar(it)
             dashboardViewModel.clearSuccessMessage()
         }
+    }
+
+    val stockDash = dashState.stockDashboard
+    val stockAlertsCount = (stockDash?.lowStockCount ?: 0) +
+        (stockDash?.expirySummary?.expiredCount ?: 0) +
+        (stockDash?.expirySummary?.expiringSoonCount ?: 0)
+    val stockSubtitle = if (stockAlertsCount > 0) {
+        t(
+            "${stockDash?.lowStockCount ?: 0} faltando · ${(stockDash?.expirySummary?.expiredCount ?: 0) + (stockDash?.expirySummary?.expiringSoonCount ?: 0)} vencendo",
+            "${stockDash?.lowStockCount ?: 0} low · ${(stockDash?.expirySummary?.expiredCount ?: 0) + (stockDash?.expirySummary?.expiringSoonCount ?: 0)} expiring"
+        )
+    } else {
+        t("Controle executivo, IA & POs", "Executive control, AI & POs")
     }
 
     // Operational items (quick access)
@@ -224,7 +249,7 @@ fun AdminScreen(
         AdminMenuItem(t("Reservas", "Reservations"), t("Agenda de mesas", "Table bookings"), Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
         AdminMenuItem(t("Delivery", "Delivery"), t("Entregas e entregadores", "Dispatch & couriers"), Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
         AdminMenuItem(t("Entregador (Celular)", "Courier (Mobile)"), t("Pré-visualizar entregas", "Preview courier view"), Icons.Default.TwoWheeler, "courier_preview", Color(0xFF00BFA5)),
-        AdminMenuItem(t("Estoque & Compras", "Stock & Purchasing"), t("Zonas, IA, entregas e POs", "Zones, AI, deliveries & POs"), Icons.Default.Inventory2, "stock", Color(0xFF0284C7)),
+        AdminMenuItem(t("Estoque & Compras", "Stock & Purchasing"), stockSubtitle, Icons.Default.Inventory2, "stock", if (stockAlertsCount > 0) Color(0xFFF59E0B) else Color(0xFF0284C7)),
         AdminMenuItem(t("Gerente", "Manager"), t("Painel operacional", "Operations panel"), Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
     ).filter { item ->
         when (item.route) {
@@ -363,6 +388,48 @@ fun AdminScreen(
                                     text = t("Ver no Caixa →", "View in Till →"),
                                     color = Color(0xFFFF8A80),
                                     fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (appLocale.isModuleEnabled("estoque") && stockDash != null && (stockAlertsCount > 0 || stockDash.restockNeededCount > 0)) {
+                    val expTotal = stockDash.expirySummary.expiredCount + stockDash.expirySummary.expiringSoonCount
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigateToStock() },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF59E0B).copy(alpha = 0.16f)),
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFFF59E0B))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.Inventory2, contentDescription = null, tint = Color(0xFFFBBF24))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = t(
+                                            "Estoque: ${stockDash.lowStockCount} abaixo do mín. · $expTotal validades críticas · Reposição ${formatMoney(stockDash.restockEstimatedTotal)}",
+                                            "Stock: ${stockDash.lowStockCount} low · $expTotal critical expiry · Restock ${formatMoney(stockDash.restockEstimatedTotal)}"
+                                        ),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                Text(
+                                    text = t("Abrir Estoque →", "Open Stock →"),
+                                    color = Color(0xFFFDE68A),
+                                    fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
                             }

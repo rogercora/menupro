@@ -1862,6 +1862,239 @@ class ApiClient @Inject constructor(
             LoginResponse(success = false, message = e.message)
         }
     }
+
+    // ==================== STOCK MANAGEMENT & AI VISION ====================
+
+    suspend fun getStockDashboard(): ApiResponse<StockDashboardApi> = try {
+        client.get("$baseUrl/api/estoque/painel") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getStockAudit(): ApiResponse<List<StockAuditEntryApi>> = try {
+        client.get("$baseUrl/api/estoque/auditoria") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun seedStarterStockZones(): ApiResponse<Map<String, Int>> = try {
+        client.post("$baseUrl/api/estoque/zonas/iniciais") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getStockZones(): ApiResponse<List<StockZoneApi>> = try {
+        client.get("$baseUrl/api/estoque/zonas") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun createStockZone(body: UpsertStockZoneBody): ApiResponse<StockZoneApi> = try {
+        client.post("$baseUrl/api/estoque/zonas") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updateStockZone(id: String, body: UpsertStockZoneBody): ApiResponse<Map<String, String>> = try {
+        client.put("$baseUrl/api/estoque/zonas/$id") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun deleteStockZone(id: String): ApiResponse<Map<String, String>> = try {
+        client.delete("$baseUrl/api/estoque/zonas/$id") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getStockSuppliers(): ApiResponse<List<StockSupplierApi>> = try {
+        client.get("$baseUrl/api/estoque/fornecedores") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun createStockSupplier(body: UpsertStockSupplierBody): ApiResponse<StockSupplierApi> = try {
+        client.post("$baseUrl/api/estoque/fornecedores") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updateStockSupplier(id: String, body: UpsertStockSupplierBody): ApiResponse<Map<String, String>> = try {
+        client.put("$baseUrl/api/estoque/fornecedores/$id") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun deleteStockSupplier(id: String): ApiResponse<Map<String, String>> = try {
+        client.delete("$baseUrl/api/estoque/fornecedores/$id") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getStockProducts(zoneId: String? = null): ApiResponse<List<StockProductApi>> = try {
+        val q = if (zoneId != null) "?zonaId=$zoneId" else ""
+        client.get("$baseUrl/api/estoque/produtos$q") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun createStockProduct(body: UpsertStockProductBody): ApiResponse<Map<String, String>> = try {
+        client.post("$baseUrl/api/estoque/produtos") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updateStockProduct(id: String, body: UpsertStockProductBody): ApiResponse<Map<String, String>> = try {
+        client.put("$baseUrl/api/estoque/produtos/$id") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun deleteStockProduct(id: String): ApiResponse<Map<String, String>> = try {
+        client.delete("$baseUrl/api/estoque/produtos/$id") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getStockTeam(): ApiResponse<List<StockTeamMemberApi>> = try {
+        client.get("$baseUrl/api/estoque/equipe") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun toggleStockTeamAccess(userId: String, acessoEstoque: Boolean): ApiResponse<Map<String, String>> = try {
+        client.patch("$baseUrl/api/estoque/equipe/$userId") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(ToggleStockTeamBody(acessoEstoque = acessoEstoque))
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getStockCurrentSession(zoneId: String): ApiResponse<StockSessionDetailApi> = try {
+        client.get("$baseUrl/api/estoque/zonas/$zoneId/sessao-atual") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun startManualStockSession(zoneId: String): ApiResponse<StockSessionDetailApi> = try {
+        client.post("$baseUrl/api/estoque/sessoes/manual") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(StartManualStockSessionBody(zoneId = zoneId))
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun analyzeShelfPhotos(body: AnalyzeShelfBody): ApiResponse<StockSessionDetailApi> = try {
+        client.post("$baseUrl/api/estoque/analisar-prateleira") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun patchStockSession(sessionId: String, body: PatchStockSessionBody): ApiResponse<Map<String, String>> = try {
+        client.patch("$baseUrl/api/estoque/sessoes/$sessionId") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getPurchaseOrders(): ApiResponse<List<PurchaseOrderApi>> = try {
+        client.get("$baseUrl/api/estoque/pedidos-compra") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun generatePurchaseOrders(source: String = "today_sessions"): ApiResponse<GeneratePoResponseApi> = try {
+        client.post("$baseUrl/api/estoque/pedidos-compra/gerar") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(GeneratePoBody(source = source))
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updatePurchaseOrderStatus(id: String, status: String): ApiResponse<Map<String, String>> = try {
+        client.patch("$baseUrl/api/estoque/pedidos-compra/$id/status") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(UpdatePoStatusBody(status = status))
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun deletePurchaseOrder(id: String): ApiResponse<Map<String, String>> = try {
+        client.delete("$baseUrl/api/estoque/pedidos-compra/$id") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getStockDeliveries(): ApiResponse<List<DeliveryApi>> = try {
+        client.get("$baseUrl/api/estoque/recebimentos") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun createStockDelivery(body: CreateDeliveryBody): ApiResponse<Map<String, String>> = try {
+        client.post("$baseUrl/api/estoque/recebimentos") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getStockExpiryBatches(): ApiResponse<List<ExpiryBatchApi>> = try {
+        client.get("$baseUrl/api/estoque/validades") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updateStockBatchStatus(itemId: String, statusLote: String): ApiResponse<Map<String, String>> = try {
+        client.patch("$baseUrl/api/estoque/validades/$itemId") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(UpdateBatchStatusBody(statusLote = statusLote))
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
 }
 
 @Serializable
@@ -3262,4 +3495,389 @@ data class NetworkOverviewApi(
     val totalMesas: Int = 0,
     val faturamentoPorMoeda: List<NetworkCurrencyTotalApi> = emptyList(),
     val lojas: List<NetworkBranchSummaryApi> = emptyList()
+)
+
+// ==================== STOCK MANAGEMENT & AI VISION DTOs ====================
+
+@Serializable
+data class StockZoneApi(
+    val id: String = "",
+    val nome: String = "",
+    val descricao: String? = null,
+    val ordem: Int = 0,
+    val ativo: Boolean = true,
+    val totalProdutos: Int = 0,
+    val abaixoMinimo: Int = 0,
+    val sessaoHojeStatus: String? = null,
+    val sessaoHojeId: String? = null,
+    val sessaoHojePor: String? = null,
+    val sessaoHojeEm: String? = null
+)
+
+@Serializable
+data class UpsertStockZoneBody(
+    val nome: String,
+    val descricao: String? = null,
+    val ordem: Int = 0
+)
+
+@Serializable
+data class StockSupplierApi(
+    val id: String = "",
+    val nome: String = "",
+    val email: String? = null,
+    val telefone: String? = null,
+    val prazoDias: Int = 1,
+    val observacoes: String? = null,
+    val ativo: Boolean = true
+)
+
+@Serializable
+data class UpsertStockSupplierBody(
+    val nome: String,
+    val email: String? = null,
+    val telefone: String? = null,
+    val prazoDias: Int = 1,
+    val observacoes: String? = null
+)
+
+@Serializable
+data class StockProductApi(
+    val id: String = "",
+    val zonaId: String = "",
+    val zonaNome: String? = null,
+    val fornecedorId: String? = null,
+    val fornecedorNome: String? = null,
+    val codigoTag: String = "",
+    val etiquetaManuscrita: Boolean = false,
+    val nome: String = "",
+    val marca: String? = null,
+    val categoria: String = "other",
+    val dicasVisuais: String? = null,
+    val unidadeContagem: String = "unit",
+    val unidadePedido: String = "case",
+    val fatorConversao: Double = 1.0,
+    val profundidadePrateleira: Int = 1,
+    val permiteFracaoAberta: Boolean = true,
+    val estoqueMinimo: Double = 0.0,
+    val estoqueAlvo: Double = 0.0,
+    val margemSeguranca: Double = 0.0,
+    val arredondarPedido: Boolean = true,
+    val custoUnitario: Double = 0.0,
+    val estoqueAtual: Double = 0.0,
+    val ativo: Boolean = true
+)
+
+@Serializable
+data class UpsertStockProductBody(
+    val zonaId: String,
+    val fornecedorId: String? = null,
+    val codigoTag: String,
+    val etiquetaManuscrita: Boolean = false,
+    val nome: String,
+    val marca: String? = null,
+    val categoria: String = "other",
+    val dicasVisuais: String? = null,
+    val unidadeContagem: String = "unit",
+    val unidadePedido: String = "case",
+    val fatorConversao: Double = 1.0,
+    val profundidadePrateleira: Int = 1,
+    val permiteFracaoAberta: Boolean = true,
+    val estoqueMinimo: Double = 0.0,
+    val estoqueAlvo: Double = 0.0,
+    val margemSeguranca: Double = 0.0,
+    val arredondarPedido: Boolean = true,
+    val custoUnitario: Double = 0.0,
+    val estoqueAtual: Double? = null
+)
+
+@Serializable
+data class StockTeamMemberApi(
+    val id: String = "",
+    val nome: String = "",
+    val email: String = "",
+    val perfil: String = "",
+    val acessoEstoque: Boolean = false,
+    val alwaysAllowed: Boolean = false
+)
+
+@Serializable
+data class ToggleStockTeamBody(
+    val acessoEstoque: Boolean
+)
+
+@Serializable
+data class ExpirySummaryApi(
+    val expiredCount: Int = 0,
+    val expiringSoonCount: Int = 0,
+    val upcomingCount: Int = 0
+)
+
+@Serializable
+data class StockRestockNeedApi(
+    val produtoId: String = "",
+    val codigoTag: String = "",
+    val nome: String = "",
+    val zonaId: String = "",
+    val zonaNome: String = "",
+    val fornecedorId: String? = null,
+    val fornecedorNome: String? = null,
+    val estoqueAtual: Double = 0.0,
+    val estoqueMinimo: Double = 0.0,
+    val estoqueAlvo: Double = 0.0,
+    val unidadeContagem: String = "unit",
+    val unidadePedido: String = "case",
+    val fatorConversao: Double = 1.0,
+    val custoUnitario: Double = 0.0,
+    val qtdPedidoSugerida: Double = 0.0,
+    val custoEstimado: Double = 0.0,
+    val belowMin: Boolean = false
+)
+
+@Serializable
+data class StockAuditEntryApi(
+    val id: String = "",
+    val tipo: String = "",
+    val tabela: String = "",
+    val registroId: String? = null,
+    val usuarioNome: String? = null,
+    val perfilUsuario: String? = null,
+    val descricao: String = "",
+    val createdAt: String = ""
+)
+
+@Serializable
+data class StockDashboardApi(
+    val canManage: Boolean = false,
+    val aiConfigured: Boolean = false,
+    val zones: List<StockZoneApi> = emptyList(),
+    val expirySummary: ExpirySummaryApi = ExpirySummaryApi(),
+    val openPoCount: Int = 0,
+    val recentDeliveriesCount: Int = 0,
+    val lowStockCount: Int = 0,
+    val restockNeededCount: Int = 0,
+    val restockEstimatedTotal: Double = 0.0,
+    val lowStockItems: List<StockRestockNeedApi> = emptyList()
+)
+
+@Serializable
+data class StockSessionItemApi(
+    val itemId: String = "",
+    val produtoId: String = "",
+    val codigoTag: String = "",
+    val nome: String = "",
+    val marca: String? = null,
+    val unidadeContagem: String = "unit",
+    val unidadePedido: String = "case",
+    val permiteFracaoAberta: Boolean = true,
+    val fatorConversao: Double = 1.0,
+    val estoqueMinimo: Double = 0.0,
+    val estoqueAlvo: Double = 0.0,
+    val margemSeguranca: Double = 0.0,
+    val arredondarPedido: Boolean = true,
+    val custoUnitario: Double = 0.0,
+    val estoqueAtual: Double = 0.0,
+    val status: String = "unseen",
+    val reasons: List<String> = emptyList(),
+    val aiConfianca: Double? = null,
+    val aiFechadas: Double? = null,
+    val aiFracaoAberta: Double? = null,
+    val aiOcultasEstimadas: Double? = null,
+    val aiAlertaOclusao: Boolean = false,
+    val aiCaixaAberta: Boolean = false,
+    val aiEvidencia: String? = null,
+    val finalFechadas: Double = 0.0,
+    val finalFracaoAberta: Double = 0.0,
+    val ocultasFundo: Double = 0.0,
+    val totalContado: Double = 0.0,
+    val revisado: Boolean = false,
+    val qtdPedidoSugerida: Double = 0.0,
+    val custoEstimado: Double = 0.0
+)
+
+@Serializable
+data class StockAiMetaApi(
+    val model: String? = null,
+    val latencyMs: Long? = null,
+    val unmatchedTagsSeen: List<String> = emptyList(),
+    val imageQualityIssues: List<String> = emptyList()
+)
+
+@Serializable
+data class StockSessionDetailApi(
+    val sessionId: String? = null,
+    val zoneId: String = "",
+    val zoneName: String = "",
+    val status: String? = null,
+    val contadoPorNome: String? = null,
+    val createdAt: String? = null,
+    val lastCompletedBy: String? = null,
+    val lastCompletedAt: String? = null,
+    val totalProdutos: Int = 0,
+    val summaryConfirmed: Int = 0,
+    val summaryNeedsReview: Int = 0,
+    val summaryUnseen: Int = 0,
+    val aiMeta: StockAiMetaApi? = null,
+    val items: List<StockSessionItemApi> = emptyList()
+)
+
+@Serializable
+data class StartManualStockSessionBody(
+    val zoneId: String
+)
+
+@Serializable
+data class AnalyzeShelfPhotoBody(
+    val mimeType: String = "image/jpeg",
+    val base64: String
+)
+
+@Serializable
+data class AnalyzeShelfBody(
+    val zoneId: String,
+    val sessionId: String? = null,
+    val photos: List<AnalyzeShelfPhotoBody>
+)
+
+@Serializable
+data class PatchSessionItemBody(
+    val itemId: String,
+    val finalFechadas: Double,
+    val finalFracaoAberta: Double = 0.0,
+    val ocultasFundo: Double = 0.0,
+    val revisado: Boolean = false
+)
+
+@Serializable
+data class PatchStockSessionBody(
+    val complete: Boolean = false,
+    val items: List<PatchSessionItemBody>
+)
+
+@Serializable
+data class PurchaseOrderLineApi(
+    val id: String = "",
+    val produtoId: String = "",
+    val codigoTag: String = "",
+    val nome: String = "",
+    val unidadePedido: String = "",
+    val unidadeContagem: String = "",
+    val fatorConversao: Double = 1.0,
+    val qtdPedida: Double = 0.0,
+    val qtdRecebida: Double = 0.0,
+    val custoUnitario: Double = 0.0,
+    val totalLinha: Double = 0.0
+)
+
+@Serializable
+data class PurchaseOrderApi(
+    val id: String = "",
+    val fornecedorId: String = "",
+    val fornecedorNome: String = "",
+    val fornecedorEmail: String? = null,
+    val fornecedorTelefone: String? = null,
+    val prazoDias: Int = 1,
+    val status: String = "draft",
+    val criadoPorNome: String? = null,
+    val totalEstimado: Double = 0.0,
+    val observacoes: String? = null,
+    val createdAt: String = "",
+    val aprovadoEm: String? = null,
+    val enviadoEm: String? = null,
+    val recebidoEm: String? = null,
+    val itens: List<PurchaseOrderLineApi> = emptyList()
+)
+
+@Serializable
+data class GeneratePoBody(
+    val source: String = "today_sessions"
+)
+
+@Serializable
+data class GeneratePoResponseApi(
+    val createdIds: List<String> = emptyList(),
+    val skippedNoSupplier: Int = 0,
+    val message: String? = null
+)
+
+@Serializable
+data class UpdatePoStatusBody(
+    val status: String
+)
+
+@Serializable
+data class ReceiveDeliveryItemBody(
+    val produtoId: String,
+    val quantidade: Double,
+    val modoUnidade: String = "order",
+    val dataValidade: String? = null,
+    val lote: String? = null,
+    val condicao: String = "ok",
+    val observacoes: String? = null
+)
+
+@Serializable
+data class CreateDeliveryBody(
+    val fornecedorId: String,
+    val pedidoCompraId: String? = null,
+    val notaEntrega: String? = null,
+    val temperaturaC: Double? = null,
+    val observacoes: String? = null,
+    val itens: List<ReceiveDeliveryItemBody>
+)
+
+@Serializable
+data class DeliveryLineApi(
+    val id: String = "",
+    val produtoId: String = "",
+    val codigoTag: String = "",
+    val nome: String = "",
+    val qtdRecebidaPedido: Double = 0.0,
+    val qtdRecebidaContagem: Double = 0.0,
+    val unidadeUsada: String = "order",
+    val unidadePedido: String = "",
+    val unidadeContagem: String = "",
+    val dataValidade: String? = null,
+    val lote: String? = null,
+    val condicao: String = "ok",
+    val statusLote: String = "active",
+    val observacoes: String? = null
+)
+
+@Serializable
+data class DeliveryApi(
+    val id: String = "",
+    val fornecedorId: String = "",
+    val fornecedorNome: String = "",
+    val pedidoCompraId: String? = null,
+    val recebidoPorNome: String? = null,
+    val notaEntrega: String? = null,
+    val temperaturaC: Double? = null,
+    val observacoes: String? = null,
+    val recebidoEm: String = "",
+    val itens: List<DeliveryLineApi> = emptyList()
+)
+
+@Serializable
+data class ExpiryBatchApi(
+    val id: String = "",
+    val recebimentoId: String = "",
+    val fornecedorNome: String = "",
+    val produtoId: String = "",
+    val codigoTag: String = "",
+    val nome: String = "",
+    val zonaNome: String? = null,
+    val qtdRecebidaContagem: Double = 0.0,
+    val unidadeContagem: String = "",
+    val dataValidade: String = "",
+    val daysRemaining: Long = 0L,
+    val expiryStatus: String = "ok",
+    val lote: String? = null,
+    val condicao: String = "ok",
+    val statusLote: String = "active"
+)
+
+@Serializable
+data class UpdateBatchStatusBody(
+    val statusLote: String
 )

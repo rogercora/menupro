@@ -67,7 +67,7 @@ import com.menupro.mesadigital.ui.admin.CategoriesManagementScreen
 import com.menupro.mesadigital.ui.admin.FeedbackManagementScreen
 import com.menupro.mesadigital.ui.admin.OrdersManagementScreen
 import com.menupro.mesadigital.ui.admin.SettingsScreen
-import com.menupro.mesadigital.ui.admin.StockWebScreen
+import com.menupro.mesadigital.ui.admin.StockManagementScreen
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.kioskColor
@@ -919,7 +919,7 @@ fun MesaDigitalNavHost(
             SettingsScreen(onNavigateBack = { navController.popBackStack() })
         }
         composable(Routes.ADMIN_STOCK) {
-            StockWebScreen(onNavigateBack = { navController.popBackStack() })
+            StockManagementScreen(onNavigateBack = { navController.popBackStack() })
         }
         
         // Manager - operational view (different from Admin)

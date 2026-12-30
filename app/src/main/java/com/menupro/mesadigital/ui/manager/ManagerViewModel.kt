@@ -7,6 +7,7 @@ import com.menupro.mesadigital.network.ExpedienteAtualApi
 import com.menupro.mesadigital.network.FeedbackSummaryApi
 import com.menupro.mesadigital.network.GorjetasOverviewApi
 import com.menupro.mesadigital.network.RealtimeClient
+import com.menupro.mesadigital.network.StockDashboardApi
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
@@ -29,6 +30,7 @@ data class ManagerUiState(
     val expedienteAtual: ExpedienteAtualApi? = null,
     val feedbackSummary: FeedbackSummaryApi? = null,
     val tipsOverview: GorjetasOverviewApi? = null,
+    val stockDashboard: StockDashboardApi? = null,
     val showFeedbackDialog: Boolean = false,
     val showTipsDialog: Boolean = false,
     val showCloseDayDialog: Boolean = false,
@@ -75,6 +77,9 @@ class ManagerViewModel @Inject constructor(
                     val g = async { apiClient.getTipsOverview() }
                     Triple(e.await(), f.await(), g.await())
                 }
+                val stockResp = if (AppLocaleManager.current.isModuleEnabled("estoque")) {
+                    apiClient.getStockDashboard()
+                } else null
 
                 val exp = expResp.data
                 val feedbackData = fbResp.data
@@ -92,7 +97,8 @@ class ManagerViewModel @Inject constructor(
                     evasoesPendentesValor = exp?.evasoesPendentesValor ?: 0.0,
                     expedienteAtual = exp,
                     feedbackSummary = feedbackData,
-                    tipsOverview = tipsData
+                    tipsOverview = tipsData,
+                    stockDashboard = stockResp?.data ?: _uiState.value.stockDashboard
                 )
             } catch (e: Exception) {
                 Timber.e(e, "Error loading manager stats")

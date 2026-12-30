@@ -1,6 +1,7 @@
 package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
+import com.menupro.server.database.tables.Auditoria
 import com.menupro.server.database.tables.ConfiguracoesSistema
 import com.menupro.server.database.tables.EstoqueFornecedores
 import com.menupro.server.database.tables.EstoqueItensSessao
@@ -141,6 +142,26 @@ private fun parseStringList(raw: String?): List<String> {
     }.getOrDefault(emptyList())
 }
 
+private fun recordStockAudit(
+    caller: StockCaller,
+    tipo: String,
+    tabela: String,
+    registroId: UUID?,
+    descricao: String
+) {
+    Auditoria.insert {
+        it[lojaId] = caller.lojaUuid
+        it[Auditoria.tipo] = tipo
+        it[tabelaAfetada] = tabela.take(50)
+        it[Auditoria.registroId] = registroId
+        it[usuarioId] = caller.userUuid
+        it[usuarioNome] = caller.nome.take(255)
+        it[perfilUsuario] = caller.perfil.takeIf { p -> p.isNotBlank() }
+        it[Auditoria.descricao] = descricao.take(800)
+        it[createdAt] = Instant.now()
+    }
+}
+
 // ==================== DTOs ====================
 
 @Serializable
@@ -258,13 +279,50 @@ data class ExpirySummaryDTO(
 )
 
 @Serializable
+data class StockRestockNeedDTO(
+    val produtoId: String,
+    val codigoTag: String,
+    val nome: String,
+    val zonaId: String,
+    val zonaNome: String = "",
+    val fornecedorId: String? = null,
+    val fornecedorNome: String? = null,
+    val estoqueAtual: Double = 0.0,
+    val estoqueMinimo: Double = 0.0,
+    val estoqueAlvo: Double = 0.0,
+    val unidadeContagem: String = "unit",
+    val unidadePedido: String = "case",
+    val fatorConversao: Double = 1.0,
+    val custoUnitario: Double = 0.0,
+    val qtdPedidoSugerida: Double = 0.0,
+    val custoEstimado: Double = 0.0,
+    val belowMin: Boolean = false
+)
+
+@Serializable
+data class StockAuditEntryDTO(
+    val id: String,
+    val tipo: String,
+    val tabela: String,
+    val registroId: String? = null,
+    val usuarioNome: String? = null,
+    val perfilUsuario: String? = null,
+    val descricao: String,
+    val createdAt: String
+)
+
+@Serializable
 data class StockDashboardDTO(
     val canManage: Boolean,
     val aiConfigured: Boolean,
     val zones: List<StockZoneDTO>,
     val expirySummary: ExpirySummaryDTO,
     val openPoCount: Int,
-    val recentDeliveriesCount: Int
+    val recentDeliveriesCount: Int,
+    val lowStockCount: Int = 0,
+    val restockNeededCount: Int = 0,
+    val restockEstimatedTotal: Double = 0.0,
+    val lowStockItems: List<StockRestockNeedDTO> = emptyList()
 )
 
 @Serializable
@@ -393,6 +451,11 @@ data class PurchaseOrderDTO(
     val enviadoEm: String? = null,
     val recebidoEm: String? = null,
     val itens: List<PurchaseOrderLineDTO> = emptyList()
+)
+
+@Serializable
+data class GeneratePoRequest(
+    val source: String = "today_sessions" // today_sessions | current_stock
 )
 
 @Serializable
@@ -700,6 +763,55 @@ fun Route.estoqueRoutes() {
                             .count()
                             .toInt()
 
+                        val zoneNameById = zones.associate { it[EstoqueZonas.id].value to it[EstoqueZonas.nome] }
+                        val supNameById = EstoqueFornecedores.selectAll()
+                            .where { EstoqueFornecedores.lojaId eq caller.lojaUuid }
+                            .associate { it[EstoqueFornecedores.id].value to it[EstoqueFornecedores.nome] }
+
+                        val lowStockItems = products.mapNotNull { p ->
+                            val cur = p[EstoqueProdutos.estoqueAtual].toCleanDouble(3)
+                            val min = p[EstoqueProdutos.estoqueMinimo].toCleanDouble(3)
+                            val target = p[EstoqueProdutos.estoqueAlvo].toCleanDouble(3)
+                            val safety = p[EstoqueProdutos.margemSeguranca].toCleanDouble(3)
+                            val factor = p[EstoqueProdutos.fatorConversao].toCleanDouble(3)
+                            val cost = p[EstoqueProdutos.custoUnitario].toCleanDouble(2)
+                            val calc = computeRestock(
+                                targetStock = target,
+                                safetyMargin = safety,
+                                minStock = min,
+                                conversionFactor = factor,
+                                roundUpOrder = p[EstoqueProdutos.arredondarPedido],
+                                unitCost = cost,
+                                totalCounted = cur
+                            )
+                            if (!calc.belowMin && calc.orderQty <= 0.0) return@mapNotNull null
+                            val zId = p[EstoqueProdutos.zonaId]
+                            val sId = p[EstoqueProdutos.fornecedorId]
+                            StockRestockNeedDTO(
+                                produtoId = p[EstoqueProdutos.id].value.toString(),
+                                codigoTag = p[EstoqueProdutos.codigoTag],
+                                nome = p[EstoqueProdutos.nome],
+                                zonaId = zId.toString(),
+                                zonaNome = zoneNameById[zId] ?: "",
+                                fornecedorId = sId?.toString(),
+                                fornecedorNome = sId?.let { supNameById[it] },
+                                estoqueAtual = cur,
+                                estoqueMinimo = min,
+                                estoqueAlvo = target,
+                                unidadeContagem = p[EstoqueProdutos.unidadeContagem],
+                                unidadePedido = p[EstoqueProdutos.unidadePedido],
+                                fatorConversao = factor,
+                                custoUnitario = cost,
+                                qtdPedidoSugerida = calc.orderQty,
+                                custoEstimado = calc.estimatedCost,
+                                belowMin = calc.belowMin
+                            )
+                        }.sortedWith(
+                            compareByDescending<StockRestockNeedDTO> { it.belowMin }
+                                .thenByDescending { it.custoEstimado }
+                                .thenBy { it.codigoTag }
+                        )
+
                         StockDashboardDTO(
                             canManage = caller.canManage,
                             aiConfigured = EstoqueVisionService.isConfigured(),
@@ -710,7 +822,11 @@ fun Route.estoqueRoutes() {
                                 upcomingCount = activeExpiryDates.count { it == "upcoming" }
                             ),
                             openPoCount = openPoCount,
-                            recentDeliveriesCount = recentDeliveries
+                            recentDeliveriesCount = recentDeliveries,
+                            lowStockCount = lowStockItems.count { it.belowMin },
+                            restockNeededCount = lowStockItems.count { it.qtdPedidoSugerida > 0.0 },
+                            restockEstimatedTotal = roundDouble(lowStockItems.sumOf { it.custoEstimado }, 2),
+                            lowStockItems = lowStockItems
                         )
                     }
 
@@ -719,6 +835,33 @@ fun Route.estoqueRoutes() {
                     call.application.log.error("Error loading stock dashboard", e)
                     call.respond(HttpStatusCode.InternalServerError, ApiResponse<StockDashboardDTO>(success = false, error = "Failed to load stock dashboard"))
                 }
+            }
+
+            // GET /api/estoque/auditoria - Responsibility & audit trail
+            get("/auditoria") {
+                val caller = call.requireStockAccess() ?: return@get
+                val list = dbQuery {
+                    Auditoria.selectAll()
+                        .where {
+                            (Auditoria.lojaId eq caller.lojaUuid) and
+                                (Auditoria.tabelaAfetada like "estoque_%")
+                        }
+                        .orderBy(Auditoria.createdAt to SortOrder.DESC)
+                        .limit(100)
+                        .map { row ->
+                            StockAuditEntryDTO(
+                                id = row[Auditoria.id].value.toString(),
+                                tipo = row[Auditoria.tipo],
+                                tabela = row[Auditoria.tabelaAfetada] ?: "",
+                                registroId = row[Auditoria.registroId]?.toString(),
+                                usuarioNome = row[Auditoria.usuarioNome],
+                                perfilUsuario = row[Auditoria.perfilUsuario],
+                                descricao = row[Auditoria.descricao] ?: "",
+                                createdAt = row[Auditoria.createdAt].toString()
+                            )
+                        }
+                }
+                call.respond(ApiResponse(success = true, data = list))
             }
 
             // POST /api/estoque/zonas/iniciais - Seed 5 starter zones in store language
@@ -764,6 +907,9 @@ fun Route.estoqueRoutes() {
                                 it[updatedAt] = now
                             }
                             count++
+                        }
+                        if (count > 0) {
+                            recordStockAudit(caller, "insert", "estoque_zonas", null, "Starter zones created ($count)")
                         }
                         count
                     }
@@ -821,6 +967,7 @@ fun Route.estoqueRoutes() {
                         it[createdAt] = now
                         it[updatedAt] = now
                     }
+                    recordStockAudit(caller, "insert", "estoque_zonas", newId, "Zone created: $name")
                 }
                 call.respond(
                     HttpStatusCode.Created,
@@ -852,6 +999,8 @@ fun Route.estoqueRoutes() {
                         it[descricao] = req.descricao?.trim()?.takeIf { s -> s.isNotEmpty() }
                         it[ordem] = req.ordem
                         it[updatedAt] = Instant.now()
+                    }.also { count ->
+                        if (count > 0) recordStockAudit(caller, "update", "estoque_zonas", zUuid, "Zone updated: $name")
                     }
                 }
                 if (updated == 0) {
@@ -884,6 +1033,7 @@ fun Route.estoqueRoutes() {
                         it[ativo] = false
                         it[updatedAt] = Instant.now()
                     }
+                    recordStockAudit(caller, "delete", "estoque_zonas", zUuid, "Zone archived: $zUuid")
                 }
                 call.respond(ApiResponse(success = true, data = mapOf("id" to zUuid.toString())))
             }
@@ -933,6 +1083,7 @@ fun Route.estoqueRoutes() {
                         it[createdAt] = now
                         it[updatedAt] = now
                     }
+                    recordStockAudit(caller, "insert", "estoque_fornecedores", newId, "Supplier created: $name")
                 }
                 call.respond(
                     HttpStatusCode.Created,
@@ -970,6 +1121,8 @@ fun Route.estoqueRoutes() {
                         it[prazoDias] = req.prazoDias.coerceIn(0, 90)
                         it[observacoes] = req.observacoes?.trim()?.takeIf { s -> s.isNotEmpty() }
                         it[updatedAt] = Instant.now()
+                    }.also { count ->
+                        if (count > 0) recordStockAudit(caller, "update", "estoque_fornecedores", sUuid, "Supplier updated: $name")
                     }
                 }
                 if (updated == 0) {
@@ -989,6 +1142,7 @@ fun Route.estoqueRoutes() {
                         it[ativo] = false
                         it[updatedAt] = Instant.now()
                     }
+                    recordStockAudit(caller, "delete", "estoque_fornecedores", sUuid, "Supplier archived: $sUuid")
                 }
                 call.respond(ApiResponse(success = true, data = mapOf("id" to sUuid.toString())))
             }
@@ -1116,6 +1270,7 @@ fun Route.estoqueRoutes() {
                         it[createdAt] = now
                         it[updatedAt] = now
                     }
+                    recordStockAudit(caller, "insert", "estoque_produtos", newId, "Product created: [$tag] $name")
                 }
                 call.respond(HttpStatusCode.Created, ApiResponse(success = true, data = mapOf("id" to newId.toString())))
             }
@@ -1179,6 +1334,8 @@ fun Route.estoqueRoutes() {
                             it[estoqueAtual] = req.estoqueAtual.coerceAtLeast(0.0).toBd(3)
                         }
                         it[updatedAt] = Instant.now()
+                    }.also { count ->
+                        if (count > 0) recordStockAudit(caller, "update", "estoque_produtos", pUuid, "Product updated: [$tag] ${req.nome.trim()}")
                     }
                 }
                 if (updated == 0) {
@@ -1198,6 +1355,7 @@ fun Route.estoqueRoutes() {
                         it[ativo] = false
                         it[updatedAt] = Instant.now()
                     }
+                    recordStockAudit(caller, "delete", "estoque_produtos", pUuid, "Product archived: $pUuid")
                 }
                 call.respond(ApiResponse(success = true, data = mapOf("id" to pUuid.toString())))
             }
@@ -1243,6 +1401,16 @@ fun Route.estoqueRoutes() {
                     Usuarios.update({ (Usuarios.id eq targetUuid) and (Usuarios.lojaId eq caller.lojaUuid) }) {
                         it[acessoEstoque] = effective
                         it[updatedAt] = Instant.now()
+                    }.also { count ->
+                        if (count > 0) {
+                            recordStockAudit(
+                                caller,
+                                "update",
+                                "estoque_equipe",
+                                targetUuid,
+                                "Stock access ${if (effective) "enabled" else "disabled"} for ${target[Usuarios.nome]}"
+                            )
+                        }
                     }
                 }
                 if (updated == 0) {
@@ -1586,6 +1754,7 @@ fun Route.estoqueRoutes() {
                         .orderBy(EstoqueSessoes.completedAt to SortOrder.DESC)
                         .limit(1)
                         .singleOrNull()
+                    recordStockAudit(caller, "insert", "estoque_sessoes", sessUuid, "AI vision shelf analysis: $zoneName (${visionResult.model})")
                     buildSessionDetail(caller.lojaUuid, zUuid, zoneName, sessRow, lastCompleted)
                 }
 
@@ -1658,6 +1827,24 @@ fun Route.estoqueRoutes() {
                             it[status] = "completed"
                             it[completedAt] = now
                         }
+                        val zoneNome = EstoqueZonas.selectAll()
+                            .where { EstoqueZonas.id eq sess[EstoqueSessoes.zonaId] }
+                            .singleOrNull()?.get(EstoqueZonas.nome) ?: "Zone"
+                        recordStockAudit(
+                            caller,
+                            "update",
+                            "estoque_sessoes",
+                            sessUuid,
+                            "Stocktake completed: $zoneNome (${req.items.size} items)"
+                        )
+                    } else {
+                        recordStockAudit(
+                            caller,
+                            "update",
+                            "estoque_sessoes",
+                            sessUuid,
+                            "Stocktake draft saved (${req.items.size} items)"
+                        )
                     }
                     HttpStatusCode.OK to "OK"
                 }
@@ -1735,41 +1922,20 @@ fun Route.estoqueRoutes() {
 
             post("/pedidos-compra/gerar") {
                 val caller = call.requireStockAccess() ?: return@post
+                val reqBody = runCatching { call.receiveNullable<GeneratePoRequest>() }.getOrNull()
+                val sourceMode = if (reqBody?.source.equals("current_stock", ignoreCase = true)) {
+                    "current_stock"
+                } else {
+                    "today_sessions"
+                }
                 val (_, zoneId) = loadStoreRegionAndZone(caller.lojaUuid)
                 val today = LocalDate.now(zoneId)
                 val startOfDay = today.atStartOfDay(zoneId).toInstant()
 
                 val outcome = dbQuery {
-                    val completedToday = EstoqueSessoes.selectAll()
-                        .where {
-                            (EstoqueSessoes.lojaId eq caller.lojaUuid) and
-                                (EstoqueSessoes.status eq "completed") and
-                                (EstoqueSessoes.completedAt greaterEq startOfDay)
-                        }
-                        .orderBy(EstoqueSessoes.completedAt to SortOrder.DESC)
-                        .toList()
-
-                    val latestByZone = LinkedHashMap<UUID, UUID>()
-                    for (s in completedToday) {
-                        val zId = s[EstoqueSessoes.zonaId]
-                        if (zId !in latestByZone) latestByZone[zId] = s[EstoqueSessoes.id].value
-                    }
-                    val sourceSessionIds = latestByZone.values.toList()
-                    if (sourceSessionIds.isEmpty()) {
-                        return@dbQuery GeneratePoResponseDTO(
-                            createdIds = emptyList(),
-                            skippedNoSupplier = 0,
-                            message = "No completed stocktakes found today."
-                        )
-                    }
-
                     val products = EstoqueProdutos.selectAll()
                         .where { (EstoqueProdutos.lojaId eq caller.lojaUuid) and (EstoqueProdutos.ativo eq true) }
                         .associateBy { it[EstoqueProdutos.id].value }
-
-                    val items = EstoqueItensSessao.selectAll()
-                        .where { EstoqueItensSessao.sessaoId inList sourceSessionIds }
-                        .toList()
 
                     data class PoDraftLine(
                         val prodId: UUID,
@@ -1780,35 +1946,90 @@ fun Route.estoqueRoutes() {
 
                     val bySupplier = LinkedHashMap<UUID, LinkedHashMap<UUID, PoDraftLine>>()
                     var skippedNoSupplier = 0
+                    val sourceSessionIds = mutableListOf<UUID>()
 
-                    for (item in items) {
-                        val p = products[item[EstoqueItensSessao.produtoId]] ?: continue
-                        val calc = computeRestock(
-                            targetStock = p[EstoqueProdutos.estoqueAlvo].toCleanDouble(3),
-                            safetyMargin = p[EstoqueProdutos.margemSeguranca].toCleanDouble(3),
-                            minStock = p[EstoqueProdutos.estoqueMinimo].toCleanDouble(3),
-                            conversionFactor = p[EstoqueProdutos.fatorConversao].toCleanDouble(3),
-                            roundUpOrder = p[EstoqueProdutos.arredondarPedido],
-                            unitCost = p[EstoqueProdutos.custoUnitario].toCleanDouble(2),
-                            totalCounted = item[EstoqueItensSessao.totalContado].toCleanDouble(3)
-                        )
-                        if (calc.orderQty <= 0.0) continue
-                        val supId = p[EstoqueProdutos.fornecedorId]
-                        if (supId == null) {
-                            skippedNoSupplier++
-                            continue
-                        }
-                        val map = bySupplier.getOrPut(supId) { LinkedHashMap() }
-                        val prev = map[p[EstoqueProdutos.id].value]
-                        if (prev != null) {
-                            prev.qty = roundDouble(prev.qty + calc.orderQty, 3)
-                        } else {
+                    if (sourceMode == "current_stock") {
+                        for (p in products.values) {
+                            val calc = computeRestock(
+                                targetStock = p[EstoqueProdutos.estoqueAlvo].toCleanDouble(3),
+                                safetyMargin = p[EstoqueProdutos.margemSeguranca].toCleanDouble(3),
+                                minStock = p[EstoqueProdutos.estoqueMinimo].toCleanDouble(3),
+                                conversionFactor = p[EstoqueProdutos.fatorConversao].toCleanDouble(3),
+                                roundUpOrder = p[EstoqueProdutos.arredondarPedido],
+                                unitCost = p[EstoqueProdutos.custoUnitario].toCleanDouble(2),
+                                totalCounted = p[EstoqueProdutos.estoqueAtual].toCleanDouble(3)
+                            )
+                            if (calc.orderQty <= 0.0) continue
+                            val supId = p[EstoqueProdutos.fornecedorId]
+                            if (supId == null) {
+                                skippedNoSupplier++
+                                continue
+                            }
+                            val map = bySupplier.getOrPut(supId) { LinkedHashMap() }
                             map[p[EstoqueProdutos.id].value] = PoDraftLine(
                                 prodId = p[EstoqueProdutos.id].value,
                                 qty = calc.orderQty,
                                 orderUnit = p[EstoqueProdutos.unidadePedido],
                                 unitCost = p[EstoqueProdutos.custoUnitario].toCleanDouble(2)
                             )
+                        }
+                    } else {
+                        val completedToday = EstoqueSessoes.selectAll()
+                            .where {
+                                (EstoqueSessoes.lojaId eq caller.lojaUuid) and
+                                    (EstoqueSessoes.status eq "completed") and
+                                    (EstoqueSessoes.completedAt greaterEq startOfDay)
+                            }
+                            .orderBy(EstoqueSessoes.completedAt to SortOrder.DESC)
+                            .toList()
+
+                        val latestByZone = LinkedHashMap<UUID, UUID>()
+                        for (s in completedToday) {
+                            val zId = s[EstoqueSessoes.zonaId]
+                            if (zId !in latestByZone) latestByZone[zId] = s[EstoqueSessoes.id].value
+                        }
+                        sourceSessionIds.addAll(latestByZone.values)
+                        if (sourceSessionIds.isEmpty()) {
+                            return@dbQuery GeneratePoResponseDTO(
+                                createdIds = emptyList(),
+                                skippedNoSupplier = 0,
+                                message = "No completed stocktakes found today."
+                            )
+                        }
+
+                        val items = EstoqueItensSessao.selectAll()
+                            .where { EstoqueItensSessao.sessaoId inList sourceSessionIds }
+                            .toList()
+
+                        for (item in items) {
+                            val p = products[item[EstoqueItensSessao.produtoId]] ?: continue
+                            val calc = computeRestock(
+                                targetStock = p[EstoqueProdutos.estoqueAlvo].toCleanDouble(3),
+                                safetyMargin = p[EstoqueProdutos.margemSeguranca].toCleanDouble(3),
+                                minStock = p[EstoqueProdutos.estoqueMinimo].toCleanDouble(3),
+                                conversionFactor = p[EstoqueProdutos.fatorConversao].toCleanDouble(3),
+                                roundUpOrder = p[EstoqueProdutos.arredondarPedido],
+                                unitCost = p[EstoqueProdutos.custoUnitario].toCleanDouble(2),
+                                totalCounted = item[EstoqueItensSessao.totalContado].toCleanDouble(3)
+                            )
+                            if (calc.orderQty <= 0.0) continue
+                            val supId = p[EstoqueProdutos.fornecedorId]
+                            if (supId == null) {
+                                skippedNoSupplier++
+                                continue
+                            }
+                            val map = bySupplier.getOrPut(supId) { LinkedHashMap() }
+                            val prev = map[p[EstoqueProdutos.id].value]
+                            if (prev != null) {
+                                prev.qty = roundDouble(prev.qty + calc.orderQty, 3)
+                            } else {
+                                map[p[EstoqueProdutos.id].value] = PoDraftLine(
+                                    prodId = p[EstoqueProdutos.id].value,
+                                    qty = calc.orderQty,
+                                    orderUnit = p[EstoqueProdutos.unidadePedido],
+                                    unitCost = p[EstoqueProdutos.custoUnitario].toCleanDouble(2)
+                                )
+                            }
                         }
                     }
 
@@ -1819,7 +2040,7 @@ fun Route.estoqueRoutes() {
                             message = if (skippedNoSupplier > 0) {
                                 "Items need restock but have no supplier assigned."
                             } else {
-                                "All counted items are at or above target stock."
+                                "All items are at or above target stock."
                             }
                         )
                     }
@@ -1857,6 +2078,14 @@ fun Route.estoqueRoutes() {
                         createdIds.add(poId.toString())
                     }
 
+                    recordStockAudit(
+                        caller,
+                        "insert",
+                        "estoque_pedidos_compra",
+                        createdIds.firstOrNull()?.let { UUID.fromString(it) },
+                        "Generated ${createdIds.size} draft PO(s) ($sourceMode)"
+                    )
+
                     GeneratePoResponseDTO(createdIds = createdIds, skippedNoSupplier = skippedNoSupplier)
                 }
 
@@ -1885,6 +2114,8 @@ fun Route.estoqueRoutes() {
                         } else if (targetStatus == "sent") {
                             it[enviadoEm] = now
                         }
+                    }.also { count ->
+                        if (count > 0) recordStockAudit(caller, "update", "estoque_pedidos_compra", poUuid, "PO marked $targetStatus")
                     }
                 }
                 if (updated == 0) {
@@ -1900,6 +2131,8 @@ fun Route.estoqueRoutes() {
                 val deleted = dbQuery {
                     EstoquePedidosCompra.deleteWhere {
                         (id eq poUuid) and (lojaId eq caller.lojaUuid) and (status eq "draft")
+                    }.also { count ->
+                        if (count > 0) recordStockAudit(caller, "delete", "estoque_pedidos_compra", poUuid, "Draft PO deleted")
                     }
                 }
                 if (deleted == 0) {
@@ -2128,6 +2361,13 @@ fun Route.estoqueRoutes() {
                         }
                     }
 
+                    recordStockAudit(
+                        caller,
+                        "insert",
+                        "estoque_recebimentos",
+                        recId,
+                        "Delivery recorded (${validItems.size} item(s))" + (req.notaEntrega?.takeIf { it.isNotBlank() }?.let { " #$it" } ?: "")
+                    )
                     HttpStatusCode.Created to recId.toString()
                 }
 
@@ -2206,6 +2446,16 @@ fun Route.estoqueRoutes() {
                         (EstoqueRecebimentosItens.id eq itemUuid) and (EstoqueRecebimentosItens.lojaId eq caller.lojaUuid)
                     }) {
                         it[statusLote] = nextStatus
+                    }.also { count ->
+                        if (count > 0) {
+                            recordStockAudit(
+                                caller,
+                                if (nextStatus == "discarded") "alerta" else "update",
+                                "estoque_recebimentos_itens",
+                                itemUuid,
+                                "Expiry batch marked $nextStatus"
+                            )
+                        }
                     }
                 }
                 if (updated == 0) {
