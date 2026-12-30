@@ -30,7 +30,8 @@ data class UserResponse(
     val email: String,
     val perfil: String,
     val ativo: Boolean,
-    val recebeGorjeta: Boolean = false
+    val recebeGorjeta: Boolean = false,
+    val acessoEstoque: Boolean = false
 )
 
 @Serializable
@@ -39,7 +40,8 @@ data class CreateUserRequest(
     val email: String,
     val senha: String,
     val perfil: String,
-    val recebeGorjeta: Boolean? = null
+    val recebeGorjeta: Boolean? = null,
+    val acessoEstoque: Boolean? = null
 )
 
 @Serializable
@@ -48,7 +50,8 @@ data class UpdateUserRequest(
     val email: String,
     val perfil: String,
     val ativo: Boolean,
-    val recebeGorjeta: Boolean? = null
+    val recebeGorjeta: Boolean? = null,
+    val acessoEstoque: Boolean? = null
 )
 
 @Serializable
@@ -96,13 +99,15 @@ fun Route.usuariosRoutes() {
                             .orderBy(Usuarios.nome)
                             .map { row ->
                                 val idStr = row[Usuarios.id].toString()
+                                val perfilRow = row[Usuarios.perfil]
                                 UserResponse(
                                     id = idStr,
                                     nome = row[Usuarios.nome],
                                     email = row[Usuarios.email] ?: "",
-                                    perfil = row[Usuarios.perfil],
+                                    perfil = perfilRow,
                                     ativo = row[Usuarios.ativo],
-                                    recebeGorjeta = idStr in tipParticipantIds
+                                    recebeGorjeta = idStr in tipParticipantIds,
+                                    acessoEstoque = (perfilRow == "admin" || perfilRow == "gerente" || row[Usuarios.acessoEstoque])
                                 )
                             }
                     }
@@ -141,13 +146,15 @@ fun Route.usuariosRoutes() {
                             .singleOrNull()
                             ?.let { row ->
                                 val idStr = row[Usuarios.id].toString()
+                                val perfilRow = row[Usuarios.perfil]
                                 UserResponse(
                                     id = idStr,
                                     nome = row[Usuarios.nome],
                                     email = row[Usuarios.email] ?: "",
-                                    perfil = row[Usuarios.perfil],
+                                    perfil = perfilRow,
                                     ativo = row[Usuarios.ativo],
-                                    recebeGorjeta = idStr in tipParticipantIds
+                                    recebeGorjeta = idStr in tipParticipantIds,
+                                    acessoEstoque = (perfilRow == "admin" || perfilRow == "gerente" || row[Usuarios.acessoEstoque])
                                 )
                             }
                     }
@@ -234,6 +241,10 @@ fun Route.usuariosRoutes() {
                     val userId = UUID.randomUUID()
                     val senhaHashValue = BCrypt.hashpw(request.senha, BCrypt.gensalt(10))
                     val now = Instant.now()
+                    val stockAccessFlag = when (request.perfil) {
+                        "admin", "gerente" -> true
+                        else -> request.acessoEstoque ?: false
+                    }
 
                     dbQuery {
                         Usuarios.insert {
@@ -244,6 +255,7 @@ fun Route.usuariosRoutes() {
                             it[perfil] = request.perfil
                             it[senhaHash] = senhaHashValue
                             it[ativo] = true
+                            it[acessoEstoque] = stockAccessFlag
                             it[createdAt] = now
                             it[updatedAt] = now
                         }
@@ -359,12 +371,18 @@ fun Route.usuariosRoutes() {
                         return@put
                     }
 
+                    val updatedStockAccess = when (request.perfil) {
+                        "admin", "gerente" -> true
+                        else -> request.acessoEstoque ?: target[Usuarios.acessoEstoque]
+                    }
+
                     dbQuery {
                         Usuarios.update({ (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }) {
                             it[nome] = request.nome.trim()
                             it[email] = emailNormalized
                             it[perfil] = request.perfil
                             it[ativo] = request.ativo
+                            it[acessoEstoque] = updatedStockAccess
                             it[updatedAt] = Instant.now()
                         }
                         if (request.perfil == "entregador") {

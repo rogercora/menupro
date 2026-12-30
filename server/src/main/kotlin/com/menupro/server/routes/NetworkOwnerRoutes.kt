@@ -502,7 +502,8 @@ fun Route.networkOwnerRoutes() {
                                 perfil = "admin",
                                 lojaId = targetLojaUuid.toString(),
                                 organizacaoId = orgUuid.toString(),
-                                isNetworkOwner = true
+                                isNetworkOwner = true,
+                                acessoEstoque = true
                             ),
                             message = "Filial selecionada com sucesso"
                         )

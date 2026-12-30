@@ -15,6 +15,7 @@ object Usuarios : UUIDTable("usuarios") {
     val senhaHash = varchar("senha_hash", 255).nullable()
     val telefone = varchar("telefone", 20).nullable()
     val ativo = bool("ativo").default(true)
+    val acessoEstoque = bool("acesso_estoque").default(false)
     val ultimoAcesso = timestamp("ultimo_acesso").nullable()
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
     val updatedAt = timestamp("updated_at").defaultExpression(CurrentTimestamp)

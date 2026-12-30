@@ -37,7 +37,8 @@ data class UserDto(
     val email: String = "",
     val perfil: String = "",
     val ativo: Boolean = true,
-    val recebeGorjeta: Boolean = false
+    val recebeGorjeta: Boolean = false,
+    val acessoEstoque: Boolean = false
 )
 
 data class UsersUiState(
@@ -74,7 +75,8 @@ class UsersViewModel @Inject constructor(
                             email = u.email,
                             perfil = u.perfil,
                             ativo = u.ativo,
-                            recebeGorjeta = u.recebeGorjeta
+                            recebeGorjeta = u.recebeGorjeta,
+                            acessoEstoque = u.acessoEstoque
                         )
                     } ?: emptyList()
                     _uiState.value = _uiState.value.copy(
@@ -112,13 +114,13 @@ class UsersViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(showEditDialog = false, selectedUser = null)
     }
     
-    fun createUser(nome: String, email: String, senha: String, perfil: String, recebeGorjeta: Boolean) {
-        timber.log.Timber.d("createUser called: nome=$nome, email=$email, perfil=$perfil, recebeGorjeta=$recebeGorjeta")
+    fun createUser(nome: String, email: String, senha: String, perfil: String, recebeGorjeta: Boolean, acessoEstoque: Boolean) {
+        timber.log.Timber.d("createUser called: nome=$nome, email=$email, perfil=$perfil, recebeGorjeta=$recebeGorjeta, acessoEstoque=$acessoEstoque")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
                 timber.log.Timber.d("Calling apiClient.createUser...")
-                val response = apiClient.createUser(nome, email, senha, perfil, recebeGorjeta)
+                val response = apiClient.createUser(nome, email, senha, perfil, recebeGorjeta, acessoEstoque)
                 timber.log.Timber.d("createUser response: success=${response.success}, message=${response.message}, error=${response.error}")
                 if (response.success) {
                     timber.log.Timber.d("User created successfully, hiding dialog and reloading")
@@ -135,13 +137,13 @@ class UsersViewModel @Inject constructor(
         }
     }
     
-    fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean, recebeGorjeta: Boolean) {
-        timber.log.Timber.d("updateUser called: id=$id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo, recebeGorjeta=$recebeGorjeta")
+    fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean, recebeGorjeta: Boolean, acessoEstoque: Boolean) {
+        timber.log.Timber.d("updateUser called: id=$id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo, recebeGorjeta=$recebeGorjeta, acessoEstoque=$acessoEstoque")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
                 timber.log.Timber.d("Calling apiClient.updateUser...")
-                val response = apiClient.updateUser(id, nome, email, perfil, ativo, recebeGorjeta)
+                val response = apiClient.updateUser(id, nome, email, perfil, ativo, recebeGorjeta, acessoEstoque)
                 timber.log.Timber.d("updateUser response: success=${response.success}, message=${response.message}, error=${response.error}")
                 if (response.success) {
                     timber.log.Timber.d("User updated successfully, hiding dialog and reloading")
@@ -288,8 +290,8 @@ fun UsersManagementScreen(
         AddUserDialog(
             isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideAddDialog() },
-            onConfirm = { nome, email, senha, perfil, recebeGorjeta ->
-                viewModel.createUser(nome, email, senha, perfil, recebeGorjeta)
+            onConfirm = { nome, email, senha, perfil, recebeGorjeta, acessoEstoque ->
+                viewModel.createUser(nome, email, senha, perfil, recebeGorjeta, acessoEstoque)
             }
         )
     }
@@ -300,8 +302,8 @@ fun UsersManagementScreen(
             user = uiState.selectedUser!!,
             isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideEditDialog() },
-            onConfirm = { nome, email, perfil, ativo, recebeGorjeta ->
-                viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo, recebeGorjeta)
+            onConfirm = { nome, email, perfil, ativo, recebeGorjeta, acessoEstoque ->
+                viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo, recebeGorjeta, acessoEstoque)
             }
         )
     }
@@ -368,6 +370,18 @@ private fun UserCard(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                    if (user.acessoEstoque || user.perfil == "admin" || user.perfil == "gerente") {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = t("ESTOQUE", "STOCK"),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF38BDF8),
+                            modifier = Modifier
+                                .background(Color(0xFF0284C7).copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                     if (!user.ativo) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
@@ -426,14 +440,16 @@ private fun UserCard(
 private fun AddUserDialog(
     isLoading: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (nome: String, email: String, senha: String, perfil: String, recebeGorjeta: Boolean) -> Unit
+    onConfirm: (nome: String, email: String, senha: String, perfil: String, recebeGorjeta: Boolean, acessoEstoque: Boolean) -> Unit
 ) {
     var nome by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var senha by remember { mutableStateOf("") }
     var perfil by remember { mutableStateOf("garcom") }
     var recebeGorjeta by remember { mutableStateOf(true) }
+    var acessoEstoque by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
+    val isStockAlwaysOn = perfil == "admin" || perfil == "gerente"
     
     val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa", "entregador")
     
@@ -510,6 +526,7 @@ private fun AddUserDialog(
                                 onClick = {
                                     perfil = p
                                     recebeGorjeta = (p == "garcom")
+                                    if (p == "admin" || p == "gerente") acessoEstoque = true
                                     expanded = false
                                 }
                             )
@@ -532,12 +549,28 @@ private fun AddUserDialog(
                         enabled = !isLoading
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(t("Acesso ao Estoque", "Stock access"), color = Color.White)
+                    Switch(
+                        checked = isStockAlwaysOn || acessoEstoque,
+                        onCheckedChange = { if (!isLoading && !isStockAlwaysOn) acessoEstoque = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFF0284C7)
+                        ),
+                        enabled = !isLoading && !isStockAlwaysOn
+                    )
+                }
             }
         },
         confirmButton = {
             val isStrongPassword = senha.length >= 8 && senha.any { it.isLetter() } && senha.any { it.isDigit() }
             Button(
-                onClick = { onConfirm(nome, email, senha, perfil, recebeGorjeta) },
+                onClick = { onConfirm(nome, email, senha, perfil, recebeGorjeta, isStockAlwaysOn || acessoEstoque) },
                 enabled = nome.isNotBlank() && email.isNotBlank() && isStrongPassword && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
@@ -566,14 +599,16 @@ private fun EditUserDialog(
     user: UserDto,
     isLoading: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (nome: String, email: String, perfil: String, ativo: Boolean, recebeGorjeta: Boolean) -> Unit
+    onConfirm: (nome: String, email: String, perfil: String, ativo: Boolean, recebeGorjeta: Boolean, acessoEstoque: Boolean) -> Unit
 ) {
     var nome by remember { mutableStateOf(user.nome) }
     var email by remember { mutableStateOf(user.email) }
     var perfil by remember { mutableStateOf(user.perfil) }
     var ativo by remember { mutableStateOf(user.ativo) }
     var recebeGorjeta by remember { mutableStateOf(user.recebeGorjeta) }
+    var acessoEstoque by remember { mutableStateOf(user.acessoEstoque) }
     var expanded by remember { mutableStateOf(false) }
+    val isStockAlwaysOn = perfil == "admin" || perfil == "gerente"
     
     val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa", "entregador")
     
@@ -668,11 +703,31 @@ private fun EditUserDialog(
                         )
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        if (isStockAlwaysOn) t("Estoque (sempre ativo)", "Stock (always on)")
+                        else t("Acesso ao Estoque", "Stock access"),
+                        color = Color.White
+                    )
+                    Switch(
+                        checked = isStockAlwaysOn || acessoEstoque,
+                        onCheckedChange = { if (!isLoading && !isStockAlwaysOn) acessoEstoque = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFF0284C7)
+                        ),
+                        enabled = !isLoading && !isStockAlwaysOn
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(nome, email, perfil, ativo, recebeGorjeta) },
+                onClick = { onConfirm(nome, email, perfil, ativo, recebeGorjeta, isStockAlwaysOn || acessoEstoque) },
                 enabled = nome.isNotBlank() && email.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {

@@ -391,7 +391,8 @@ class ApiClient @Inject constructor(
         email: String,
         senha: String,
         perfil: String,
-        recebeGorjeta: Boolean? = null
+        recebeGorjeta: Boolean? = null,
+        acessoEstoque: Boolean? = null
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Creating user: $nome, $email, $perfil")
@@ -404,7 +405,8 @@ class ApiClient @Inject constructor(
                         email = email,
                         senha = senha,
                         perfil = perfil,
-                        recebeGorjeta = recebeGorjeta
+                        recebeGorjeta = recebeGorjeta,
+                        acessoEstoque = acessoEstoque
                     )
                 )
             }
@@ -425,7 +427,8 @@ class ApiClient @Inject constructor(
         email: String,
         perfil: String,
         ativo: Boolean,
-        recebeGorjeta: Boolean? = null
+        recebeGorjeta: Boolean? = null,
+        acessoEstoque: Boolean? = null
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Updating user: $id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo")
@@ -434,7 +437,8 @@ class ApiClient @Inject constructor(
                 email = email,
                 perfil = perfil,
                 ativo = ativo,
-                recebeGorjeta = recebeGorjeta
+                recebeGorjeta = recebeGorjeta,
+                acessoEstoque = acessoEstoque
             )
             Timber.d("Request body: $requestBody")
             val response = client.put("$baseUrl/api/usuarios/$id") {
@@ -1953,7 +1957,8 @@ data class UserApi(
     val email: String,
     val perfil: String,
     val ativo: Boolean = true,
-    val recebeGorjeta: Boolean = false
+    val recebeGorjeta: Boolean = false,
+    val acessoEstoque: Boolean = false
 )
 
 @Serializable
@@ -2250,7 +2255,8 @@ data class CreateUserRequestBody(
     val email: String,
     val senha: String,
     val perfil: String,
-    val recebeGorjeta: Boolean? = null
+    val recebeGorjeta: Boolean? = null,
+    val acessoEstoque: Boolean? = null
 )
 
 @Serializable
@@ -2259,7 +2265,8 @@ data class UpdateUserRequestBody(
     val email: String,
     val perfil: String,
     val ativo: Boolean,
-    val recebeGorjeta: Boolean? = null
+    val recebeGorjeta: Boolean? = null,
+    val acessoEstoque: Boolean? = null
 )
 
 @Serializable

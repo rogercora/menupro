@@ -24,6 +24,7 @@ import { createCourierView } from './views/courier.js';
 import { createKitchenView } from './views/kitchen.js';
 import { createNetworkView } from './views/network.js';
 import { createReportsView } from './views/reports.js';
+import { createStockView } from './views/stock.js';
 
 const IOS_DISMISS_KEY = 'md_ios_install_dismissed';
 
@@ -74,19 +75,38 @@ function isModuleOn(key) {
   return Boolean(mods[key]);
 }
 
+function hasStockAccess(usuario) {
+  if (!usuario) return false;
+  if (!isModuleOn('estoque')) return false;
+  if (usuario.perfil === 'admin' || usuario.perfil === 'gerente') return true;
+  if (usuario.perfil === 'cliente_mesa' || usuario.perfil === 'super_admin' || usuario.perfil === 'admin_rede') return false;
+  return Boolean(usuario.acessoEstoque);
+}
+
 function getAvailableTabs(usuario) {
   if (!usuario) return [];
   const role = usuario.perfil;
   if (role === 'admin_rede') return [{ key: 'network', icon: '🏢', labelKey: 'netTitle' }];
-  if (role === 'entregador') return [{ key: 'courier', icon: '🛵', labelKey: 'tabCourier' }];
+  if (role === 'entregador') {
+    const tabs = [{ key: 'courier', icon: '🛵', labelKey: 'tabCourier' }];
+    if (hasStockAccess(usuario)) tabs.push({ key: 'stock', icon: '📦', labelKey: 'tabStock' });
+    return tabs;
+  }
   if (role === 'cheff' || role === 'garcom') {
-    return isModuleOn('cozinha') ? [{ key: 'kitchen', icon: '👨‍🍳', labelKey: 'tabKitchen' }] : [];
+    const tabs = [];
+    if (isModuleOn('cozinha')) tabs.push({ key: 'kitchen', icon: '👨‍🍳', labelKey: 'tabKitchen' });
+    if (hasStockAccess(usuario)) tabs.push({ key: 'stock', icon: '📦', labelKey: 'tabStock' });
+    return tabs;
+  }
+  if (role === 'caixa') {
+    return hasStockAccess(usuario) ? [{ key: 'stock', icon: '📦', labelKey: 'tabStock' }] : [];
   }
   if (role === 'admin' || role === 'gerente') {
     const tabs = [];
     if (isModuleOn('relatorios')) tabs.push({ key: 'reports', icon: '📊', labelKey: 'tabReports' });
     if (isModuleOn('cozinha')) tabs.push({ key: 'kitchen', icon: '👨‍🍳', labelKey: 'tabKitchen' });
     if (isModuleOn('delivery')) tabs.push({ key: 'courier', icon: '🛵', labelKey: 'tabCourier' });
+    if (hasStockAccess(usuario)) tabs.push({ key: 'stock', icon: '📦', labelKey: 'tabStock' });
     return tabs;
   }
   return [];
@@ -283,6 +303,13 @@ function createViewInstance(tabKey) {
       return createKitchenView({ toast });
     case 'reports':
       return createReportsView({
+        getCurrency,
+        toast,
+      });
+    case 'stock':
+      return createStockView({
+        getUser,
+        getSettings: () => state.settings,
         getCurrency,
         toast,
       });
@@ -659,7 +686,10 @@ async function boot() {
       await syncSettingsAndRefresh();
     }
     const tabs = getAvailableTabs(u);
-    state.activeTab = tabs[0]?.key || null;
+    const requestedTab = new URLSearchParams(window.location.search).get('tab');
+    state.activeTab = tabs.some((tb) => tb.key === requestedTab)
+      ? requestedTab
+      : tabs[0]?.key || null;
     startRealtime();
     renderShell(true);
   } else {

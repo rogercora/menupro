@@ -62,6 +62,7 @@ fun ManagerScreen(
     onNavigateToPrinter: () -> Unit = {},
     onNavigateToReports: () -> Unit,
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToStock: () -> Unit = {},
     onNavigateBack: (() -> Unit)? = null,
     onLogout: () -> Unit,
     viewModel: ManagerViewModel = hiltViewModel()
@@ -102,6 +103,7 @@ fun ManagerScreen(
         ManagerMenuItem(t("Segurança Kiosk", "Kiosk Security"), t("PIN e alertas", "PIN & alerts"), Icons.Default.Security, "kiosk", Color(0xFFF44336)),
         ManagerMenuItem(t("Impressora", "Printer"), t("Térmica ESC/POS", "Thermal ESC/POS"), Icons.Default.Print, "printer", Color(0xFF009688)),
         ManagerMenuItem(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
+        ManagerMenuItem(t("Estoque & Compras", "Stock & Purchasing"), t("Zonas, IA, entregas e POs", "Zones, AI, deliveries & POs"), Icons.Default.Inventory2, "stock", Color(0xFF0284C7)),
         ManagerMenuItem(t("Configurações", "Settings"), t("Idioma, moeda e loja", "Language, currency & store"), Icons.Default.Settings, "settings", Color(0xFF795548)),
     ).filter { item ->
         when (item.route) {
@@ -115,6 +117,7 @@ fun ManagerScreen(
             "kiosk" -> appLocale.isModuleEnabled("kiosk")
             "printer" -> appLocale.isModuleEnabled("impressora")
             "reports" -> appLocale.isModuleEnabled("relatorios")
+            "stock" -> appLocale.isModuleEnabled("estoque")
             else -> true
         }
     }
@@ -289,6 +292,7 @@ fun ManagerScreen(
                                     "kiosk" -> onNavigateToKiosk()
                                     "printer" -> onNavigateToPrinter()
                                     "reports" -> onNavigateToReports()
+                                    "stock" -> onNavigateToStock()
                                     "settings" -> onNavigateToSettings()
                                 }
                             }

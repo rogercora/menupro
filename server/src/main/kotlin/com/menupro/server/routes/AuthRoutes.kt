@@ -131,7 +131,8 @@ fun Route.authRoutes() {
                         perfil = userPerfil,
                         lojaId = lojaUuid.toString(),
                         organizacaoId = userOrgUuid?.toString(),
-                        isNetworkOwner = isNetworkOwner
+                        isNetworkOwner = isNetworkOwner,
+                        acessoEstoque = (userPerfil == "admin" || userPerfil == "gerente" || usuario[Usuarios.acessoEstoque])
                     )
                 )
             )
@@ -253,7 +254,8 @@ fun Route.authRoutes() {
                     perfil = effectivePerfil,
                     lojaId = lojaUuid.toString(),
                     organizacaoId = userOrgUuid?.toString(),
-                    isNetworkOwner = (dbPerfil == "admin_rede")
+                    isNetworkOwner = (dbPerfil == "admin_rede"),
+                    acessoEstoque = (effectivePerfil == "admin" || effectivePerfil == "gerente" || activeUser[Usuarios.acessoEstoque])
                 )
             }
 
@@ -361,7 +363,8 @@ fun Route.authRoutes() {
                         perfil = principal.getPerfil(),
                         lojaId = principal.getLojaId(),
                         organizacaoId = principal.getOrgId() ?: usuario[Usuarios.organizacaoId]?.toString(),
-                        isNetworkOwner = principal.isNetworkOwner() || usuario[Usuarios.perfil] == "admin_rede"
+                        isNetworkOwner = principal.isNetworkOwner() || usuario[Usuarios.perfil] == "admin_rede",
+                        acessoEstoque = (principal.getPerfil() == "admin" || principal.getPerfil() == "gerente" || usuario[Usuarios.acessoEstoque])
                     )
                 )
             )
@@ -505,12 +508,14 @@ fun Route.authRoutes() {
                             (Usuarios.perfil notInList listOf("super_admin", "admin_rede"))
                     }
                     .map { row ->
+                        val rowPerfil = row[Usuarios.perfil]
                         UsuarioDTO(
                             id = row[Usuarios.id].toString(),
                             nome = row[Usuarios.nome],
                             email = row[Usuarios.email],
-                            perfil = row[Usuarios.perfil],
-                            lojaId = row[Usuarios.lojaId].toString()
+                            perfil = rowPerfil,
+                            lojaId = row[Usuarios.lojaId].toString(),
+                            acessoEstoque = (rowPerfil == "admin" || rowPerfil == "gerente" || row[Usuarios.acessoEstoque])
                         )
                     }
             }

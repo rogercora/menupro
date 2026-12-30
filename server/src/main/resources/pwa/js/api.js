@@ -360,6 +360,171 @@ export async function getFullReport(periodo = 'hoje') {
   return res?.data || null;
 }
 
+// Stock, AI Vision, Goods Receiving, Expiry & Purchase Orders
+export async function getStockDashboard() {
+  const res = await apiRequest('/api/estoque/painel');
+  return res?.data || null;
+}
+
+export async function seedStarterStockZones() {
+  const res = await apiRequest('/api/estoque/zonas/iniciais', { method: 'POST' });
+  return res?.data || null;
+}
+
+export async function getStockZones() {
+  const res = await apiRequest('/api/estoque/zonas');
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function createStockZone(payload) {
+  const res = await apiRequest('/api/estoque/zonas', { method: 'POST', body: payload });
+  return res?.data || null;
+}
+
+export async function updateStockZone(id, payload) {
+  const res = await apiRequest(`/api/estoque/zonas/${encodeURIComponent(id)}`, { method: 'PUT', body: payload });
+  return res?.data || null;
+}
+
+export async function deleteStockZone(id) {
+  return apiRequest(`/api/estoque/zonas/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function getStockSuppliers() {
+  const res = await apiRequest('/api/estoque/fornecedores');
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function createStockSupplier(payload) {
+  const res = await apiRequest('/api/estoque/fornecedores', { method: 'POST', body: payload });
+  return res?.data || null;
+}
+
+export async function updateStockSupplier(id, payload) {
+  const res = await apiRequest(`/api/estoque/fornecedores/${encodeURIComponent(id)}`, { method: 'PUT', body: payload });
+  return res?.data || null;
+}
+
+export async function deleteStockSupplier(id) {
+  return apiRequest(`/api/estoque/fornecedores/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function getStockProducts(zoneId = null) {
+  const q = zoneId ? `?zonaId=${encodeURIComponent(zoneId)}` : '';
+  const res = await apiRequest(`/api/estoque/produtos${q}`);
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function createStockProduct(payload) {
+  const res = await apiRequest('/api/estoque/produtos', { method: 'POST', body: payload });
+  return res?.data || null;
+}
+
+export async function updateStockProduct(id, payload) {
+  const res = await apiRequest(`/api/estoque/produtos/${encodeURIComponent(id)}`, { method: 'PUT', body: payload });
+  return res?.data || null;
+}
+
+export async function deleteStockProduct(id) {
+  return apiRequest(`/api/estoque/produtos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function getStockTeam() {
+  const res = await apiRequest('/api/estoque/equipe');
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function toggleStockTeamAccess(userId, acessoEstoque) {
+  return apiRequest(`/api/estoque/equipe/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    body: { acessoEstoque: Boolean(acessoEstoque) },
+  });
+}
+
+export async function getStockCurrentSession(zoneId) {
+  const res = await apiRequest(`/api/estoque/zonas/${encodeURIComponent(zoneId)}/sessao-atual`);
+  return res?.data || null;
+}
+
+export async function startManualStockSession(zoneId) {
+  const res = await apiRequest('/api/estoque/sessoes/manual', {
+    method: 'POST',
+    body: { zoneId },
+  });
+  return res?.data || null;
+}
+
+export async function analyzeShelfPhotos(zoneId, photos, sessionId = null) {
+  const res = await apiRequest('/api/estoque/analisar-prateleira', {
+    method: 'POST',
+    body: { zoneId, sessionId, photos },
+  });
+  return res?.data || null;
+}
+
+export async function patchStockSession(sessionId, payload) {
+  return apiRequest(`/api/estoque/sessoes/${encodeURIComponent(sessionId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function getPurchaseOrders() {
+  const res = await apiRequest('/api/estoque/pedidos-compra');
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function generatePurchaseOrders() {
+  const res = await apiRequest('/api/estoque/pedidos-compra/gerar', { method: 'POST' });
+  return res?.data || null;
+}
+
+export async function updatePurchaseOrderStatus(id, status) {
+  return apiRequest(`/api/estoque/pedidos-compra/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    body: { status },
+  });
+}
+
+export async function deletePurchaseOrder(id) {
+  return apiRequest(`/api/estoque/pedidos-compra/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function downloadPurchaseOrdersCsv(poId = null) {
+  const session = loadSession();
+  const q = poId ? `?poId=${encodeURIComponent(poId)}` : '';
+  const res = await fetch(buildUrl(`/api/estoque/pedidos-compra/exportar-csv${q}`), {
+    method: 'GET',
+    headers: session?.token ? { Authorization: `Bearer ${session.token}` } : {},
+  });
+  if (!res.ok) {
+    throw new ApiError(`HTTP ${res.status}`, res.status);
+  }
+  return res.blob();
+}
+
+export async function getStockDeliveries() {
+  const res = await apiRequest('/api/estoque/recebimentos');
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function createStockDelivery(payload) {
+  const res = await apiRequest('/api/estoque/recebimentos', { method: 'POST', body: payload });
+  return res?.data || null;
+}
+
+export async function getStockExpiryBatches() {
+  const res = await apiRequest('/api/estoque/validades');
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function updateStockBatchStatus(itemId, statusLote) {
+  return apiRequest(`/api/estoque/validades/${encodeURIComponent(itemId)}`, {
+    method: 'PATCH',
+    body: { statusLote },
+  });
+}
+
 // Realtime WebSocket Client (ticket-based, never puts JWT in URL)
 export class RealtimeClient {
   constructor({ onEvent, onStatus } = {}) {

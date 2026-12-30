@@ -67,6 +67,7 @@ import com.menupro.mesadigital.ui.admin.CategoriesManagementScreen
 import com.menupro.mesadigital.ui.admin.FeedbackManagementScreen
 import com.menupro.mesadigital.ui.admin.OrdersManagementScreen
 import com.menupro.mesadigital.ui.admin.SettingsScreen
+import com.menupro.mesadigital.ui.admin.StockWebScreen
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.kioskColor
@@ -165,6 +166,7 @@ object Routes {
     const val ADMIN_LOYALTY = "admin/loyalty"
     const val ADMIN_REPORTS = "admin/reports"
     const val ADMIN_SETTINGS = "admin/settings"
+    const val ADMIN_STOCK = "admin/stock"
     const val ADMIN_KIOSK = "admin/kiosk"
     const val ADMIN_PRINTER = "admin/printer"
     const val ADMIN_MESA_PREVIEW = "admin/mesa_preview"
@@ -618,6 +620,7 @@ fun MesaDigitalNavHost(
                 onNavigateToDelivery = { navController.navigate(Routes.DELIVERY) },
                 onNavigateToCourierPreview = { navController.navigate(Routes.ADMIN_COURIER_PREVIEW) },
                 onNavigateToMesaPreview = { navController.navigate(Routes.ADMIN_MESA_PREVIEW) },
+                onNavigateToStock = { navController.navigate(Routes.ADMIN_STOCK) },
                 onNavigateToManager = { navController.navigate(Routes.MANAGER) },
                 onReturnToNetwork = {
                     navController.navigate(Routes.NETWORK_OWNER) {
@@ -915,6 +918,9 @@ fun MesaDigitalNavHost(
         composable(Routes.ADMIN_SETTINGS) {
             SettingsScreen(onNavigateBack = { navController.popBackStack() })
         }
+        composable(Routes.ADMIN_STOCK) {
+            StockWebScreen(onNavigateBack = { navController.popBackStack() })
+        }
         
         // Manager - operational view (different from Admin)
         composable(Routes.MANAGER) {
@@ -936,6 +942,7 @@ fun MesaDigitalNavHost(
                 onNavigateToPrinter = { navController.navigate(Routes.ADMIN_PRINTER) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
+                onNavigateToStock = { navController.navigate(Routes.ADMIN_STOCK) },
                 onNavigateBack = if (fromAdmin) { { navController.popBackStack() } } else null,
                 onLogout = performLogout
             )

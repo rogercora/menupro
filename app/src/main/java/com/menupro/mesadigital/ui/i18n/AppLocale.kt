@@ -31,7 +31,8 @@ val ALL_STORE_MODULES = listOf(
     "kiosk",
     "relatorios",
     "avaliacoes",
-    "impressora"
+    "impressora",
+    "estoque"
 )
 
 val DEFAULT_STORE_MODULES: Map<String, Boolean> = ALL_STORE_MODULES.associateWith { true }

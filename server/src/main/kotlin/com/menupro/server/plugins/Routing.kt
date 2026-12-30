@@ -5,6 +5,7 @@ import com.menupro.server.routes.caixaRoutes
 import com.menupro.server.routes.configuracoesRoutes
 import com.menupro.server.routes.cozinhaRoutes
 import com.menupro.server.routes.deliveryRoutes
+import com.menupro.server.routes.estoqueRoutes
 import com.menupro.server.routes.expedientesRoutes
 import com.menupro.server.routes.feedbackRoutes
 import com.menupro.server.routes.fidelidadeRoutes
@@ -63,5 +64,6 @@ fun Application.configureRouting() {
         fidelidadeRoutes()    // Programa de Fidelidade (cartão anônimo / telefone / e-mail)
         superAdminRoutes()    // Painel Super-Admin Multi-Tenant (organizações, lojas, módulos)
         networkOwnerRoutes()  // Painel do Dono de Rede Multi-Filial (dashboard consolidado + troca de filial)
+        estoqueRoutes()       // Módulo Estoque, IA Vision, Recebimento com Validade & Purchase Orders
     }
 }

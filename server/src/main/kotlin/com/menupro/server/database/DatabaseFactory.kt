@@ -566,13 +566,225 @@ object DatabaseFactory {
             }
             conn.commit()
 
+            // Step 11: Multi-tenant Stock, AI Vision Stocktake, Goods Receiving + Expiry Tracking & Purchase Orders
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS acesso_estoque BOOLEAN NOT NULL DEFAULT false")
+
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estoque_zonas (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        nome VARCHAR(120) NOT NULL,
+                        descricao TEXT,
+                        ordem INTEGER NOT NULL DEFAULT 0,
+                        ativo BOOLEAN NOT NULL DEFAULT true,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_estoque_zonas_loja ON estoque_zonas(loja_id, ordem)")
+
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estoque_fornecedores (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        nome VARCHAR(180) NOT NULL,
+                        email VARCHAR(255),
+                        telefone VARCHAR(40),
+                        prazo_dias INTEGER NOT NULL DEFAULT 1,
+                        observacoes TEXT,
+                        ativo BOOLEAN NOT NULL DEFAULT true,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_estoque_fornecedores_loja ON estoque_fornecedores(loja_id)")
+
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estoque_produtos (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        zona_id UUID NOT NULL REFERENCES estoque_zonas(id) ON DELETE RESTRICT,
+                        fornecedor_id UUID REFERENCES estoque_fornecedores(id) ON DELETE SET NULL,
+                        codigo_tag VARCHAR(12) NOT NULL,
+                        etiqueta_manuscrita BOOLEAN NOT NULL DEFAULT false,
+                        nome VARCHAR(255) NOT NULL,
+                        marca VARCHAR(120),
+                        categoria VARCHAR(60) NOT NULL DEFAULT 'other',
+                        dicas_visuais TEXT,
+                        unidade_contagem VARCHAR(40) NOT NULL DEFAULT 'unit',
+                        unidade_pedido VARCHAR(40) NOT NULL DEFAULT 'case',
+                        fator_conversao DECIMAL(12,3) NOT NULL DEFAULT 1,
+                        profundidade_prateleira INTEGER NOT NULL DEFAULT 1,
+                        permite_fracao_aberta BOOLEAN NOT NULL DEFAULT true,
+                        estoque_minimo DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        estoque_alvo DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        margem_seguranca DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        arredondar_pedido BOOLEAN NOT NULL DEFAULT true,
+                        custo_unitario DECIMAL(10,2) NOT NULL DEFAULT 0,
+                        estoque_atual DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        ativo BOOLEAN NOT NULL DEFAULT true,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_estoque_produtos_loja_tag
+                    ON estoque_produtos(loja_id, UPPER(codigo_tag))
+                    WHERE ativo = true
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_estoque_produtos_zona ON estoque_produtos(loja_id, zona_id)")
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_estoque_produtos_fornecedor ON estoque_produtos(fornecedor_id)")
+
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estoque_sessoes (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        zona_id UUID NOT NULL REFERENCES estoque_zonas(id) ON DELETE CASCADE,
+                        contado_por UUID NOT NULL REFERENCES usuarios(id) ON DELETE RESTRICT,
+                        contado_por_nome VARCHAR(255),
+                        status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                        ai_meta_json TEXT NOT NULL DEFAULT '{}',
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        completed_at TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_estoque_sessoes_zona ON estoque_sessoes(loja_id, zona_id, created_at DESC)")
+
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estoque_itens_sessao (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        sessao_id UUID NOT NULL REFERENCES estoque_sessoes(id) ON DELETE CASCADE,
+                        produto_id UUID NOT NULL REFERENCES estoque_produtos(id) ON DELETE CASCADE,
+                        ai_fechadas DECIMAL(12,3),
+                        ai_fracao_aberta DECIMAL(5,3),
+                        ai_ocultas_estimadas DECIMAL(12,3),
+                        ai_confianca DECIMAL(4,3),
+                        ai_alerta_oclusao BOOLEAN NOT NULL DEFAULT false,
+                        ai_caixa_aberta BOOLEAN NOT NULL DEFAULT false,
+                        ai_evidencia TEXT,
+                        ai_motivos_revisao TEXT NOT NULL DEFAULT '[]',
+                        final_fechadas DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        final_fracao_aberta DECIMAL(5,3) NOT NULL DEFAULT 0,
+                        ocultas_fundo DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        total_contado DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        revisado BOOLEAN NOT NULL DEFAULT false,
+                        qtd_pedido_sugerida DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        CONSTRAINT uq_estoque_itens_sessao UNIQUE (sessao_id, produto_id)
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_estoque_itens_sessao_prod ON estoque_itens_sessao(produto_id)")
+
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estoque_pedidos_compra (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        fornecedor_id UUID NOT NULL REFERENCES estoque_fornecedores(id) ON DELETE RESTRICT,
+                        status VARCHAR(30) NOT NULL DEFAULT 'draft',
+                        criado_por UUID NOT NULL REFERENCES usuarios(id) ON DELETE RESTRICT,
+                        criado_por_nome VARCHAR(255),
+                        aprovado_por UUID REFERENCES usuarios(id) ON DELETE SET NULL,
+                        aprovado_em TIMESTAMP,
+                        enviado_em TIMESTAMP,
+                        recebido_em TIMESTAMP,
+                        sessoes_origem_json TEXT NOT NULL DEFAULT '[]',
+                        total_estimado DECIMAL(12,2) NOT NULL DEFAULT 0,
+                        observacoes TEXT,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_estoque_po_loja_status ON estoque_pedidos_compra(loja_id, status, created_at DESC)")
+
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estoque_pedidos_compra_itens (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        pedido_compra_id UUID NOT NULL REFERENCES estoque_pedidos_compra(id) ON DELETE CASCADE,
+                        produto_id UUID NOT NULL REFERENCES estoque_produtos(id) ON DELETE RESTRICT,
+                        qtd_pedida DECIMAL(12,3) NOT NULL,
+                        qtd_recebida DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        unidade_pedido VARCHAR(40) NOT NULL,
+                        custo_unitario DECIMAL(10,2) NOT NULL DEFAULT 0,
+                        total_linha DECIMAL(12,2) NOT NULL DEFAULT 0,
+                        CONSTRAINT uq_estoque_po_itens UNIQUE (pedido_compra_id, produto_id)
+                    )
+                    """.trimIndent()
+                )
+
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estoque_recebimentos (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        fornecedor_id UUID NOT NULL REFERENCES estoque_fornecedores(id) ON DELETE RESTRICT,
+                        pedido_compra_id UUID REFERENCES estoque_pedidos_compra(id) ON DELETE SET NULL,
+                        recebido_por UUID NOT NULL REFERENCES usuarios(id) ON DELETE RESTRICT,
+                        recebido_por_nome VARCHAR(255),
+                        nota_entrega VARCHAR(120),
+                        temperatura_c DECIMAL(5,2),
+                        observacoes TEXT,
+                        recebido_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_estoque_rec_loja_data ON estoque_recebimentos(loja_id, recebido_em DESC)")
+
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estoque_recebimentos_itens (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        recebimento_id UUID NOT NULL REFERENCES estoque_recebimentos(id) ON DELETE CASCADE,
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        produto_id UUID NOT NULL REFERENCES estoque_produtos(id) ON DELETE RESTRICT,
+                        qtd_recebida_pedido DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        qtd_recebida_contagem DECIMAL(12,3) NOT NULL DEFAULT 0,
+                        unidade_usada VARCHAR(40) NOT NULL DEFAULT 'order',
+                        data_validade DATE,
+                        lote VARCHAR(80),
+                        condicao VARCHAR(20) NOT NULL DEFAULT 'ok',
+                        status_lote VARCHAR(20) NOT NULL DEFAULT 'active',
+                        observacoes TEXT,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_estoque_rec_itens_validade
+                    ON estoque_recebimentos_itens(loja_id, status_lote, data_validade)
+                    WHERE data_validade IS NOT NULL
+                    """.trimIndent()
+                )
+            }
+            conn.commit()
+
             val rlsTables = listOf(
                 "organizacoes", "lojas", "usuarios", "mesas", "clientes_mesa", "categorias", "produtos",
                 "variacoes", "opcoes_variacao", "pedidos", "itens_pedido", "fila_cozinha",
                 "pagamentos", "reservas", "gorjetas", "entregadores", "rotas_entrega",
                 "config_fidelidade", "pontos_cliente", "resgates_fidelidade",
                 "feedback_pedido", "alertas_seguranca", "auditoria",
-                "configuracoes_sistema", "expedientes", "clientes_delivery", "sessoes_refresh"
+                "configuracoes_sistema", "expedientes", "clientes_delivery", "sessoes_refresh",
+                "estoque_zonas", "estoque_fornecedores", "estoque_produtos",
+                "estoque_sessoes", "estoque_itens_sessao",
+                "estoque_pedidos_compra", "estoque_pedidos_compra_itens",
+                "estoque_recebimentos", "estoque_recebimentos_itens"
             )
             conn.createStatement().use { stmt ->
                 for (tableName in rlsTables) {

@@ -1,0 +1,156 @@
+package com.menupro.server
+
+import com.menupro.server.services.AiShelfItemRaw
+import com.menupro.server.services.AiShelfResult
+import com.menupro.server.services.EstoqueVisionService
+import com.menupro.server.services.ReconcileProductInput
+import com.menupro.server.services.canAccessStock
+import com.menupro.server.services.canManageStock
+import com.menupro.server.services.classifyExpiry
+import com.menupro.server.services.computeRestock
+import com.menupro.server.services.csvEscape
+import com.menupro.server.services.normalizeCodeTag
+import com.menupro.server.services.reconcileShelfReading
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class EstoqueLogicTest {
+
+    @Test
+    fun `computeRestock rounds up order units cleanly and avoids floating point over-rounding`() {
+        val exact = computeRestock(
+            targetStock = 12.0000000006,
+            safetyMargin = 0.0,
+            minStock = 4.0,
+            conversionFactor = 6.0,
+            roundUpOrder = true,
+            unitCost = 14.40,
+            totalCounted = 0.0
+        )
+        assertEquals(2.0, exact.orderQty)
+        assertEquals(28.80, exact.estimatedCost)
+        assertTrue(exact.belowMin)
+
+        val partial = computeRestock(
+            targetStock = 18.0,
+            safetyMargin = 2.0,
+            minStock = 6.0,
+            conversionFactor = 6.0,
+            roundUpOrder = true,
+            unitCost = 14.40,
+            totalCounted = 7.0
+        )
+        assertEquals(13.0, partial.neededCountUnits)
+        assertEquals(3.0, partial.orderQty)
+        assertEquals(43.20, partial.estimatedCost)
+        assertFalse(partial.belowMin)
+
+        val zeroNeed = computeRestock(
+            targetStock = 10.0,
+            safetyMargin = 2.0,
+            minStock = 4.0,
+            conversionFactor = 6.0,
+            roundUpOrder = true,
+            unitCost = 10.0,
+            totalCounted = 15.0
+        )
+        assertEquals(0.0, zeroNeed.neededCountUnits)
+        assertEquals(0.0, zeroNeed.orderQty)
+        assertEquals(0.0, zeroNeed.estimatedCost)
+    }
+
+    @Test
+    fun `reconcileShelfReading applies thresholds, flags occlusion, open box, missing code, and duplicates`() {
+        val products = listOf(
+            ReconcileProductInput("p1", "DA01", hasHandwrittenTag = false, allowOpenFraction = false),
+            ReconcileProductInput("p2", "CF01", hasHandwrittenTag = true, allowOpenFraction = true),
+            ReconcileProductInput("p3", "SY01", hasHandwrittenTag = false, allowOpenFraction = false)
+        )
+
+        val result = AiShelfResult(
+            items = listOf(
+                // Confirmed: >= 0.90 and no flags
+                AiShelfItemRaw("DA01", "printed_label", 4.0, false, 0.0, false, 0.0, 0.95, "4 sealed cartons"),
+                // Needs review: handwritten tag not read + open box + moderate confidence
+                AiShelfItemRaw("CF01", "shape_and_colour", 1.0, true, 0.5, false, 0.0, 0.87, "Looks like coffee box"),
+                // Duplicate reading with occlusion
+                AiShelfItemRaw("SY01", "printed_label", 2.0, false, 0.0, false, 0.0, 0.92, "2 bottles"),
+                AiShelfItemRaw("SY01", "printed_label", 2.0, false, 0.0, true, 1.0, 0.78, "1 behind"),
+                // Unknown code ignored
+                AiShelfItemRaw("ZZ99", "printed_label", 5.0, false, 0.0, false, 0.0, 0.99, "Extra")
+            ),
+            unmatchedTagsSeen = listOf("XX01"),
+            imageQualityIssues = emptyList()
+        )
+
+        val reconciled = reconcileShelfReading(result, products)
+        assertEquals(listOf("ZZ99"), reconciled.unknownCodes)
+
+        val r1 = reconciled.readings["p1"]!!
+        assertEquals("confirmed", r1.status)
+        assertTrue(r1.reasons.isEmpty())
+
+        val r2 = reconciled.readings["p2"]!!
+        assertEquals("needs_review", r2.status)
+        assertTrue("no_code_read" in r2.reasons)
+        assertTrue("open_box" in r2.reasons)
+        assertTrue("moderate_confidence" in r2.reasons)
+        assertEquals(0.5, r2.openFraction)
+
+        val r3 = reconciled.readings["p3"]!!
+        assertEquals("needs_review", r3.status)
+        assertTrue("duplicate_reading" in r3.reasons)
+        assertTrue("occlusion" in r3.reasons)
+    }
+
+    @Test
+    fun `classifyExpiry buckets dates properly relative to store today`() {
+        val today = LocalDate.of(2026, 12, 30)
+        assertEquals("none", classifyExpiry(null, today))
+        assertEquals("expired", classifyExpiry(today.minusDays(1), today))
+        assertEquals("expiring_soon", classifyExpiry(today, today))
+        assertEquals("expiring_soon", classifyExpiry(today.plusDays(3), today))
+        assertEquals("upcoming", classifyExpiry(today.plusDays(4), today))
+        assertEquals("upcoming", classifyExpiry(today.plusDays(14), today))
+        assertEquals("ok", classifyExpiry(today.plusDays(15), today))
+    }
+
+    @Test
+    fun `access permissions and code tag normalization behave safely`() {
+        assertTrue(canManageStock("admin"))
+        assertTrue(canManageStock("gerente"))
+        assertFalse(canManageStock("cheff"))
+
+        assertTrue(canAccessStock("admin", false))
+        assertTrue(canAccessStock("gerente", false))
+        assertTrue(canAccessStock("cheff", true))
+        assertFalse(canAccessStock("cheff", false))
+        assertFalse(canAccessStock("cliente_mesa", true))
+        assertFalse(canAccessStock("super_admin", true))
+
+        assertEquals("CF01", normalizeCodeTag("  cf01 "))
+        assertNull(normalizeCodeTag("A"))
+        assertNull(normalizeCodeTag("CF-01!"))
+    }
+
+    @Test
+    fun `gemini fallback chain contains only verified real model names and excludes invalid 3x IDs`() {
+        val models = EstoqueVisionService.GEMINI_FALLBACK_MODELS
+        assertEquals(
+            listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"),
+            models
+        )
+        assertTrue(models.none { it.startsWith("gemini-3") })
+    }
+
+    @Test
+    fun `csvEscape neutralizes formula injection`() {
+        assertEquals("'=SUM(A1:A2)", csvEscape("=SUM(A1:A2)"))
+        assertEquals("\"Milk, 1L\"", csvEscape("Milk, 1L"))
+    }
+}
+
