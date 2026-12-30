@@ -1,5 +1,7 @@
 package com.menupro.server
 
+import com.menupro.server.plugins.defaultUserModulesForRole
+import com.menupro.server.plugins.resolveUserModulesMap
 import com.menupro.server.services.AiShelfItemRaw
 import com.menupro.server.services.AiShelfResult
 import com.menupro.server.services.EstoqueVisionService
@@ -9,9 +11,13 @@ import com.menupro.server.services.canManageStock
 import com.menupro.server.services.classifyExpiry
 import com.menupro.server.services.computeRestock
 import com.menupro.server.services.csvEscape
+import com.menupro.server.services.filterZonesForUser
 import com.menupro.server.services.normalizeCodeTag
+import com.menupro.server.services.parseAllowedZoneIds
 import com.menupro.server.services.reconcileShelfReading
+import com.menupro.server.services.serializeAllowedZoneIds
 import java.time.LocalDate
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -151,6 +157,63 @@ class EstoqueLogicTest {
     fun `csvEscape neutralizes formula injection`() {
         assertEquals("'=SUM(A1:A2)", csvEscape("=SUM(A1:A2)"))
         assertEquals("\"Milk, 1L\"", csvEscape("Milk, 1L"))
+    }
+
+    @Test
+    fun `parse serialize and filterZonesForUser enforce strict whitelist for non-managers`() {
+        val zA = UUID.randomUUID().toString()
+        val zB = UUID.randomUUID().toString()
+        val zC = UUID.randomUUID().toString()
+        val allZones = listOf(zA, zB, zC)
+
+        // Serialization strips invalid tokens and collapses "*" cleanly
+        val rawValid = serializeAllowedZoneIds(listOf(zA, "not-a-uuid", zB, zA))
+        assertEquals(listOf(zA, zB), parseAllowedZoneIds(rawValid))
+
+        val rawAll = serializeAllowedZoneIds(listOf(zA, "*"))
+        assertEquals(listOf("*"), parseAllowedZoneIds(rawAll))
+        assertTrue(parseAllowedZoneIds("bad-json").isEmpty())
+
+        // Admin & Gerente always see all zones
+        assertEquals(allZones.toSet(), filterZonesForUser(allZones, "admin", false, emptyList()))
+        assertEquals(allZones.toSet(), filterZonesForUser(allZones, "gerente", false, emptyList()))
+
+        // Staff without stock access sees 0 zones even if list non-empty
+        assertTrue(filterZonesForUser(allZones, "cheff", false, listOf("*")).isEmpty())
+
+        // Staff with stock access but no assigned zones sees 0 zones (strict whitelist)
+        assertTrue(filterZonesForUser(allZones, "cheff", true, emptyList()).isEmpty())
+
+        // Staff assigned Zone A and Zone B only sees Zone A and Zone B
+        assertEquals(setOf(zA, zB), filterZonesForUser(allZones, "cheff", true, listOf(zA, zB)))
+
+        // Staff assigned "*" sees all zones
+        assertEquals(allZones.toSet(), filterZonesForUser(allZones, "garcom", true, listOf("*")))
+    }
+
+    @Test
+    fun `defaultUserModulesForRole and resolveUserModulesMap honor per-user overrides`() {
+        val cheffDefaults = defaultUserModulesForRole("cheff", acessoEstoque = false)
+        assertTrue(cheffDefaults["cozinha"] == true)
+        assertTrue(cheffDefaults["estoque"] == false)
+        assertTrue(cheffDefaults["relatorios"] == false)
+
+        val overridden = resolveUserModulesMap(
+            perfil = "cheff",
+            acessoEstoque = true,
+            rawJson = """{"cozinha":false,"relatorios":true}"""
+        )
+        assertEquals(false, overridden["cozinha"])
+        assertEquals(true, overridden["relatorios"])
+        assertEquals(true, overridden["estoque"])
+
+        // Admin always keeps all assignable modules enabled
+        val adminMods = resolveUserModulesMap(
+            perfil = "admin",
+            acessoEstoque = false,
+            rawJson = """{"cozinha":false,"estoque":false}"""
+        )
+        assertTrue(adminMods.values.all { it })
     }
 }
 

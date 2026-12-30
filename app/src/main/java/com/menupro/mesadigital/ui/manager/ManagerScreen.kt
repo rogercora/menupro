@@ -116,17 +116,18 @@ fun ManagerScreen(
         ManagerMenuItem(t("Configurações", "Settings"), t("Idioma, moeda e loja", "Language, currency & store"), Icons.Default.Settings, "settings", Color(0xFF795548)),
     ).filter { item ->
         when (item.route) {
-            "kitchen" -> appLocale.isModuleEnabled("cozinha")
-            "waiter", "tables" -> appLocale.isModuleEnabled("mesas")
-            "reservations" -> appLocale.isModuleEnabled("reservas")
-            "delivery" -> appLocale.isModuleEnabled("delivery")
+            "kitchen" -> appLocale.isUserModuleEnabled("cozinha")
+            "waiter", "tables" -> appLocale.isUserModuleEnabled("mesas")
+            "cashier", "transactions" -> appLocale.isUserModuleEnabled("caixa")
+            "reservations" -> appLocale.isUserModuleEnabled("reservas")
+            "delivery" -> appLocale.isUserModuleEnabled("delivery")
             "feedback" -> appLocale.isModuleEnabled("avaliacoes")
             "tips" -> appLocale.isModuleEnabled("gorjetas")
             "loyalty" -> appLocale.isModuleEnabled("fidelidade")
             "kiosk" -> appLocale.isModuleEnabled("kiosk")
             "printer" -> appLocale.isModuleEnabled("impressora")
-            "reports" -> appLocale.isModuleEnabled("relatorios")
-            "stock" -> appLocale.isModuleEnabled("estoque")
+            "reports" -> appLocale.isUserModuleEnabled("relatorios")
+            "stock" -> appLocale.isUserModuleEnabled("estoque")
             else -> true
         }
     }
@@ -227,7 +228,7 @@ fun ManagerScreen(
                     }
                 }
 
-                if (appLocale.isModuleEnabled("estoque") && stockDash != null && (stockBadgeCount != null || stockDash.restockNeededCount > 0)) {
+                if (appLocale.isUserModuleEnabled("estoque") && stockDash != null && (stockBadgeCount != null || stockDash.restockNeededCount > 0)) {
                     val expTotal = stockDash.expirySummary.expiredCount + stockDash.expirySummary.expiringSoonCount
                     Card(
                         modifier = Modifier

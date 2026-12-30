@@ -271,12 +271,14 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
 
     const zones = state.dashboard?.zones || [];
     if (!zones.length) {
+      const titleKey = isManager() ? 'stkNoZonesTitle' : 'stkRestrictedNoZonesTitle';
+      const bodyKey = isManager() ? 'stkNoZonesBody' : 'stkRestrictedNoZonesBody';
       return `
         ${alertBanner}
         <div class="empty-state">
           <div class="empty-icon">📦</div>
-          <h3>${escapeHtml(t('stkNoZonesTitle'))}</h3>
-          <p>${escapeHtml(t('stkNoZonesBody'))}</p>
+          <h3>${escapeHtml(t(titleKey))}</h3>
+          <p>${escapeHtml(t(bodyKey))}</p>
           ${
             isManager()
               ? `<button type="button" class="btn btn-primary mt-3" id="btn-seed-zones" ${state.busy ? 'disabled' : ''}>
@@ -1132,30 +1134,68 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
     }
 
     // Team access tab
+    const callerRole = getUser()?.perfil || '';
     return `
       ${subNav}
       <div class="stk-card">
         <h3 style="margin:0 0 4px;font-size:16px">${escapeHtml(t('stkTeamAccessTitle'))}</h3>
         <p class="muted text-xs" style="margin:0 0 12px">${escapeHtml(t('stkTeamAccessHint'))}</p>
         ${state.team
-          .map(
-            (m) => `
-            <div class="stk-switch-row">
-              <div>
-                <strong>${escapeHtml(m.nome)}</strong>
-                <div class="muted text-xs">${escapeHtml(formatRoleLabel(m.perfil))} · ${escapeHtml(m.email)}</div>
-                ${m.alwaysAllowed ? `<span class="stk-pill ok mt-2" style="margin-top:4px">${escapeHtml(t('stkAlwaysOn'))}</span>` : ''}
+          .map((m) => {
+            const lockedAdmin = callerRole === 'gerente' && m.perfil === 'admin';
+            const assignedZones = Array.isArray(m.estoqueZonasPermitidas) ? m.estoqueZonasPermitidas : [];
+            const hasAllZones = assignedZones.includes('*');
+            return `
+            <div style="padding:10px 0;border-bottom:1px solid var(--border-subtle)">
+              <div class="stk-switch-row" style="padding:0;border-bottom:none">
+                <div>
+                  <strong>${escapeHtml(m.nome)}</strong>
+                  <div class="muted text-xs">${escapeHtml(formatRoleLabel(m.perfil))} · ${escapeHtml(m.email)}</div>
+                  ${m.alwaysAllowed ? `<span class="stk-pill ok" style="margin-top:4px">${escapeHtml(t('stkAlwaysOn'))}</span>` : ''}
+                  ${lockedAdmin ? `<div class="muted text-xs" style="margin-top:4px">${escapeHtml(t('stkLockedAdmin'))}</div>` : ''}
+                </div>
+                <button
+                  type="button"
+                  class="stk-toggle ${m.acessoEstoque ? 'on' : ''}"
+                  data-team-toggle="${escapeHtml(m.id)}"
+                  data-team-next="${m.acessoEstoque ? '0' : '1'}"
+                  ${m.alwaysAllowed || lockedAdmin ? 'disabled' : ''}
+                  aria-label="${escapeHtml(m.nome)}"
+                ></button>
               </div>
-              <button
-                type="button"
-                class="stk-toggle ${m.acessoEstoque ? 'on' : ''}"
-                data-team-toggle="${escapeHtml(m.id)}"
-                data-team-next="${m.acessoEstoque ? '0' : '1'}"
-                ${m.alwaysAllowed ? 'disabled' : ''}
-                aria-label="${escapeHtml(m.nome)}"
-              ></button>
-            </div>`
-          )
+              ${
+                !m.alwaysAllowed && m.acessoEstoque && !lockedAdmin
+                  ? `
+                  <div style="margin-top:8px">
+                    <div class="muted text-xs" style="margin-bottom:6px">${escapeHtml(t('stkAllowedZonesHint'))}</div>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px">
+                      <button
+                        type="button"
+                        class="stk-chip-btn ${hasAllZones ? 'active' : ''}"
+                        data-team-zone-all="${escapeHtml(m.id)}"
+                      >${escapeHtml(t('stkAllZones'))}</button>
+                      ${state.zones
+                        .map((z) => {
+                          const zSelected = !hasAllZones && assignedZones.includes(z.id);
+                          return `<button
+                            type="button"
+                            class="stk-chip-btn ${zSelected ? 'active' : ''}"
+                            data-team-zone-item="${escapeHtml(m.id)}"
+                            data-zone-id="${escapeHtml(z.id)}"
+                          >${escapeHtml(z.nome)}</button>`;
+                        })
+                        .join('')}
+                    </div>
+                    ${
+                      !hasAllZones && assignedZones.length === 0
+                        ? `<div class="text-xs" style="margin-top:6px;color:#FBBF24">${escapeHtml(t('stkNoZonesAssignedHint'))}</div>`
+                        : ''
+                    }
+                  </div>`
+                  : ''
+              }
+            </div>`;
+          })
           .join('')}
       </div>
     `;
@@ -1760,8 +1800,52 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
       btn.addEventListener('click', async () => {
         const userId = btn.getAttribute('data-team-toggle');
         const next = btn.getAttribute('data-team-next') === '1';
+        const member = state.team.find((m) => m.id === userId);
         try {
-          await toggleStockTeamAccess(userId, next);
+          await toggleStockTeamAccess(userId, {
+            acessoEstoque: next,
+            estoqueZonasPermitidas: member?.estoqueZonasPermitidas || [],
+          });
+          await loadAllData();
+        } catch (err) {
+          toast(err?.message || t('networkError'), 'error');
+        }
+      });
+    });
+
+    root.querySelectorAll('[data-team-zone-all]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const userId = btn.getAttribute('data-team-zone-all');
+        const member = state.team.find((m) => m.id === userId);
+        const cur = Array.isArray(member?.estoqueZonasPermitidas) ? member.estoqueZonasPermitidas : [];
+        const nextZones = cur.includes('*') ? [] : ['*'];
+        try {
+          await toggleStockTeamAccess(userId, {
+            acessoEstoque: true,
+            estoqueZonasPermitidas: nextZones,
+          });
+          await loadAllData();
+        } catch (err) {
+          toast(err?.message || t('networkError'), 'error');
+        }
+      });
+    });
+
+    root.querySelectorAll('[data-team-zone-item]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const userId = btn.getAttribute('data-team-zone-item');
+        const zoneId = btn.getAttribute('data-zone-id');
+        const member = state.team.find((m) => m.id === userId);
+        const cur = Array.isArray(member?.estoqueZonasPermitidas) ? member.estoqueZonasPermitidas : [];
+        const explicit = cur.filter((id) => id !== '*');
+        const nextZones = explicit.includes(zoneId)
+          ? explicit.filter((id) => id !== zoneId)
+          : [...explicit, zoneId];
+        try {
+          await toggleStockTeamAccess(userId, {
+            acessoEstoque: true,
+            estoqueZonasPermitidas: nextZones,
+          });
           await loadAllData();
         } catch (err) {
           toast(err?.message || t('networkError'), 'error');

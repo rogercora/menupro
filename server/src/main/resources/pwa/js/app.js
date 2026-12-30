@@ -75,11 +75,26 @@ function isModuleOn(key) {
   return Boolean(mods[key]);
 }
 
+function hasUserModule(usuario, key) {
+  if (!usuario) return false;
+  if (!isModuleOn(key)) return false;
+  if (usuario.perfil === 'admin') return true;
+  const userMods = usuario.modulosPermitidos;
+  if (userMods && typeof userMods === 'object' && Object.prototype.hasOwnProperty.call(userMods, key)) {
+    return Boolean(userMods[key]);
+  }
+  return true;
+}
+
 function hasStockAccess(usuario) {
   if (!usuario) return false;
   if (!isModuleOn('estoque')) return false;
   if (usuario.perfil === 'admin' || usuario.perfil === 'gerente') return true;
   if (usuario.perfil === 'cliente_mesa' || usuario.perfil === 'super_admin' || usuario.perfil === 'admin_rede') return false;
+  const userMods = usuario.modulosPermitidos;
+  if (userMods && typeof userMods === 'object' && Object.prototype.hasOwnProperty.call(userMods, 'estoque')) {
+    return Boolean(userMods.estoque);
+  }
   return Boolean(usuario.acessoEstoque);
 }
 
@@ -87,29 +102,25 @@ function getAvailableTabs(usuario) {
   if (!usuario) return [];
   const role = usuario.perfil;
   if (role === 'admin_rede') return [{ key: 'network', icon: '🏢', labelKey: 'netTitle' }];
-  if (role === 'entregador') {
-    const tabs = [{ key: 'courier', icon: '🛵', labelKey: 'tabCourier' }];
-    if (hasStockAccess(usuario)) tabs.push({ key: 'stock', icon: '📦', labelKey: 'tabStock' });
-    return tabs;
+  if (role === 'cliente_mesa' || role === 'super_admin') return [];
+
+  const tabs = [];
+  if (
+    (role === 'admin' || role === 'gerente' || usuario?.modulosPermitidos?.relatorios === true) &&
+    hasUserModule(usuario, 'relatorios')
+  ) {
+    tabs.push({ key: 'reports', icon: '📊', labelKey: 'tabReports' });
   }
-  if (role === 'cheff' || role === 'garcom') {
-    const tabs = [];
-    if (isModuleOn('cozinha')) tabs.push({ key: 'kitchen', icon: '👨‍🍳', labelKey: 'tabKitchen' });
-    if (hasStockAccess(usuario)) tabs.push({ key: 'stock', icon: '📦', labelKey: 'tabStock' });
-    return tabs;
+  if (hasUserModule(usuario, 'cozinha')) {
+    tabs.push({ key: 'kitchen', icon: '👨‍🍳', labelKey: 'tabKitchen' });
   }
-  if (role === 'caixa') {
-    return hasStockAccess(usuario) ? [{ key: 'stock', icon: '📦', labelKey: 'tabStock' }] : [];
+  if (hasUserModule(usuario, 'delivery')) {
+    tabs.push({ key: 'courier', icon: '🛵', labelKey: 'tabCourier' });
   }
-  if (role === 'admin' || role === 'gerente') {
-    const tabs = [];
-    if (isModuleOn('relatorios')) tabs.push({ key: 'reports', icon: '📊', labelKey: 'tabReports' });
-    if (isModuleOn('cozinha')) tabs.push({ key: 'kitchen', icon: '👨‍🍳', labelKey: 'tabKitchen' });
-    if (isModuleOn('delivery')) tabs.push({ key: 'courier', icon: '🛵', labelKey: 'tabCourier' });
-    if (hasStockAccess(usuario)) tabs.push({ key: 'stock', icon: '📦', labelKey: 'tabStock' });
-    return tabs;
+  if (hasStockAccess(usuario)) {
+    tabs.push({ key: 'stock', icon: '📦', labelKey: 'tabStock' });
   }
-  return [];
+  return tabs;
 }
 
 function updateOfflineBanner() {

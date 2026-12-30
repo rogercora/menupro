@@ -392,7 +392,9 @@ class ApiClient @Inject constructor(
         senha: String,
         perfil: String,
         recebeGorjeta: Boolean? = null,
-        acessoEstoque: Boolean? = null
+        acessoEstoque: Boolean? = null,
+        modulosPermitidos: Map<String, Boolean>? = null,
+        estoqueZonasPermitidas: List<String>? = null
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Creating user: $nome, $email, $perfil")
@@ -406,7 +408,9 @@ class ApiClient @Inject constructor(
                         senha = senha,
                         perfil = perfil,
                         recebeGorjeta = recebeGorjeta,
-                        acessoEstoque = acessoEstoque
+                        acessoEstoque = acessoEstoque,
+                        modulosPermitidos = modulosPermitidos,
+                        estoqueZonasPermitidas = estoqueZonasPermitidas
                     )
                 )
             }
@@ -428,7 +432,9 @@ class ApiClient @Inject constructor(
         perfil: String,
         ativo: Boolean,
         recebeGorjeta: Boolean? = null,
-        acessoEstoque: Boolean? = null
+        acessoEstoque: Boolean? = null,
+        modulosPermitidos: Map<String, Boolean>? = null,
+        estoqueZonasPermitidas: List<String>? = null
     ): ApiResponse<Map<String, String>> {
         return try {
             Timber.d("Updating user: $id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo")
@@ -438,7 +444,9 @@ class ApiClient @Inject constructor(
                 perfil = perfil,
                 ativo = ativo,
                 recebeGorjeta = recebeGorjeta,
-                acessoEstoque = acessoEstoque
+                acessoEstoque = acessoEstoque,
+                modulosPermitidos = modulosPermitidos,
+                estoqueZonasPermitidas = estoqueZonasPermitidas
             )
             Timber.d("Request body: $requestBody")
             val response = client.put("$baseUrl/api/usuarios/$id") {
@@ -1986,11 +1994,15 @@ class ApiClient @Inject constructor(
         ApiResponse(success = false, error = e.message)
     }
 
-    suspend fun toggleStockTeamAccess(userId: String, acessoEstoque: Boolean): ApiResponse<Map<String, String>> = try {
+    suspend fun toggleStockTeamAccess(
+        userId: String,
+        acessoEstoque: Boolean,
+        estoqueZonasPermitidas: List<String>? = null
+    ): ApiResponse<Map<String, String>> = try {
         client.patch("$baseUrl/api/estoque/equipe/$userId") {
             contentType(ContentType.Application.Json)
             addAuthHeader()
-            setBody(ToggleStockTeamBody(acessoEstoque = acessoEstoque))
+            setBody(ToggleStockTeamBody(acessoEstoque = acessoEstoque, estoqueZonasPermitidas = estoqueZonasPermitidas))
         }.body()
     } catch (e: Exception) {
         ApiResponse(success = false, error = e.message)
@@ -2191,7 +2203,9 @@ data class UserApi(
     val perfil: String,
     val ativo: Boolean = true,
     val recebeGorjeta: Boolean = false,
-    val acessoEstoque: Boolean = false
+    val acessoEstoque: Boolean = false,
+    val modulosPermitidos: Map<String, Boolean> = emptyMap(),
+    val estoqueZonasPermitidas: List<String> = emptyList()
 )
 
 @Serializable
@@ -2489,7 +2503,9 @@ data class CreateUserRequestBody(
     val senha: String,
     val perfil: String,
     val recebeGorjeta: Boolean? = null,
-    val acessoEstoque: Boolean? = null
+    val acessoEstoque: Boolean? = null,
+    val modulosPermitidos: Map<String, Boolean>? = null,
+    val estoqueZonasPermitidas: List<String>? = null
 )
 
 @Serializable
@@ -2499,7 +2515,9 @@ data class UpdateUserRequestBody(
     val perfil: String,
     val ativo: Boolean,
     val recebeGorjeta: Boolean? = null,
-    val acessoEstoque: Boolean? = null
+    val acessoEstoque: Boolean? = null,
+    val modulosPermitidos: Map<String, Boolean>? = null,
+    val estoqueZonasPermitidas: List<String>? = null
 )
 
 @Serializable
@@ -3598,12 +3616,14 @@ data class StockTeamMemberApi(
     val email: String = "",
     val perfil: String = "",
     val acessoEstoque: Boolean = false,
-    val alwaysAllowed: Boolean = false
+    val alwaysAllowed: Boolean = false,
+    val estoqueZonasPermitidas: List<String> = emptyList()
 )
 
 @Serializable
 data class ToggleStockTeamBody(
-    val acessoEstoque: Boolean
+    val acessoEstoque: Boolean,
+    val estoqueZonasPermitidas: List<String>? = null
 )
 
 @Serializable

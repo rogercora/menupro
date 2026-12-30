@@ -434,10 +434,19 @@ export async function getStockTeam() {
   return Array.isArray(res?.data) ? res.data : [];
 }
 
-export async function toggleStockTeamAccess(userId, acessoEstoque) {
+export async function toggleStockTeamAccess(userId, payloadOrBool) {
+  const body =
+    typeof payloadOrBool === 'object' && payloadOrBool !== null
+      ? {
+          acessoEstoque: Boolean(payloadOrBool.acessoEstoque),
+          ...(Array.isArray(payloadOrBool.estoqueZonasPermitidas)
+            ? { estoqueZonasPermitidas: payloadOrBool.estoqueZonasPermitidas }
+            : {}),
+        }
+      : { acessoEstoque: Boolean(payloadOrBool) };
   return apiRequest(`/api/estoque/equipe/${encodeURIComponent(userId)}`, {
     method: 'PATCH',
-    body: { acessoEstoque: Boolean(acessoEstoque) },
+    body,
   });
 }
 

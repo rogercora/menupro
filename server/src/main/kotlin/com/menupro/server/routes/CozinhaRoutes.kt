@@ -10,7 +10,7 @@ import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getUserId
 import com.menupro.server.plugins.requireModule
-import com.menupro.server.plugins.requireRoles
+import com.menupro.server.plugins.requireModuleOrRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -60,7 +60,7 @@ fun Route.cozinhaRoutes() {
 
             // GET /api/cozinha/fila - SQL-filtered kitchen queue with batched item loading
             get("/fila") {
-                val principal = call.requireRoles("cheff", "garcom", "gerente", "admin") ?: return@get
+                val principal = call.requireModuleOrRoles("cozinha", "cheff", "garcom", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
 
                 try {
@@ -132,7 +132,7 @@ fun Route.cozinhaRoutes() {
 
             // PATCH /api/cozinha/{id}/status - Update order status & broadcast WS event
             patch("/{id}/status") {
-                val principal = call.requireRoles("cheff", "garcom", "gerente", "admin") ?: return@patch
+                val principal = call.requireModuleOrRoles("cozinha", "cheff", "garcom", "gerente", "admin") ?: return@patch
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
                 val userNome = principal.getNome()
@@ -263,7 +263,7 @@ fun Route.cozinhaRoutes() {
 
             // GET /api/cozinha/stats - SQL-filtered kitchen stats
             get("/stats") {
-                val principal = call.requireRoles("cheff", "garcom", "gerente", "admin") ?: return@get
+                val principal = call.requireModuleOrRoles("cozinha", "cheff", "garcom", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
 
                 try {

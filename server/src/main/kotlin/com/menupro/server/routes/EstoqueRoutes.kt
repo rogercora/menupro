@@ -14,11 +14,14 @@ import com.menupro.server.database.tables.EstoqueSessoes
 import com.menupro.server.database.tables.EstoqueZonas
 import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.models.ApiResponse
+import com.menupro.server.plugins.UserModuleCache
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
 import com.menupro.server.plugins.requireModule
+import com.menupro.server.plugins.resolveUserModulesMap
+import com.menupro.server.plugins.serializeUserModulesMap
 import com.menupro.server.services.EstoqueVisionService
 import com.menupro.server.services.ReconcileProductInput
 import com.menupro.server.services.STOCK_BATCH_STATUSES
@@ -33,8 +36,10 @@ import com.menupro.server.services.classifyExpiry
 import com.menupro.server.services.computeRestock
 import com.menupro.server.services.csvEscape
 import com.menupro.server.services.normalizeCodeTag
+import com.menupro.server.services.parseAllowedZoneIds
 import com.menupro.server.services.reconcileShelfReading
 import com.menupro.server.services.roundDouble
+import com.menupro.server.services.serializeAllowedZoneIds
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -66,8 +71,13 @@ private data class StockCaller(
     val lojaUuid: UUID,
     val perfil: String,
     val nome: String,
-    val canManage: Boolean
-)
+    val canManage: Boolean,
+    val unrestrictedZones: Boolean = canManage,
+    val allowedZoneUuids: Set<UUID> = emptySet()
+) {
+    fun canAccessZone(zoneId: UUID): Boolean =
+        canManage || unrestrictedZones || (zoneId in allowedZoneUuids)
+}
 
 private suspend fun ApplicationCall.requireStockAccess(): StockCaller? {
     val principal = principal<JWTPrincipal>() ?: run {
@@ -84,22 +94,44 @@ private suspend fun ApplicationCall.requireStockAccess(): StockCaller? {
     }
     val perfil = principal.getPerfil()
     if (canManageStock(perfil)) {
-        return StockCaller(userUuid, lojaUuid, perfil, principal.getNome(), canManage = true)
+        return StockCaller(userUuid, lojaUuid, perfil, principal.getNome(), canManage = true, unrestrictedZones = true)
     }
-    val dbAllowed = dbQuery {
+    val caller = dbQuery {
         val row = Usuarios.selectAll()
             .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) and (Usuarios.ativo eq true) }
-            .singleOrNull() ?: return@dbQuery false
-        canAccessStock(row[Usuarios.perfil], row[Usuarios.acessoEstoque])
+            .singleOrNull() ?: return@dbQuery null
+        val mods = resolveUserModulesMap(
+            perfil = row[Usuarios.perfil],
+            acessoEstoque = row[Usuarios.acessoEstoque],
+            rawJson = row[Usuarios.modulosPermitidos]
+        )
+        val allowed = (mods["estoque"] == true) || canAccessStock(row[Usuarios.perfil], row[Usuarios.acessoEstoque])
+        if (!allowed) return@dbQuery null
+        val tokens = parseAllowedZoneIds(row[Usuarios.estoqueZonasPermitidas])
+        val unrestricted = "*" in tokens
+        val zoneUuids = if (unrestricted) {
+            emptySet()
+        } else {
+            tokens.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }.toSet()
+        }
+        StockCaller(
+            userUuid = userUuid,
+            lojaUuid = lojaUuid,
+            perfil = row[Usuarios.perfil],
+            nome = principal.getNome(),
+            canManage = false,
+            unrestrictedZones = unrestricted,
+            allowedZoneUuids = zoneUuids
+        )
     }
-    if (!dbAllowed) {
+    if (caller == null) {
         respond(
             HttpStatusCode.Forbidden,
             ApiResponse<String>(success = false, error = "Stock access is not enabled for this user.")
         )
         return null
     }
-    return StockCaller(userUuid, lojaUuid, perfil, principal.getNome(), canManage = false)
+    return caller
 }
 
 private suspend fun ApplicationCall.requireStockManager(): StockCaller? {
@@ -263,12 +295,14 @@ data class StockTeamMemberDTO(
     val email: String,
     val perfil: String,
     val acessoEstoque: Boolean,
-    val alwaysAllowed: Boolean
+    val alwaysAllowed: Boolean,
+    val estoqueZonasPermitidas: List<String> = emptyList()
 )
 
 @Serializable
 data class ToggleStockTeamRequest(
-    val acessoEstoque: Boolean
+    val acessoEstoque: Boolean,
+    val estoqueZonasPermitidas: List<String>? = null
 )
 
 @Serializable
@@ -696,10 +730,14 @@ fun Route.estoqueRoutes() {
                             .where { (EstoqueZonas.lojaId eq caller.lojaUuid) and (EstoqueZonas.ativo eq true) }
                             .orderBy(EstoqueZonas.ordem to SortOrder.ASC, EstoqueZonas.nome to SortOrder.ASC)
                             .toList()
+                            .filter { caller.canAccessZone(it[EstoqueZonas.id].value) }
 
+                        val allowedZoneIds = zones.map { it[EstoqueZonas.id].value }.toSet()
                         val products = EstoqueProdutos.selectAll()
                             .where { (EstoqueProdutos.lojaId eq caller.lojaUuid) and (EstoqueProdutos.ativo eq true) }
                             .toList()
+                            .filter { it[EstoqueProdutos.zonaId] in allowedZoneIds }
+                        val allowedProdIds = products.map { it[EstoqueProdutos.id].value }.toSet()
 
                         val sessions = EstoqueSessoes.selectAll()
                             .where { EstoqueSessoes.lojaId eq caller.lojaUuid }
@@ -744,6 +782,8 @@ fun Route.estoqueRoutes() {
                                     (EstoqueRecebimentosItens.statusLote eq "active") and
                                     EstoqueRecebimentosItens.dataValidade.isNotNull()
                             }
+                            .toList()
+                            .filter { it[EstoqueRecebimentosItens.produtoId] in allowedProdIds }
                             .map { classifyExpiry(it[EstoqueRecebimentosItens.dataValidade], today) }
 
                         val openPoCount = EstoquePedidosCompra.selectAll()
@@ -931,6 +971,8 @@ fun Route.estoqueRoutes() {
                     EstoqueZonas.selectAll()
                         .where { (EstoqueZonas.lojaId eq caller.lojaUuid) and (EstoqueZonas.ativo eq true) }
                         .orderBy(EstoqueZonas.ordem to SortOrder.ASC, EstoqueZonas.nome to SortOrder.ASC)
+                        .toList()
+                        .filter { caller.canAccessZone(it[EstoqueZonas.id].value) }
                         .map { z ->
                             val zId = z[EstoqueZonas.id].value
                             StockZoneDTO(
@@ -1165,7 +1207,10 @@ fun Route.estoqueRoutes() {
                         if (zoneFilter != null) cond = cond and (EstoqueProdutos.zonaId eq zoneFilter)
                         cond
                     }
-                    query.orderBy(EstoqueProdutos.codigoTag to SortOrder.ASC).map { p ->
+                    query.orderBy(EstoqueProdutos.codigoTag to SortOrder.ASC)
+                        .toList()
+                        .filter { caller.canAccessZone(it[EstoqueProdutos.zonaId]) }
+                        .map { p ->
                         val zId = p[EstoqueProdutos.zonaId]
                         val sId = p[EstoqueProdutos.fornecedorId]
                         StockProductDTO(
@@ -1374,13 +1419,20 @@ fun Route.estoqueRoutes() {
                         .map { u ->
                             val role = u[Usuarios.perfil]
                             val always = canManageStock(role)
+                            val mods = resolveUserModulesMap(
+                                perfil = role,
+                                acessoEstoque = u[Usuarios.acessoEstoque],
+                                rawJson = u[Usuarios.modulosPermitidos]
+                            )
+                            val zones = if (always) listOf("*") else parseAllowedZoneIds(u[Usuarios.estoqueZonasPermitidas])
                             StockTeamMemberDTO(
                                 id = u[Usuarios.id].value.toString(),
                                 nome = u[Usuarios.nome],
                                 email = u[Usuarios.email] ?: "",
                                 perfil = role,
-                                acessoEstoque = always || u[Usuarios.acessoEstoque],
-                                alwaysAllowed = always
+                                acessoEstoque = always || (mods["estoque"] == true),
+                                alwaysAllowed = always,
+                                estoqueZonasPermitidas = zones
                             )
                         }
                 }
@@ -1393,29 +1445,52 @@ fun Route.estoqueRoutes() {
                     ?: return@patch call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid user ID"))
                 val req = runCatching { call.receive<ToggleStockTeamRequest>() }.getOrNull()
                     ?: return@patch call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid payload"))
-                val updated = dbQuery {
+                val outcome = dbQuery {
                     val target = Usuarios.selectAll()
                         .where { (Usuarios.id eq targetUuid) and (Usuarios.lojaId eq caller.lojaUuid) }
-                        .singleOrNull() ?: return@dbQuery 0
-                    val effective = if (canManageStock(target[Usuarios.perfil])) true else req.acessoEstoque
+                        .singleOrNull() ?: return@dbQuery HttpStatusCode.NotFound to "User not found"
+                    val targetRole = target[Usuarios.perfil]
+                    if (caller.perfil == "gerente" && targetRole == "admin") {
+                        return@dbQuery HttpStatusCode.Forbidden to "Managers cannot edit Admin permissions"
+                    }
+                    val effective = if (canManageStock(targetRole)) true else req.acessoEstoque
+                    val updatedZonesJson = when {
+                        canManageStock(targetRole) -> serializeAllowedZoneIds(listOf("*"))
+                        req.estoqueZonasPermitidas != null -> serializeAllowedZoneIds(req.estoqueZonasPermitidas)
+                        else -> target[Usuarios.estoqueZonasPermitidas]
+                    }
+                    val mergedModules = resolveUserModulesMap(
+                        perfil = targetRole,
+                        acessoEstoque = target[Usuarios.acessoEstoque],
+                        rawJson = target[Usuarios.modulosPermitidos]
+                    ).toMutableMap()
+                    mergedModules["estoque"] = effective
+
                     Usuarios.update({ (Usuarios.id eq targetUuid) and (Usuarios.lojaId eq caller.lojaUuid) }) {
                         it[acessoEstoque] = effective
+                        it[modulosPermitidos] = serializeUserModulesMap(mergedModules)
+                        it[estoqueZonasPermitidas] = updatedZonesJson
                         it[updatedAt] = Instant.now()
-                    }.also { count ->
-                        if (count > 0) {
-                            recordStockAudit(
-                                caller,
-                                "update",
-                                "estoque_equipe",
-                                targetUuid,
-                                "Stock access ${if (effective) "enabled" else "disabled"} for ${target[Usuarios.nome]}"
-                            )
-                        }
                     }
+                    val zonesList = parseAllowedZoneIds(updatedZonesJson)
+                    val zoneSummary = when {
+                        "*" in zonesList -> "all zones"
+                        zonesList.isEmpty() -> "0 zones"
+                        else -> "${zonesList.size} zone(s)"
+                    }
+                    recordStockAudit(
+                        caller,
+                        "update",
+                        "estoque_equipe",
+                        targetUuid,
+                        "Stock access ${if (effective) "enabled" else "disabled"} ($zoneSummary) for ${target[Usuarios.nome]}"
+                    )
+                    HttpStatusCode.OK to "OK"
                 }
-                if (updated == 0) {
-                    return@patch call.respond(HttpStatusCode.NotFound, ApiResponse<String>(success = false, error = "User not found"))
+                if (outcome.first != HttpStatusCode.OK) {
+                    return@patch call.respond(outcome.first, ApiResponse<String>(success = false, error = outcome.second))
                 }
+                UserModuleCache.invalidate(targetUuid)
                 call.respond(ApiResponse(success = true, data = mapOf("id" to targetUuid.toString())))
             }
 
@@ -1424,6 +1499,9 @@ fun Route.estoqueRoutes() {
                 val caller = call.requireStockAccess() ?: return@get
                 val zUuid = call.parameters["zoneId"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@get call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid zone ID"))
+                if (!caller.canAccessZone(zUuid)) {
+                    return@get call.respond(HttpStatusCode.Forbidden, ApiResponse<String>(success = false, error = "Zone access is restricted for this user."))
+                }
                 val detail = dbQuery {
                     val zone = EstoqueZonas.selectAll()
                         .where { (EstoqueZonas.id eq zUuid) and (EstoqueZonas.lojaId eq caller.lojaUuid) and (EstoqueZonas.ativo eq true) }
@@ -1457,6 +1535,9 @@ fun Route.estoqueRoutes() {
                     ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid payload"))
                 val zUuid = runCatching { UUID.fromString(req.zoneId) }.getOrNull()
                     ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid zone ID"))
+                if (!caller.canAccessZone(zUuid)) {
+                    return@post call.respond(HttpStatusCode.Forbidden, ApiResponse<StockSessionDetailDTO>(success = false, error = "Zone access is restricted for this user."))
+                }
 
                 val detail = dbQuery {
                     val zone = EstoqueZonas.selectAll()
@@ -1561,6 +1642,9 @@ fun Route.estoqueRoutes() {
                     ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<StockSessionDetailDTO>(success = false, error = "Invalid payload"))
                 val zUuid = runCatching { UUID.fromString(req.zoneId) }.getOrNull()
                     ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<StockSessionDetailDTO>(success = false, error = "Invalid zone ID"))
+                if (!caller.canAccessZone(zUuid)) {
+                    return@post call.respond(HttpStatusCode.Forbidden, ApiResponse<StockSessionDetailDTO>(success = false, error = "Zone access is restricted for this user."))
+                }
                 val requestedSessUuid = req.sessionId?.takeIf { it.isNotBlank() }?.let { runCatching { UUID.fromString(it) }.getOrNull() }
 
                 val (zoneName, products) = dbQuery {
@@ -1773,6 +1857,9 @@ fun Route.estoqueRoutes() {
                     val sess = EstoqueSessoes.selectAll()
                         .where { (EstoqueSessoes.id eq sessUuid) and (EstoqueSessoes.lojaId eq caller.lojaUuid) }
                         .singleOrNull() ?: return@dbQuery HttpStatusCode.NotFound to "Session not found"
+                    if (!caller.canAccessZone(sess[EstoqueSessoes.zonaId])) {
+                        return@dbQuery HttpStatusCode.Forbidden to "Zone access is restricted for this user."
+                    }
                     if (sess[EstoqueSessoes.status] == "completed") {
                         return@dbQuery HttpStatusCode.Conflict to "This stocktake is already completed."
                     }
@@ -1864,6 +1951,8 @@ fun Route.estoqueRoutes() {
                         .associateBy { it[EstoqueFornecedores.id].value }
                     val products = EstoqueProdutos.selectAll()
                         .where { EstoqueProdutos.lojaId eq caller.lojaUuid }
+                        .toList()
+                        .filter { caller.canAccessZone(it[EstoqueProdutos.zonaId]) }
                         .associateBy { it[EstoqueProdutos.id].value }
                     val orders = EstoquePedidosCompra.selectAll()
                         .where { EstoquePedidosCompra.lojaId eq caller.lojaUuid }
@@ -1878,7 +1967,7 @@ fun Route.estoqueRoutes() {
                     }
                     val linesByPo = allLines.groupBy { it[EstoquePedidosCompraItens.pedidoCompraId] }
 
-                    orders.map { po ->
+                    orders.mapNotNull { po ->
                         val poId = po[EstoquePedidosCompra.id].value
                         val sup = suppliers[po[EstoquePedidosCompra.fornecedorId]]
                         val lines = (linesByPo[poId] ?: emptyList()).mapNotNull { l ->
@@ -1897,6 +1986,9 @@ fun Route.estoqueRoutes() {
                                 totalLinha = l[EstoquePedidosCompraItens.totalLinha].toCleanDouble(2)
                             )
                         }.sortedBy { it.codigoTag }
+                        if (!caller.canManage && !caller.unrestrictedZones && lines.isEmpty()) {
+                            return@mapNotNull null
+                        }
 
                         PurchaseOrderDTO(
                             id = poId.toString(),
@@ -1935,6 +2027,8 @@ fun Route.estoqueRoutes() {
                 val outcome = dbQuery {
                     val products = EstoqueProdutos.selectAll()
                         .where { (EstoqueProdutos.lojaId eq caller.lojaUuid) and (EstoqueProdutos.ativo eq true) }
+                        .toList()
+                        .filter { caller.canAccessZone(it[EstoqueProdutos.zonaId]) }
                         .associateBy { it[EstoqueProdutos.id].value }
 
                     data class PoDraftLine(
@@ -2153,6 +2247,8 @@ fun Route.estoqueRoutes() {
                         .associate { it[EstoqueFornecedores.id].value to it[EstoqueFornecedores.nome] }
                     val products = EstoqueProdutos.selectAll()
                         .where { EstoqueProdutos.lojaId eq caller.lojaUuid }
+                        .toList()
+                        .filter { caller.canAccessZone(it[EstoqueProdutos.zonaId]) }
                         .associateBy { it[EstoqueProdutos.id].value }
                     val orders = EstoquePedidosCompra.selectAll().where {
                         var cond = EstoquePedidosCompra.lojaId eq caller.lojaUuid
@@ -2173,15 +2269,15 @@ fun Route.estoqueRoutes() {
                             val poId = po[EstoquePedidosCompra.id].value
                             val supName = suppliers[po[EstoquePedidosCompra.fornecedorId]] ?: ""
                             for (l in linesByPo[poId] ?: emptyList()) {
-                                val p = products[l[EstoquePedidosCompraItens.produtoId]]
+                                val p = products[l[EstoquePedidosCompraItens.produtoId]] ?: continue
                                 appendLine(
                                     listOf(
                                         poId.toString().take(8),
                                         po[EstoquePedidosCompra.status],
                                         po[EstoquePedidosCompra.createdAt].toString(),
                                         supName,
-                                        p?.get(EstoqueProdutos.codigoTag) ?: "",
-                                        p?.get(EstoqueProdutos.nome) ?: "",
+                                        p[EstoqueProdutos.codigoTag],
+                                        p[EstoqueProdutos.nome],
                                         l[EstoquePedidosCompraItens.qtdPedida].toCleanDouble(3),
                                         l[EstoquePedidosCompraItens.qtdRecebida].toCleanDouble(3),
                                         l[EstoquePedidosCompraItens.unidadePedido],
@@ -2206,6 +2302,8 @@ fun Route.estoqueRoutes() {
                         .associate { it[EstoqueFornecedores.id].value to it[EstoqueFornecedores.nome] }
                     val products = EstoqueProdutos.selectAll()
                         .where { EstoqueProdutos.lojaId eq caller.lojaUuid }
+                        .toList()
+                        .filter { caller.canAccessZone(it[EstoqueProdutos.zonaId]) }
                         .associateBy { it[EstoqueProdutos.id].value }
                     val deliveries = EstoqueRecebimentos.selectAll()
                         .where { EstoqueRecebimentos.lojaId eq caller.lojaUuid }
@@ -2220,7 +2318,7 @@ fun Route.estoqueRoutes() {
                     }
                     val linesByRec = allLines.groupBy { it[EstoqueRecebimentosItens.recebimentoId] }
 
-                    deliveries.map { rec ->
+                    deliveries.mapNotNull { rec ->
                         val recId = rec[EstoqueRecebimentos.id].value
                         val lines = (linesByRec[recId] ?: emptyList()).mapNotNull { l ->
                             val p = products[l[EstoqueRecebimentosItens.produtoId]] ?: return@mapNotNull null
@@ -2240,6 +2338,9 @@ fun Route.estoqueRoutes() {
                                 statusLote = l[EstoqueRecebimentosItens.statusLote],
                                 observacoes = l[EstoqueRecebimentosItens.observacoes]
                             )
+                        }
+                        if (!caller.canManage && !caller.unrestrictedZones && lines.isEmpty()) {
+                            return@mapNotNull null
                         }
                         DeliveryDTO(
                             id = recId.toString(),
@@ -2279,6 +2380,14 @@ fun Route.estoqueRoutes() {
                     val prodMap = EstoqueProdutos.selectAll()
                         .where { EstoqueProdutos.lojaId eq caller.lojaUuid }
                         .associateBy { it[EstoqueProdutos.id].value }
+
+                    for (item in validItems) {
+                        val pUuid = runCatching { UUID.fromString(item.produtoId) }.getOrNull() ?: continue
+                        val pRow = prodMap[pUuid] ?: continue
+                        if (!caller.canAccessZone(pRow[EstoqueProdutos.zonaId])) {
+                            return@dbQuery HttpStatusCode.Forbidden to "Zone access is restricted for product ${pRow[EstoqueProdutos.nome]}"
+                        }
+                    }
 
                     val now = Instant.now()
                     val recId = UUID.randomUUID()
@@ -2385,6 +2494,8 @@ fun Route.estoqueRoutes() {
                 val list = dbQuery {
                     val products = EstoqueProdutos.selectAll()
                         .where { EstoqueProdutos.lojaId eq caller.lojaUuid }
+                        .toList()
+                        .filter { caller.canAccessZone(it[EstoqueProdutos.zonaId]) }
                         .associateBy { it[EstoqueProdutos.id].value }
                     val zoneNames = EstoqueZonas.selectAll()
                         .where { EstoqueZonas.lojaId eq caller.lojaUuid }
@@ -2441,7 +2552,16 @@ fun Route.estoqueRoutes() {
                 if (nextStatus !in STOCK_BATCH_STATUSES) {
                     return@patch call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid batch status"))
                 }
-                val updated = dbQuery {
+                val outcome = dbQuery {
+                    val batchRow = EstoqueRecebimentosItens.selectAll()
+                        .where { (EstoqueRecebimentosItens.id eq itemUuid) and (EstoqueRecebimentosItens.lojaId eq caller.lojaUuid) }
+                        .singleOrNull() ?: return@dbQuery HttpStatusCode.NotFound to "Batch not found"
+                    val prodRow = EstoqueProdutos.selectAll()
+                        .where { (EstoqueProdutos.id eq batchRow[EstoqueRecebimentosItens.produtoId]) and (EstoqueProdutos.lojaId eq caller.lojaUuid) }
+                        .singleOrNull()
+                    if (prodRow != null && !caller.canAccessZone(prodRow[EstoqueProdutos.zonaId])) {
+                        return@dbQuery HttpStatusCode.Forbidden to "Zone access is restricted for this user."
+                    }
                     EstoqueRecebimentosItens.update({
                         (EstoqueRecebimentosItens.id eq itemUuid) and (EstoqueRecebimentosItens.lojaId eq caller.lojaUuid)
                     }) {
@@ -2457,9 +2577,10 @@ fun Route.estoqueRoutes() {
                             )
                         }
                     }
+                    HttpStatusCode.OK to "OK"
                 }
-                if (updated == 0) {
-                    return@patch call.respond(HttpStatusCode.NotFound, ApiResponse<String>(success = false, error = "Batch not found"))
+                if (outcome.first != HttpStatusCode.OK) {
+                    return@patch call.respond(outcome.first, ApiResponse<String>(success = false, error = outcome.second))
                 }
                 call.respond(ApiResponse(success = true, data = mapOf("id" to itemUuid.toString(), "statusLote" to nextStatus)))
             }

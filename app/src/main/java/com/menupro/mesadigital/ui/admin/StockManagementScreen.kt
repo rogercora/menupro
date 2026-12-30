@@ -10,9 +10,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -40,6 +42,7 @@ import com.menupro.mesadigital.network.StockRestockNeedApi
 import com.menupro.mesadigital.network.StockSessionItemApi
 import com.menupro.mesadigital.network.StockSupplierApi
 import com.menupro.mesadigital.network.StockZoneApi
+import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
 import kotlin.math.ceil
@@ -226,7 +229,7 @@ fun StockManagementScreen(
                     onAddProduct = { editingProduct = null; showProductDialog = true },
                     onEditProduct = { editingProduct = it; showProductDialog = true },
                     onDeleteProduct = { viewModel.deleteProduct(it) },
-                    onToggleTeam = { uid, en -> viewModel.toggleTeamAccess(uid, en) }
+                    onToggleTeam = { uid, en, zones -> viewModel.toggleTeamAccess(uid, en, zones) }
                 )
             }
         }
@@ -819,7 +822,7 @@ private fun SetupAndTeamTab(
     onAddProduct: () -> Unit,
     onEditProduct: (StockProductApi) -> Unit,
     onDeleteProduct: (String) -> Unit,
-    onToggleTeam: (String, Boolean) -> Unit
+    onToggleTeam: (String, Boolean, List<String>?) -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -919,31 +922,85 @@ private fun SetupAndTeamTab(
                     }
                 }
                 else -> {
+                    val callerPerfil = AppLocaleManager.current.userPerfil
                     item {
                         Text(
                             t(
-                                "Admin e Gerente sempre têm acesso total. Ative abaixo quais funcionários podem contar estoque e registrar entregas.",
-                                "Admins and Managers always have full access. Toggle below which staff can count stock and receive deliveries."
+                                "Admin e Gerente sempre têm acesso total. Ative abaixo quais funcionários podem contar estoque e escolha suas zonas permitidas.",
+                                "Admins and Managers always have full access. Enable staff below and select their allowed stock zones."
                             ),
                             color = Color.LightGray,
                             fontSize = 13.sp
                         )
                     }
                     items(uiState.team, key = { it.id }) { member ->
+                        val isLockedAdmin = callerPerfil == "gerente" && member.perfil == "admin"
+                        val hasAllZones = "*" in member.estoqueZonasPermitidas
                         Card(colors = CardDefaults.cardColors(containerColor = CardBg)) {
-                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(member.nome, color = Color.White, fontWeight = FontWeight.Bold)
-                                    Text("${getPerfilLabel(member.perfil)} · ${member.email}", color = Color.LightGray, fontSize = 12.sp)
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(member.nome, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("${getPerfilLabel(member.perfil)} · ${member.email}", color = Color.LightGray, fontSize = 12.sp)
+                                    }
+                                    if (member.alwaysAllowed) {
+                                        StatusPill(label = t("SEMPRE ATIVO", "ALWAYS ON"), color = AccentEmerald)
+                                    } else {
+                                        Switch(
+                                            checked = member.acessoEstoque,
+                                            enabled = !isLockedAdmin,
+                                            onCheckedChange = {
+                                                onToggleTeam(member.id, it, member.estoqueZonasPermitidas)
+                                            },
+                                            colors = SwitchDefaults.colors(checkedTrackColor = AccentSky)
+                                        )
+                                    }
                                 }
-                                if (member.alwaysAllowed) {
-                                    StatusPill(label = t("SEMPRE ATIVO", "ALWAYS ON"), color = AccentEmerald)
-                                } else {
-                                    Switch(
-                                        checked = member.acessoEstoque,
-                                        onCheckedChange = { onToggleTeam(member.id, it) },
-                                        colors = SwitchDefaults.colors(checkedTrackColor = AccentSky)
+                                if (isLockedAdmin) {
+                                    Text(
+                                        t("Apenas Admin altera permissões de Admin", "Only Admin can edit another Admin"),
+                                        color = Color.Gray,
+                                        fontSize = 11.sp
                                     )
+                                } else if (!member.alwaysAllowed && member.acessoEstoque) {
+                                    Text(
+                                        t("Zonas permitidas:", "Allowed zones:"),
+                                        color = Color.LightGray,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Row(
+                                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = hasAllZones,
+                                            onClick = {
+                                                val next = if (hasAllZones) emptyList() else listOf("*")
+                                                onToggleTeam(member.id, true, next)
+                                            },
+                                            label = { Text(t("Todas as Zonas", "All Zones")) }
+                                        )
+                                        uiState.zones.forEach { z ->
+                                            val zSelected = !hasAllZones && z.id in member.estoqueZonasPermitidas
+                                            FilterChip(
+                                                selected = zSelected,
+                                                onClick = {
+                                                    val explicit = member.estoqueZonasPermitidas.filter { it != "*" }
+                                                    val next = if (z.id in explicit) explicit - z.id else explicit + z.id
+                                                    onToggleTeam(member.id, true, next)
+                                                },
+                                                label = { Text(z.nome) }
+                                            )
+                                        }
+                                    }
+                                    if (!hasAllZones && member.estoqueZonasPermitidas.isEmpty()) {
+                                        Text(
+                                            t("Nenhuma zona selecionada (o usuário verá 0 zonas)", "No zones selected (user sees 0 zones)"),
+                                            color = AccentAmber,
+                                            fontSize = 11.sp
+                                        )
+                                    }
                                 }
                             }
                         }

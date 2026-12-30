@@ -467,9 +467,9 @@ class StockManagementViewModel @Inject constructor(
         }
     }
 
-    fun toggleTeamAccess(userId: String, enabled: Boolean) {
+    fun toggleTeamAccess(userId: String, enabled: Boolean, zonas: List<String>? = null) {
         runAction {
-            val resp = apiClient.toggleStockTeamAccess(userId, enabled)
+            val resp = apiClient.toggleStockTeamAccess(userId, enabled, zonas)
             if (resp.success) loadAll()
             else _uiState.value = _uiState.value.copy(error = resp.error ?: resp.message)
         }

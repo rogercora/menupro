@@ -16,7 +16,7 @@ import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.models.ApiResponse
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.requireModule
-import com.menupro.server.plugins.requireRoles
+import com.menupro.server.plugins.requireModuleOrRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -217,7 +217,7 @@ fun Route.relatoriosRoutes() {
             // GET /api/relatorios/completo?periodo=hoje|7d|30d|mes_anterior|todos
             // Strictly restricted to admin and gerente
             get("/completo") {
-                val principal = call.requireRoles("admin", "gerente") ?: return@get
+                val principal = call.requireModuleOrRoles("relatorios", "admin", "gerente") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val periodoRaw = call.request.queryParameters["periodo"]?.trim()?.lowercase() ?: "hoje"
                 val periodo = when (periodoRaw) {

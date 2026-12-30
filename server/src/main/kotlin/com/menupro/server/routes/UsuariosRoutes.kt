@@ -6,10 +6,15 @@ import com.menupro.server.database.tables.SessoesRefresh
 import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.plugins.STORE_MANAGED_PERFIS
 import com.menupro.server.plugins.SessionSecurityGuard
+import com.menupro.server.plugins.UserModuleCache
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.requireRoles
+import com.menupro.server.plugins.resolveUserModulesMap
+import com.menupro.server.plugins.serializeUserModulesMap
 import com.menupro.server.plugins.validatePasswordStrength
+import com.menupro.server.services.parseAllowedZoneIds
+import com.menupro.server.services.serializeAllowedZoneIds
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -31,7 +36,9 @@ data class UserResponse(
     val perfil: String,
     val ativo: Boolean,
     val recebeGorjeta: Boolean = false,
-    val acessoEstoque: Boolean = false
+    val acessoEstoque: Boolean = false,
+    val modulosPermitidos: Map<String, Boolean> = emptyMap(),
+    val estoqueZonasPermitidas: List<String> = emptyList()
 )
 
 @Serializable
@@ -41,7 +48,9 @@ data class CreateUserRequest(
     val senha: String,
     val perfil: String,
     val recebeGorjeta: Boolean? = null,
-    val acessoEstoque: Boolean? = null
+    val acessoEstoque: Boolean? = null,
+    val modulosPermitidos: Map<String, Boolean>? = null,
+    val estoqueZonasPermitidas: List<String>? = null
 )
 
 @Serializable
@@ -51,7 +60,9 @@ data class UpdateUserRequest(
     val perfil: String,
     val ativo: Boolean,
     val recebeGorjeta: Boolean? = null,
-    val acessoEstoque: Boolean? = null
+    val acessoEstoque: Boolean? = null,
+    val modulosPermitidos: Map<String, Boolean>? = null,
+    val estoqueZonasPermitidas: List<String>? = null
 )
 
 @Serializable
@@ -100,6 +111,17 @@ fun Route.usuariosRoutes() {
                             .map { row ->
                                 val idStr = row[Usuarios.id].toString()
                                 val perfilRow = row[Usuarios.perfil]
+                                val rowStock = perfilRow == "admin" || perfilRow == "gerente" || row[Usuarios.acessoEstoque]
+                                val rowMods = resolveUserModulesMap(
+                                    perfil = perfilRow,
+                                    acessoEstoque = rowStock,
+                                    rawJson = row[Usuarios.modulosPermitidos]
+                                )
+                                val rowZones = if (perfilRow == "admin" || perfilRow == "gerente") {
+                                    listOf("*")
+                                } else {
+                                    parseAllowedZoneIds(row[Usuarios.estoqueZonasPermitidas])
+                                }
                                 UserResponse(
                                     id = idStr,
                                     nome = row[Usuarios.nome],
@@ -107,7 +129,9 @@ fun Route.usuariosRoutes() {
                                     perfil = perfilRow,
                                     ativo = row[Usuarios.ativo],
                                     recebeGorjeta = idStr in tipParticipantIds,
-                                    acessoEstoque = (perfilRow == "admin" || perfilRow == "gerente" || row[Usuarios.acessoEstoque])
+                                    acessoEstoque = (rowMods["estoque"] == true || rowStock),
+                                    modulosPermitidos = rowMods,
+                                    estoqueZonasPermitidas = rowZones
                                 )
                             }
                     }
@@ -147,6 +171,17 @@ fun Route.usuariosRoutes() {
                             ?.let { row ->
                                 val idStr = row[Usuarios.id].toString()
                                 val perfilRow = row[Usuarios.perfil]
+                                val rowStock = perfilRow == "admin" || perfilRow == "gerente" || row[Usuarios.acessoEstoque]
+                                val rowMods = resolveUserModulesMap(
+                                    perfil = perfilRow,
+                                    acessoEstoque = rowStock,
+                                    rawJson = row[Usuarios.modulosPermitidos]
+                                )
+                                val rowZones = if (perfilRow == "admin" || perfilRow == "gerente") {
+                                    listOf("*")
+                                } else {
+                                    parseAllowedZoneIds(row[Usuarios.estoqueZonasPermitidas])
+                                }
                                 UserResponse(
                                     id = idStr,
                                     nome = row[Usuarios.nome],
@@ -154,7 +189,9 @@ fun Route.usuariosRoutes() {
                                     perfil = perfilRow,
                                     ativo = row[Usuarios.ativo],
                                     recebeGorjeta = idStr in tipParticipantIds,
-                                    acessoEstoque = (perfilRow == "admin" || perfilRow == "gerente" || row[Usuarios.acessoEstoque])
+                                    acessoEstoque = (rowMods["estoque"] == true || rowStock),
+                                    modulosPermitidos = rowMods,
+                                    estoqueZonasPermitidas = rowZones
                                 )
                             }
                     }
@@ -241,9 +278,23 @@ fun Route.usuariosRoutes() {
                     val userId = UUID.randomUUID()
                     val senhaHashValue = BCrypt.hashpw(request.senha, BCrypt.gensalt(10))
                     val now = Instant.now()
+                    val baseStock = request.acessoEstoque ?: (request.modulosPermitidos?.get("estoque") == true)
                     val stockAccessFlag = when (request.perfil) {
                         "admin", "gerente" -> true
-                        else -> request.acessoEstoque ?: false
+                        else -> baseStock
+                    }
+                    val resolvedModsJson = if (request.modulosPermitidos != null && request.perfil != "admin") {
+                        val normalized = resolveUserModulesMap(request.perfil, stockAccessFlag, null).toMutableMap()
+                        for ((k, v) in request.modulosPermitidos) {
+                            if (k in normalized) normalized[k] = v
+                        }
+                        normalized["estoque"] = stockAccessFlag
+                        serializeUserModulesMap(normalized)
+                    } else null
+                    val zonesJson = if (request.perfil == "admin" || request.perfil == "gerente") {
+                        null
+                    } else {
+                        serializeAllowedZoneIds(request.estoqueZonasPermitidas)
                     }
 
                     dbQuery {
@@ -256,6 +307,8 @@ fun Route.usuariosRoutes() {
                             it[senhaHash] = senhaHashValue
                             it[ativo] = true
                             it[acessoEstoque] = stockAccessFlag
+                            it[modulosPermitidos] = resolvedModsJson
+                            it[estoqueZonasPermitidas] = zonesJson
                             it[createdAt] = now
                             it[updatedAt] = now
                         }
@@ -371,9 +424,34 @@ fun Route.usuariosRoutes() {
                         return@put
                     }
 
+                    val prevMods = resolveUserModulesMap(
+                        perfil = request.perfil,
+                        acessoEstoque = target[Usuarios.acessoEstoque],
+                        rawJson = target[Usuarios.modulosPermitidos]
+                    ).toMutableMap()
+                    if (request.modulosPermitidos != null && request.perfil != "admin") {
+                        for ((k, v) in request.modulosPermitidos) {
+                            if (k in prevMods) prevMods[k] = v
+                        }
+                    }
                     val updatedStockAccess = when (request.perfil) {
                         "admin", "gerente" -> true
-                        else -> request.acessoEstoque ?: target[Usuarios.acessoEstoque]
+                        else -> request.acessoEstoque
+                            ?: request.modulosPermitidos?.get("estoque")
+                            ?: target[Usuarios.acessoEstoque]
+                    }
+                    if (request.perfil != "admin") {
+                        prevMods["estoque"] = updatedStockAccess
+                    }
+                    val updatedModsJson = when {
+                        request.perfil == "admin" -> null
+                        request.modulosPermitidos != null || request.acessoEstoque != null -> serializeUserModulesMap(prevMods)
+                        else -> target[Usuarios.modulosPermitidos]
+                    }
+                    val updatedZonesJson = when {
+                        request.perfil == "admin" || request.perfil == "gerente" -> null
+                        request.estoqueZonasPermitidas != null -> serializeAllowedZoneIds(request.estoqueZonasPermitidas)
+                        else -> target[Usuarios.estoqueZonasPermitidas]
                     }
 
                     dbQuery {
@@ -383,6 +461,8 @@ fun Route.usuariosRoutes() {
                             it[perfil] = request.perfil
                             it[ativo] = request.ativo
                             it[acessoEstoque] = updatedStockAccess
+                            it[modulosPermitidos] = updatedModsJson
+                            it[estoqueZonasPermitidas] = updatedZonesJson
                             it[updatedAt] = Instant.now()
                         }
                         if (request.perfil == "entregador") {
@@ -426,6 +506,7 @@ fun Route.usuariosRoutes() {
                         }
                     }
 
+                    UserModuleCache.invalidate(userUuid)
                     if (!request.ativo) {
                         SessionSecurityGuard.invalidateUser(userUuid)
                     }

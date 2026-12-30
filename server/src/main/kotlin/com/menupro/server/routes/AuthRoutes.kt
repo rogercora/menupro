@@ -7,6 +7,7 @@ import com.menupro.server.database.tables.SessoesRefresh
 import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.models.*
 import com.menupro.server.plugins.*
+import com.menupro.server.services.parseAllowedZoneIds
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -87,6 +88,17 @@ fun Route.authRoutes() {
             val userPerfil = usuario[Usuarios.perfil]
             val userOrgUuid = usuario[Usuarios.organizacaoId]
             val isNetworkOwner = userPerfil == "admin_rede"
+            val userStockAccess = userPerfil == "admin" || userPerfil == "gerente" || usuario[Usuarios.acessoEstoque]
+            val resolvedModules = resolveUserModulesMap(
+                perfil = userPerfil,
+                acessoEstoque = userStockAccess,
+                rawJson = usuario[Usuarios.modulosPermitidos]
+            )
+            val resolvedZones = if (userPerfil == "admin" || userPerfil == "gerente") {
+                listOf("*")
+            } else {
+                parseAllowedZoneIds(usuario[Usuarios.estoqueZonasPermitidas])
+            }
             val now = Instant.now()
             val refreshToken = generateSecureTokenHex(32)
             val refreshHash = sha256Hex(refreshToken)
@@ -132,7 +144,9 @@ fun Route.authRoutes() {
                         lojaId = lojaUuid.toString(),
                         organizacaoId = userOrgUuid?.toString(),
                         isNetworkOwner = isNetworkOwner,
-                        acessoEstoque = (userPerfil == "admin" || userPerfil == "gerente" || usuario[Usuarios.acessoEstoque])
+                        acessoEstoque = (resolvedModules["estoque"] == true || userStockAccess),
+                        modulosPermitidos = resolvedModules,
+                        estoqueZonasPermitidas = resolvedZones
                     )
                 )
             )
@@ -247,6 +261,17 @@ fun Route.authRoutes() {
                     it[createdAt] = now
                 }
 
+                val refreshedStock = effectivePerfil == "admin" || effectivePerfil == "gerente" || activeUser[Usuarios.acessoEstoque]
+                val refreshedMods = resolveUserModulesMap(
+                    perfil = effectivePerfil,
+                    acessoEstoque = refreshedStock,
+                    rawJson = activeUser[Usuarios.modulosPermitidos]
+                )
+                val refreshedZones = if (effectivePerfil == "admin" || effectivePerfil == "gerente") {
+                    listOf("*")
+                } else {
+                    parseAllowedZoneIds(activeUser[Usuarios.estoqueZonasPermitidas])
+                }
                 UsuarioDTO(
                     id = userUuid.toString(),
                     nome = activeUser[Usuarios.nome],
@@ -255,7 +280,9 @@ fun Route.authRoutes() {
                     lojaId = lojaUuid.toString(),
                     organizacaoId = userOrgUuid?.toString(),
                     isNetworkOwner = (dbPerfil == "admin_rede"),
-                    acessoEstoque = (effectivePerfil == "admin" || effectivePerfil == "gerente" || activeUser[Usuarios.acessoEstoque])
+                    acessoEstoque = (refreshedMods["estoque"] == true || refreshedStock),
+                    modulosPermitidos = refreshedMods,
+                    estoqueZonasPermitidas = refreshedZones
                 )
             }
 
@@ -353,6 +380,18 @@ fun Route.authRoutes() {
                 return@get
             }
 
+            val mePerfil = principal.getPerfil()
+            val meStock = mePerfil == "admin" || mePerfil == "gerente" || usuario[Usuarios.acessoEstoque]
+            val meMods = resolveUserModulesMap(
+                perfil = mePerfil,
+                acessoEstoque = meStock,
+                rawJson = usuario[Usuarios.modulosPermitidos]
+            )
+            val meZones = if (mePerfil == "admin" || mePerfil == "gerente") {
+                listOf("*")
+            } else {
+                parseAllowedZoneIds(usuario[Usuarios.estoqueZonasPermitidas])
+            }
             call.respond(
                 ApiResponse(
                     success = true,
@@ -360,11 +399,13 @@ fun Route.authRoutes() {
                         id = usuario[Usuarios.id].toString(),
                         nome = usuario[Usuarios.nome],
                         email = usuario[Usuarios.email],
-                        perfil = principal.getPerfil(),
+                        perfil = mePerfil,
                         lojaId = principal.getLojaId(),
                         organizacaoId = principal.getOrgId() ?: usuario[Usuarios.organizacaoId]?.toString(),
                         isNetworkOwner = principal.isNetworkOwner() || usuario[Usuarios.perfil] == "admin_rede",
-                        acessoEstoque = (principal.getPerfil() == "admin" || principal.getPerfil() == "gerente" || usuario[Usuarios.acessoEstoque])
+                        acessoEstoque = (meMods["estoque"] == true || meStock),
+                        modulosPermitidos = meMods,
+                        estoqueZonasPermitidas = meZones
                     )
                 )
             )
@@ -509,13 +550,26 @@ fun Route.authRoutes() {
                     }
                     .map { row ->
                         val rowPerfil = row[Usuarios.perfil]
+                        val rowStock = rowPerfil == "admin" || rowPerfil == "gerente" || row[Usuarios.acessoEstoque]
+                        val rowMods = resolveUserModulesMap(
+                            perfil = rowPerfil,
+                            acessoEstoque = rowStock,
+                            rawJson = row[Usuarios.modulosPermitidos]
+                        )
+                        val rowZones = if (rowPerfil == "admin" || rowPerfil == "gerente") {
+                            listOf("*")
+                        } else {
+                            parseAllowedZoneIds(row[Usuarios.estoqueZonasPermitidas])
+                        }
                         UsuarioDTO(
                             id = row[Usuarios.id].toString(),
                             nome = row[Usuarios.nome],
                             email = row[Usuarios.email],
                             perfil = rowPerfil,
                             lojaId = row[Usuarios.lojaId].toString(),
-                            acessoEstoque = (rowPerfil == "admin" || rowPerfil == "gerente" || row[Usuarios.acessoEstoque])
+                            acessoEstoque = (rowMods["estoque"] == true || rowStock),
+                            modulosPermitidos = rowMods,
+                            estoqueZonasPermitidas = rowZones
                         )
                     }
             }

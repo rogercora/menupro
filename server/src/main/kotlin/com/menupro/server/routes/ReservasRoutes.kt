@@ -13,7 +13,7 @@ import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
 import com.menupro.server.plugins.requireModule
-import com.menupro.server.plugins.requireRoles
+import com.menupro.server.plugins.requireModuleOrRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -153,7 +153,7 @@ fun Route.reservasRoutes() {
 
             // GET /api/reservas - Accessible to garcom, caixa, gerente, admin
             get {
-                val principal = call.requireRoles("garcom", "caixa", "gerente", "admin") ?: return@get
+                val principal = call.requireModuleOrRoles("reservas", "garcom", "caixa", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val filtro = call.request.queryParameters["filtro"]?.trim()?.lowercase()?.ifBlank { "hoje" } ?: "hoje"
                 val statusFilter = call.request.queryParameters["status"]?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
@@ -221,7 +221,7 @@ fun Route.reservasRoutes() {
 
             // POST /api/reservas - Create reservation with table conflict protection
             post {
-                val principal = call.requireRoles("garcom", "caixa", "gerente", "admin") ?: return@post
+                val principal = call.requireModuleOrRoles("reservas", "garcom", "caixa", "gerente", "admin") ?: return@post
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
 
@@ -359,7 +359,7 @@ fun Route.reservasRoutes() {
 
             // PUT /api/reservas/{id} - Edit reservation
             put("/{id}") {
-                val principal = call.requireRoles("garcom", "caixa", "gerente", "admin") ?: return@put
+                val principal = call.requireModuleOrRoles("reservas", "garcom", "caixa", "gerente", "admin") ?: return@put
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val reservaUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@put call.respond(HttpStatusCode.BadRequest, ApiResponse<ReservaDTO>(success = false, error = "ID inválido."))
@@ -467,7 +467,7 @@ fun Route.reservasRoutes() {
 
             // PATCH /api/reservas/{id}/status - Check-in / Concluir / Cancelar / Não compareceu
             patch("/{id}/status") {
-                val principal = call.requireRoles("garcom", "caixa", "gerente", "admin") ?: return@patch
+                val principal = call.requireModuleOrRoles("reservas", "garcom", "caixa", "gerente", "admin") ?: return@patch
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
                 val userNome = principal.getNome()

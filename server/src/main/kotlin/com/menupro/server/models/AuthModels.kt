@@ -38,7 +38,9 @@ data class UsuarioDTO(
     val lojaId: String,
     val organizacaoId: String? = null,
     val isNetworkOwner: Boolean = false,
-    val acessoEstoque: Boolean = false
+    val acessoEstoque: Boolean = false,
+    val modulosPermitidos: Map<String, Boolean> = emptyMap(),
+    val estoqueZonasPermitidas: List<String> = emptyList()
 )
 
 // For creating new users (admin only)

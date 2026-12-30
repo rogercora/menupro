@@ -14,7 +14,7 @@ import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
-import com.menupro.server.plugins.requireRoles
+import com.menupro.server.plugins.requireModuleOrRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -157,7 +157,7 @@ fun Route.caixaRoutes() {
 
             // GET /api/caixa/config - Store cashier config (tip suggestion & discount limit)
             get("/config") {
-                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
+                val principal = call.requireModuleOrRoles("caixa", "caixa", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
 
                 try {
@@ -184,7 +184,7 @@ fun Route.caixaRoutes() {
 
             // GET /api/caixa/pedidos - SQL-filtered cashier orders with split payments loaded in batch
             get("/pedidos") {
-                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
+                val principal = call.requireModuleOrRoles("caixa", "caixa", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val statusPagamentoFilter = call.request.queryParameters["status_pagamento"]?.trim()?.takeIf { it.isNotBlank() }
                 val apenasHoje = call.request.queryParameters["apenas_hoje"]
@@ -340,7 +340,7 @@ fun Route.caixaRoutes() {
 
             // GET /api/caixa/pedidos/{id}/pagamentos
             get("/pedidos/{id}/pagamentos") {
-                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
+                val principal = call.requireModuleOrRoles("caixa", "caixa", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val pedidoUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@get call.respond(
@@ -380,7 +380,7 @@ fun Route.caixaRoutes() {
 
             // PATCH /api/caixa/pedidos/{id}/desconto - Apply discount with role/limit enforcement
             patch("/pedidos/{id}/desconto") {
-                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@patch
+                val principal = call.requireModuleOrRoles("caixa", "caixa", "gerente", "admin") ?: return@patch
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val perfil = principal.getPerfil()
                 val pedidoUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -498,7 +498,7 @@ fun Route.caixaRoutes() {
 
             // POST /api/caixa/pedidos/{id}/pagamento - Partial/split payment + tip pool + auto-free table when settled
             post("/pedidos/{id}/pagamento") {
-                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@post
+                val principal = call.requireModuleOrRoles("caixa", "caixa", "gerente", "admin") ?: return@post
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
                 val pedidoUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -779,7 +779,7 @@ fun Route.caixaRoutes() {
 
             // GET /api/caixa/transacoes - Full payment history with period, method and search filters (caixa/gerente/admin)
             get("/transacoes") {
-                val principal = call.requireRoles("caixa", "gerente", "admin") ?: return@get
+                val principal = call.requireModuleOrRoles("caixa", "caixa", "gerente", "admin") ?: return@get
                 val lojaUuid = UUID.fromString(principal.getLojaId())
                 val periodo = call.request.queryParameters["periodo"]?.trim()?.lowercase()?.ifBlank { "hoje" } ?: "hoje"
                 val formaParam = call.request.queryParameters["forma"]?.trim()?.takeIf { it.isNotBlank() }

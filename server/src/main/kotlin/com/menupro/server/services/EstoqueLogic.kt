@@ -1,9 +1,14 @@
 package com.menupro.server.services
 
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -94,6 +99,43 @@ fun canAccessStock(perfil: String, acessoEstoque: Boolean): Boolean {
     if (canManageStock(perfil)) return true
     if (perfil == "cliente_mesa" || perfil == "super_admin" || perfil == "admin_rede") return false
     return acessoEstoque
+}
+
+private val zoneJson = Json { ignoreUnknownKeys = true }
+
+fun parseAllowedZoneIds(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching {
+        zoneJson.parseToJsonElement(raw).jsonArray
+            .mapNotNull { it.jsonPrimitive.content.trim().takeIf { s -> s.isNotEmpty() } }
+            .filter { it == "*" || runCatching { UUID.fromString(it) }.isSuccess }
+            .distinct()
+    }.getOrDefault(emptyList())
+}
+
+fun serializeAllowedZoneIds(zoneIds: List<String>?): String? {
+    if (zoneIds == null) return null
+    val cleaned = zoneIds.map { it.trim() }
+        .filter { it == "*" || runCatching { UUID.fromString(it) }.isSuccess }
+        .distinct()
+    return if ("*" in cleaned) {
+        zoneJson.encodeToString(listOf("*"))
+    } else {
+        zoneJson.encodeToString(cleaned)
+    }
+}
+
+fun filterZonesForUser(
+    allZoneIds: List<String>,
+    perfil: String,
+    acessoEstoque: Boolean,
+    allowedZoneIds: List<String>
+): Set<String> {
+    if (canManageStock(perfil)) return allZoneIds.toSet()
+    if (!acessoEstoque) return emptySet()
+    if ("*" in allowedZoneIds) return allZoneIds.toSet()
+    val allowedSet = allowedZoneIds.toSet()
+    return allZoneIds.filter { it in allowedSet }.toSet()
 }
 
 /**

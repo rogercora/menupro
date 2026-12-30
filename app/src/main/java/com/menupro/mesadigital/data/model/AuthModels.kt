@@ -37,7 +37,10 @@ data class UsuarioDTO(
     val perfil: String,
     val lojaId: String,
     val organizacaoId: String? = null,
-    val isNetworkOwner: Boolean = false
+    val isNetworkOwner: Boolean = false,
+    val acessoEstoque: Boolean = false,
+    val modulosPermitidos: Map<String, Boolean> = emptyMap(),
+    val estoqueZonasPermitidas: List<String> = emptyList()
 )
 
 // User profile enum

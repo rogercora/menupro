@@ -234,7 +234,7 @@ fun CashierScreen(
                 },
                 actions = {
                     val compactActionPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                    if (appLocale.isModuleEnabled("delivery")) {
+                    if (appLocale.isUserModuleEnabled("delivery")) {
                         TextButton(onClick = onNavigateToDelivery, contentPadding = compactActionPadding) {
                             Icon(
                                 Icons.Default.DeliveryDining,
@@ -247,7 +247,7 @@ fun CashierScreen(
                         }
                     }
 
-                    if (appLocale.isModuleEnabled("reservas")) {
+                    if (appLocale.isUserModuleEnabled("reservas")) {
                         TextButton(onClick = onNavigateToReservations, contentPadding = compactActionPadding) {
                             Icon(
                                 Icons.Default.EventSeat,

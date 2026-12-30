@@ -165,6 +165,9 @@ data class StoreLocaleState(
     val totemMostrarAbaDestaque: Boolean = true,
     val totemNomeAbaDestaque: String = "",
     val modulosAtivos: Map<String, Boolean> = DEFAULT_STORE_MODULES,
+    val userPerfil: String = "",
+    val userModulosPermitidos: Map<String, Boolean> = emptyMap(),
+    val estoqueZonasPermitidas: List<String> = emptyList(),
     val customerEnglishOverride: Boolean = false
 ) {
     val isBrazil: Boolean get() = pais.equals("BR", ignoreCase = true)
@@ -175,6 +178,64 @@ data class StoreLocaleState(
     /** Currency formatting always follows store currency/country, never customer UI language override. */
     val javaLocale: Locale get() = if (moeda.equals("GBP", ignoreCase = true) || isUk) Locale.UK else Locale("pt", "BR")
     fun isModuleEnabled(module: String): Boolean = modulosAtivos[module] != false
+    fun isUserModuleEnabled(module: String): Boolean {
+        if (!isModuleEnabled(module)) return false
+        if (userPerfil.equals("admin", ignoreCase = true)) return true
+        return userModulosPermitidos[module] ?: true
+    }
+}
+
+val USER_ASSIGNABLE_MODULES = listOf(
+    "cozinha",
+    "mesas",
+    "caixa",
+    "delivery",
+    "reservas",
+    "relatorios",
+    "estoque"
+)
+
+fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false): Map<String, Boolean> {
+    return when (role.trim().lowercase()) {
+        "admin", "gerente" -> USER_ASSIGNABLE_MODULES.associateWith { true }
+        "cheff" -> mapOf(
+            "cozinha" to true,
+            "mesas" to false,
+            "caixa" to false,
+            "delivery" to false,
+            "reservas" to false,
+            "relatorios" to false,
+            "estoque" to legacyAcessoEstoque
+        )
+        "garcom" -> mapOf(
+            "cozinha" to true,
+            "mesas" to true,
+            "caixa" to false,
+            "delivery" to false,
+            "reservas" to true,
+            "relatorios" to false,
+            "estoque" to legacyAcessoEstoque
+        )
+        "caixa" -> mapOf(
+            "cozinha" to false,
+            "mesas" to true,
+            "caixa" to true,
+            "delivery" to true,
+            "reservas" to true,
+            "relatorios" to false,
+            "estoque" to legacyAcessoEstoque
+        )
+        "entregador" -> mapOf(
+            "cozinha" to false,
+            "mesas" to false,
+            "caixa" to false,
+            "delivery" to true,
+            "reservas" to false,
+            "relatorios" to false,
+            "estoque" to legacyAcessoEstoque
+        )
+        else -> USER_ASSIGNABLE_MODULES.associateWith { false }
+    }
 }
 
 object AppLocaleManager {
@@ -184,8 +245,27 @@ object AppLocaleManager {
     val current: StoreLocaleState get() = _state.value
 
     fun update(newState: StoreLocaleState) {
+        val cur = _state.value
+        val keepPerfil = newState.userPerfil.ifBlank { cur.userPerfil }
+        val keepUserMods = newState.userModulosPermitidos.ifEmpty { cur.userModulosPermitidos }
+        val keepUserZones = newState.estoqueZonasPermitidas.ifEmpty { cur.estoqueZonasPermitidas }
         _state.value = newState.copy(
+            userPerfil = keepPerfil,
+            userModulosPermitidos = keepUserMods,
+            estoqueZonasPermitidas = keepUserZones,
             customerEnglishOverride = if (newState.isBrazil) newState.customerEnglishOverride else false
+        )
+    }
+
+    fun applyUserPermissions(
+        perfil: String,
+        modulosPermitidos: Map<String, Boolean>,
+        estoqueZonasPermitidas: List<String>
+    ) {
+        _state.value = _state.value.copy(
+            userPerfil = perfil,
+            userModulosPermitidos = modulosPermitidos,
+            estoqueZonasPermitidas = estoqueZonasPermitidas
         )
     }
 
@@ -216,10 +296,15 @@ object AppLocaleManager {
         }
     }
 
-    /** Applies the device OS language for logged-out Login screen. */
+    /** Applies the device OS language for logged-out Login screen and clears user permissions. */
     fun applyDeviceDefault(deviceLocale: Locale = Locale.getDefault()) {
         val isPt = deviceLocale.language.startsWith("pt", ignoreCase = true)
         applyCountryLock(if (isPt) "BR" else "UK")
+        _state.value = _state.value.copy(
+            userPerfil = "",
+            userModulosPermitidos = emptyMap(),
+            estoqueZonasPermitidas = emptyList()
+        )
     }
 
     /** Customer-only English preview toggle allowed strictly inside Brazil stores (prices remain in R$). */

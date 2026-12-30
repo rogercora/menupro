@@ -16,6 +16,7 @@ import com.menupro.server.models.UsuarioDTO
 import com.menupro.server.plugins.DEFAULT_STORE_MODULES
 import com.menupro.server.plugins.JWTConfig
 import com.menupro.server.plugins.StorePresets
+import com.menupro.server.plugins.USER_ASSIGNABLE_MODULES
 import com.menupro.server.plugins.generateSecureTokenHex
 import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
@@ -503,7 +504,9 @@ fun Route.networkOwnerRoutes() {
                                 lojaId = targetLojaUuid.toString(),
                                 organizacaoId = orgUuid.toString(),
                                 isNetworkOwner = true,
-                                acessoEstoque = true
+                                acessoEstoque = true,
+                                modulosPermitidos = USER_ASSIGNABLE_MODULES.associateWith { true },
+                                estoqueZonasPermitidas = listOf("*")
                             ),
                             message = "Filial selecionada com sucesso"
                         )

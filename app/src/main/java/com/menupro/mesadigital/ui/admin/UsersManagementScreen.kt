@@ -1,10 +1,13 @@
 package com.menupro.mesadigital.ui.admin
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -21,7 +24,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.StockZoneApi
+import com.menupro.mesadigital.ui.i18n.USER_ASSIGNABLE_MODULES
+import com.menupro.mesadigital.ui.i18n.defaultUserModulesForRole
 import com.menupro.mesadigital.ui.i18n.t
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,11 +45,15 @@ data class UserDto(
     val perfil: String = "",
     val ativo: Boolean = true,
     val recebeGorjeta: Boolean = false,
-    val acessoEstoque: Boolean = false
+    val acessoEstoque: Boolean = false,
+    val modulosPermitidos: Map<String, Boolean> = emptyMap(),
+    val estoqueZonasPermitidas: List<String> = emptyList()
 )
 
 data class UsersUiState(
     val users: List<UserDto> = emptyList(),
+    val zones: List<StockZoneApi> = emptyList(),
+    val currentUserPerfil: String = "",
     val isLoading: Boolean = false,
     val error: String? = null,
     val showAddDialog: Boolean = false,
@@ -52,7 +63,8 @@ data class UsersUiState(
 
 @HiltViewModel
 class UsersViewModel @Inject constructor(
-    private val apiClient: ApiClient
+    private val apiClient: ApiClient,
+    private val authDataStore: AuthDataStore
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(UsersUiState())
@@ -66,7 +78,9 @@ class UsersViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
+                val myPerfil = authDataStore.getUserProfile().orEmpty()
                 val response = apiClient.getUsers()
+                val zonesList = runCatching { apiClient.getStockZones().data ?: emptyList() }.getOrDefault(emptyList())
                 if (response.success) {
                     val users = response.data?.map { u ->
                         UserDto(
@@ -76,15 +90,21 @@ class UsersViewModel @Inject constructor(
                             perfil = u.perfil,
                             ativo = u.ativo,
                             recebeGorjeta = u.recebeGorjeta,
-                            acessoEstoque = u.acessoEstoque
+                            acessoEstoque = u.acessoEstoque,
+                            modulosPermitidos = u.modulosPermitidos,
+                            estoqueZonasPermitidas = u.estoqueZonasPermitidas
                         )
                     } ?: emptyList()
                     _uiState.value = _uiState.value.copy(
                         users = users,
+                        zones = zonesList,
+                        currentUserPerfil = myPerfil,
                         isLoading = false
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
+                        zones = zonesList,
+                        currentUserPerfil = myPerfil,
                         error = response.error ?: response.message,
                         isLoading = false
                     )
@@ -114,20 +134,34 @@ class UsersViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(showEditDialog = false, selectedUser = null)
     }
     
-    fun createUser(nome: String, email: String, senha: String, perfil: String, recebeGorjeta: Boolean, acessoEstoque: Boolean) {
-        timber.log.Timber.d("createUser called: nome=$nome, email=$email, perfil=$perfil, recebeGorjeta=$recebeGorjeta, acessoEstoque=$acessoEstoque")
+    fun createUser(
+        nome: String,
+        email: String,
+        senha: String,
+        perfil: String,
+        recebeGorjeta: Boolean,
+        acessoEstoque: Boolean,
+        modulosPermitidos: Map<String, Boolean>,
+        estoqueZonasPermitidas: List<String>
+    ) {
+        timber.log.Timber.d("createUser called: nome=$nome, email=$email, perfil=$perfil")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
-                timber.log.Timber.d("Calling apiClient.createUser...")
-                val response = apiClient.createUser(nome, email, senha, perfil, recebeGorjeta, acessoEstoque)
-                timber.log.Timber.d("createUser response: success=${response.success}, message=${response.message}, error=${response.error}")
+                val response = apiClient.createUser(
+                    nome = nome,
+                    email = email,
+                    senha = senha,
+                    perfil = perfil,
+                    recebeGorjeta = recebeGorjeta,
+                    acessoEstoque = acessoEstoque,
+                    modulosPermitidos = modulosPermitidos,
+                    estoqueZonasPermitidas = estoqueZonasPermitidas
+                )
                 if (response.success) {
-                    timber.log.Timber.d("User created successfully, hiding dialog and reloading")
                     hideAddDialog()
                     loadUsers()
                 } else {
-                    timber.log.Timber.e("Failed to create user: ${response.message ?: response.error}")
                     _uiState.value = _uiState.value.copy(error = response.message ?: response.error, isLoading = false)
                 }
             } catch (e: Exception) {
@@ -137,20 +171,36 @@ class UsersViewModel @Inject constructor(
         }
     }
     
-    fun updateUser(id: String, nome: String, email: String, perfil: String, ativo: Boolean, recebeGorjeta: Boolean, acessoEstoque: Boolean) {
-        timber.log.Timber.d("updateUser called: id=$id, nome=$nome, email=$email, perfil=$perfil, ativo=$ativo, recebeGorjeta=$recebeGorjeta, acessoEstoque=$acessoEstoque")
+    fun updateUser(
+        id: String,
+        nome: String,
+        email: String,
+        perfil: String,
+        ativo: Boolean,
+        recebeGorjeta: Boolean,
+        acessoEstoque: Boolean,
+        modulosPermitidos: Map<String, Boolean>,
+        estoqueZonasPermitidas: List<String>
+    ) {
+        timber.log.Timber.d("updateUser called: id=$id, nome=$nome, perfil=$perfil, ativo=$ativo")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
-                timber.log.Timber.d("Calling apiClient.updateUser...")
-                val response = apiClient.updateUser(id, nome, email, perfil, ativo, recebeGorjeta, acessoEstoque)
-                timber.log.Timber.d("updateUser response: success=${response.success}, message=${response.message}, error=${response.error}")
+                val response = apiClient.updateUser(
+                    id = id,
+                    nome = nome,
+                    email = email,
+                    perfil = perfil,
+                    ativo = ativo,
+                    recebeGorjeta = recebeGorjeta,
+                    acessoEstoque = acessoEstoque,
+                    modulosPermitidos = modulosPermitidos,
+                    estoqueZonasPermitidas = estoqueZonasPermitidas
+                )
                 if (response.success) {
-                    timber.log.Timber.d("User updated successfully, hiding dialog and reloading")
                     hideEditDialog()
                     loadUsers()
                 } else {
-                    timber.log.Timber.e("Failed to update user: ${response.message ?: response.error}")
                     _uiState.value = _uiState.value.copy(error = response.message ?: response.error, isLoading = false)
                 }
             } catch (e: Exception) {
@@ -258,8 +308,10 @@ fun UsersManagementScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(uiState.users) { user ->
+                        val canManageTarget = !(uiState.currentUserPerfil == "gerente" && user.perfil == "admin")
                         UserCard(
                             user = user,
+                            canManageTarget = canManageTarget,
                             onEdit = { viewModel.showEditDialog(user) },
                             onDelete = { viewModel.deleteUser(user.id) }
                         )
@@ -288,10 +340,12 @@ fun UsersManagementScreen(
     // Add User Dialog
     if (uiState.showAddDialog) {
         AddUserDialog(
+            zones = uiState.zones,
+            currentUserPerfil = uiState.currentUserPerfil,
             isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideAddDialog() },
-            onConfirm = { nome, email, senha, perfil, recebeGorjeta, acessoEstoque ->
-                viewModel.createUser(nome, email, senha, perfil, recebeGorjeta, acessoEstoque)
+            onConfirm = { nome, email, senha, perfil, recebeGorjeta, acessoEstoque, mods, zonas ->
+                viewModel.createUser(nome, email, senha, perfil, recebeGorjeta, acessoEstoque, mods, zonas)
             }
         )
     }
@@ -300,10 +354,12 @@ fun UsersManagementScreen(
     if (uiState.showEditDialog && uiState.selectedUser != null) {
         EditUserDialog(
             user = uiState.selectedUser!!,
+            zones = uiState.zones,
+            currentUserPerfil = uiState.currentUserPerfil,
             isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideEditDialog() },
-            onConfirm = { nome, email, perfil, ativo, recebeGorjeta, acessoEstoque ->
-                viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo, recebeGorjeta, acessoEstoque)
+            onConfirm = { nome, email, perfil, ativo, recebeGorjeta, acessoEstoque, mods, zonas ->
+                viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo, recebeGorjeta, acessoEstoque, mods, zonas)
             }
         )
     }
@@ -312,6 +368,7 @@ fun UsersManagementScreen(
 @Composable
 private fun UserCard(
     user: UserDto,
+    canManageTarget: Boolean = true,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -370,10 +427,19 @@ private fun UserCard(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
-                    if (user.acessoEstoque || user.perfil == "admin" || user.perfil == "gerente") {
+                    val hasStock = user.acessoEstoque || user.modulosPermitidos["estoque"] == true || user.perfil == "admin" || user.perfil == "gerente"
+                    if (hasStock) {
+                        val zoneLabel = when {
+                            user.perfil == "admin" || user.perfil == "gerente" || "*" in user.estoqueZonasPermitidas ->
+                                t("ESTOQUE · TODAS", "STOCK · ALL")
+                            user.estoqueZonasPermitidas.isEmpty() ->
+                                t("ESTOQUE · 0 ZONAS", "STOCK · 0 ZONES")
+                            else ->
+                                t("ESTOQUE · ${user.estoqueZonasPermitidas.size}Z", "STOCK · ${user.estoqueZonasPermitidas.size}Z")
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = t("ESTOQUE", "STOCK"),
+                            text = zoneLabel,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF38BDF8),
@@ -407,11 +473,17 @@ private fun UserCard(
             }
             
             // Actions
-            IconButton(onClick = onEdit) {
-                Icon(Icons.Default.Edit, contentDescription = t("Editar", "Edit"), tint = Color(0xFFFF6B35))
-            }
-            IconButton(onClick = { showDeleteConfirm = true }) {
-                Icon(Icons.Default.Delete, contentDescription = t("Excluir", "Delete"), tint = Color.Red)
+            if (canManageTarget) {
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, contentDescription = t("Editar", "Edit"), tint = Color(0xFFFF6B35))
+                }
+                IconButton(onClick = { showDeleteConfirm = true }) {
+                    Icon(Icons.Default.Delete, contentDescription = t("Excluir", "Delete"), tint = Color.Red)
+                }
+            } else {
+                IconButton(onClick = {}, enabled = false) {
+                    Icon(Icons.Default.Lock, contentDescription = t("Protegido", "Protected"), tint = Color.Gray)
+                }
             }
         }
     }
@@ -438,21 +510,35 @@ private fun UserCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddUserDialog(
+    zones: List<StockZoneApi>,
+    currentUserPerfil: String,
     isLoading: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (nome: String, email: String, senha: String, perfil: String, recebeGorjeta: Boolean, acessoEstoque: Boolean) -> Unit
+    onConfirm: (
+        nome: String,
+        email: String,
+        senha: String,
+        perfil: String,
+        recebeGorjeta: Boolean,
+        acessoEstoque: Boolean,
+        modulosPermitidos: Map<String, Boolean>,
+        estoqueZonasPermitidas: List<String>
+    ) -> Unit
 ) {
     var nome by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var senha by remember { mutableStateOf("") }
     var perfil by remember { mutableStateOf("garcom") }
     var recebeGorjeta by remember { mutableStateOf(true) }
-    var acessoEstoque by remember { mutableStateOf(false) }
+    var modulosPermitidos by remember { mutableStateOf(defaultUserModulesForRole("garcom", false)) }
+    var selectedZones by remember { mutableStateOf<List<String>>(emptyList()) }
     var expanded by remember { mutableStateOf(false) }
     val isStockAlwaysOn = perfil == "admin" || perfil == "gerente"
-    
-    val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa", "entregador")
-    
+    val acessoEstoque = isStockAlwaysOn || (modulosPermitidos["estoque"] == true)
+
+    val allPerfis = listOf("admin", "gerente", "cheff", "garcom", "caixa", "entregador")
+    val perfis = if (currentUserPerfil == "gerente") allPerfis.filter { it != "admin" } else allPerfis
+
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = Color.White,
         unfocusedTextColor = Color.White,
@@ -462,12 +548,15 @@ private fun AddUserDialog(
         unfocusedLabelColor = Color.Gray,
         cursorColor = Color(0xFFFF6B35)
     )
-    
+
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
         title = { Text(t("Novo Usuário", "New User"), color = Color.White) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
@@ -526,7 +615,9 @@ private fun AddUserDialog(
                                 onClick = {
                                     perfil = p
                                     recebeGorjeta = (p == "garcom")
-                                    if (p == "admin" || p == "gerente") acessoEstoque = true
+                                    val always = p == "admin" || p == "gerente"
+                                    modulosPermitidos = defaultUserModulesForRole(p, always)
+                                    selectedZones = if (always) listOf("*") else emptyList()
                                     expanded = false
                                 }
                             )
@@ -549,28 +640,27 @@ private fun AddUserDialog(
                         enabled = !isLoading
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(t("Acesso ao Estoque", "Stock access"), color = Color.White)
-                    Switch(
-                        checked = isStockAlwaysOn || acessoEstoque,
-                        onCheckedChange = { if (!isLoading && !isStockAlwaysOn) acessoEstoque = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF0284C7)
-                        ),
-                        enabled = !isLoading && !isStockAlwaysOn
-                    )
-                }
+                UserModulesAndZonesEditor(
+                    perfil = perfil,
+                    modulosPermitidos = modulosPermitidos,
+                    zones = zones,
+                    selectedZones = selectedZones,
+                    enabled = !isLoading,
+                    onToggleModule = { modKey, nextVal ->
+                        modulosPermitidos = modulosPermitidos.toMutableMap().apply { put(modKey, nextVal) }
+                    },
+                    onZonesChange = { selectedZones = it }
+                )
             }
         },
         confirmButton = {
             val isStrongPassword = senha.length >= 8 && senha.any { it.isLetter() } && senha.any { it.isDigit() }
             Button(
-                onClick = { onConfirm(nome, email, senha, perfil, recebeGorjeta, isStockAlwaysOn || acessoEstoque) },
+                onClick = {
+                    val finalMods = modulosPermitidos.toMutableMap().apply { put("estoque", acessoEstoque) }
+                    val finalZones = if (isStockAlwaysOn) listOf("*") else selectedZones
+                    onConfirm(nome, email, senha, perfil, recebeGorjeta, acessoEstoque, finalMods, finalZones)
+                },
                 enabled = nome.isNotBlank() && email.isNotBlank() && isStrongPassword && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
@@ -597,21 +687,45 @@ private fun AddUserDialog(
 @Composable
 private fun EditUserDialog(
     user: UserDto,
+    zones: List<StockZoneApi>,
+    currentUserPerfil: String,
     isLoading: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (nome: String, email: String, perfil: String, ativo: Boolean, recebeGorjeta: Boolean, acessoEstoque: Boolean) -> Unit
+    onConfirm: (
+        nome: String,
+        email: String,
+        perfil: String,
+        ativo: Boolean,
+        recebeGorjeta: Boolean,
+        acessoEstoque: Boolean,
+        modulosPermitidos: Map<String, Boolean>,
+        estoqueZonasPermitidas: List<String>
+    ) -> Unit
 ) {
     var nome by remember { mutableStateOf(user.nome) }
     var email by remember { mutableStateOf(user.email) }
     var perfil by remember { mutableStateOf(user.perfil) }
     var ativo by remember { mutableStateOf(user.ativo) }
     var recebeGorjeta by remember { mutableStateOf(user.recebeGorjeta) }
-    var acessoEstoque by remember { mutableStateOf(user.acessoEstoque) }
+    var modulosPermitidos by remember {
+        mutableStateOf(
+            if (user.modulosPermitidos.isNotEmpty()) user.modulosPermitidos
+            else defaultUserModulesForRole(user.perfil, user.acessoEstoque)
+        )
+    }
+    var selectedZones by remember {
+        mutableStateOf(
+            if (user.perfil == "admin" || user.perfil == "gerente") listOf("*")
+            else user.estoqueZonasPermitidas
+        )
+    }
     var expanded by remember { mutableStateOf(false) }
     val isStockAlwaysOn = perfil == "admin" || perfil == "gerente"
-    
-    val perfis = listOf("admin", "gerente", "cheff", "garcom", "caixa", "entregador")
-    
+    val acessoEstoque = isStockAlwaysOn || (modulosPermitidos["estoque"] == true)
+
+    val allPerfis = listOf("admin", "gerente", "cheff", "garcom", "caixa", "entregador")
+    val perfis = if (currentUserPerfil == "gerente") allPerfis.filter { it != "admin" } else allPerfis
+
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = Color.White,
         unfocusedTextColor = Color.White,
@@ -621,12 +735,15 @@ private fun EditUserDialog(
         unfocusedLabelColor = Color.Gray,
         cursorColor = Color(0xFFFF6B35)
     )
-    
+
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
         title = { Text(t("Editar Usuário", "Edit User"), color = Color.White) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
@@ -666,7 +783,14 @@ private fun EditUserDialog(
                         perfis.forEach { p ->
                             DropdownMenuItem(
                                 text = { Text(getPerfilLabel(p), color = Color.White) },
-                                onClick = { perfil = p; expanded = false }
+                                onClick = {
+                                    perfil = p
+                                    if (p == "admin" || p == "gerente") {
+                                        modulosPermitidos = modulosPermitidos.toMutableMap().apply { put("estoque", true) }
+                                        selectedZones = listOf("*")
+                                    }
+                                    expanded = false
+                                }
                             )
                         }
                     }
@@ -703,31 +827,26 @@ private fun EditUserDialog(
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        if (isStockAlwaysOn) t("Estoque (sempre ativo)", "Stock (always on)")
-                        else t("Acesso ao Estoque", "Stock access"),
-                        color = Color.White
-                    )
-                    Switch(
-                        checked = isStockAlwaysOn || acessoEstoque,
-                        onCheckedChange = { if (!isLoading && !isStockAlwaysOn) acessoEstoque = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF0284C7)
-                        ),
-                        enabled = !isLoading && !isStockAlwaysOn
-                    )
-                }
+                UserModulesAndZonesEditor(
+                    perfil = perfil,
+                    modulosPermitidos = modulosPermitidos,
+                    zones = zones,
+                    selectedZones = selectedZones,
+                    enabled = !isLoading,
+                    onToggleModule = { modKey, nextVal ->
+                        modulosPermitidos = modulosPermitidos.toMutableMap().apply { put(modKey, nextVal) }
+                    },
+                    onZonesChange = { selectedZones = it }
+                )
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(nome, email, perfil, ativo, recebeGorjeta, isStockAlwaysOn || acessoEstoque) },
+                onClick = {
+                    val finalMods = modulosPermitidos.toMutableMap().apply { put("estoque", acessoEstoque) }
+                    val finalZones = if (isStockAlwaysOn) listOf("*") else selectedZones
+                    onConfirm(nome, email, perfil, ativo, recebeGorjeta, acessoEstoque, finalMods, finalZones)
+                },
                 enabled = nome.isNotBlank() && email.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
             ) {
@@ -748,6 +867,121 @@ private fun EditUserDialog(
             }
         }
     )
+}
+
+@Composable
+private fun UserModulesAndZonesEditor(
+    perfil: String,
+    modulosPermitidos: Map<String, Boolean>,
+    zones: List<StockZoneApi>,
+    selectedZones: List<String>,
+    enabled: Boolean,
+    onToggleModule: (String, Boolean) -> Unit,
+    onZonesChange: (List<String>) -> Unit
+) {
+    val isStockAlwaysOn = perfil == "admin" || perfil == "gerente"
+    val stockEnabled = isStockAlwaysOn || (modulosPermitidos["estoque"] == true)
+
+    HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+    Text(
+        text = t("Módulos permitidos", "Allowed modules"),
+        color = Color(0xFFFF6B35),
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+    USER_ASSIGNABLE_MODULES.forEach { modKey ->
+        val lockedOn = modKey == "estoque" && isStockAlwaysOn
+        val checked = if (lockedOn) true else (modulosPermitidos[modKey] == true)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (lockedOn) "${getModuleLabel(modKey)} (${t("sempre", "always")})" else getModuleLabel(modKey),
+                color = Color.White,
+                fontSize = 14.sp
+            )
+            Switch(
+                checked = checked,
+                onCheckedChange = { if (enabled && !lockedOn) onToggleModule(modKey, it) },
+                enabled = enabled && !lockedOn,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = if (modKey == "estoque") Color(0xFF0284C7) else Color(0xFFFF6B35)
+                )
+            )
+        }
+    }
+
+    if (stockEnabled) {
+        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+        Text(
+            text = t("Zonas de estoque permitidas", "Allowed stock zones"),
+            color = Color(0xFF38BDF8),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (isStockAlwaysOn) {
+            Text(
+                text = t("Admin e Gerente acessam todas as zonas.", "Admin and Manager access all zones."),
+                color = Color.LightGray,
+                fontSize = 12.sp
+            )
+        } else {
+            val hasAll = "*" in selectedZones
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = hasAll,
+                    onClick = {
+                        if (enabled) onZonesChange(if (hasAll) emptyList() else listOf("*"))
+                    },
+                    label = { Text(t("Todas as Zonas", "All Zones")) }
+                )
+                zones.forEach { z ->
+                    val zSelected = !hasAll && z.id in selectedZones
+                    FilterChip(
+                        selected = zSelected,
+                        onClick = {
+                            if (enabled) {
+                                val explicit = selectedZones.filter { it != "*" }
+                                onZonesChange(if (z.id in explicit) explicit - z.id else explicit + z.id)
+                            }
+                        },
+                        label = { Text(z.nome) }
+                    )
+                }
+            }
+            if (zones.isEmpty()) {
+                Text(
+                    text = t("Cadastre zonas em Estoque → Config.", "Create zones in Stock → Setup."),
+                    color = Color.Gray,
+                    fontSize = 11.sp
+                )
+            } else if (!hasAll && selectedZones.isEmpty()) {
+                Text(
+                    text = t("Nenhuma zona selecionada (0 zonas visíveis).", "No zones selected (0 zones visible)."),
+                    color = Color(0xFFF59E0B),
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun getModuleLabel(key: String): String = when (key) {
+    "cozinha" -> t("Cozinha (KDS)", "Kitchen (KDS)")
+    "mesas" -> t("Mesas / Garçom", "Tables / Waiter")
+    "caixa" -> t("Caixa / Pagamentos", "Till / Payments")
+    "delivery" -> t("Delivery", "Delivery")
+    "reservas" -> t("Reservas", "Bookings")
+    "relatorios" -> t("Relatórios", "Reports")
+    "estoque" -> t("Estoque & Compras", "Stock & Purchasing")
+    else -> key
 }
 
 @Composable

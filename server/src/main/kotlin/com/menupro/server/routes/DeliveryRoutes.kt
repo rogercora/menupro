@@ -20,6 +20,7 @@ import com.menupro.server.plugins.getNome
 import com.menupro.server.plugins.getPerfil
 import com.menupro.server.plugins.getUserId
 import com.menupro.server.plugins.requireModule
+import com.menupro.server.plugins.requireModuleOrRoles
 import com.menupro.server.plugins.requireRoles
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -1640,7 +1641,7 @@ fun Route.deliveryRoutes() {
             // ==================== MODO ENTREGADOR MOBILE ====================
             route("/entregador") {
                 get("/painel") {
-                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@get
+                    val principal = call.requireModuleOrRoles("delivery", "entregador", "gerente", "admin") ?: return@get
                     val lojaUuid = UUID.fromString(principal.getLojaId())
                     val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
                     val perfil = principal.getPerfil()
@@ -1721,7 +1722,7 @@ fun Route.deliveryRoutes() {
                 }
 
                 patch("/disponibilidade") {
-                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@patch
+                    val principal = call.requireModuleOrRoles("delivery", "entregador", "gerente", "admin") ?: return@patch
                     val lojaUuid = UUID.fromString(principal.getLojaId())
                     val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
                     val perfil = principal.getPerfil()
@@ -1785,7 +1786,7 @@ fun Route.deliveryRoutes() {
                 }
 
                 post("/rotas/{id}/retirar") {
-                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@post
+                    val principal = call.requireModuleOrRoles("delivery", "entregador", "gerente", "admin") ?: return@post
                     val lojaUuid = UUID.fromString(principal.getLojaId())
                     val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
                     val perfil = principal.getPerfil()
@@ -1891,7 +1892,7 @@ fun Route.deliveryRoutes() {
                 }
 
                 post("/rotas/{id}/cheguei") {
-                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@post
+                    val principal = call.requireModuleOrRoles("delivery", "entregador", "gerente", "admin") ?: return@post
                     val lojaUuid = UUID.fromString(principal.getLojaId())
                     val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
                     val perfil = principal.getPerfil()
@@ -1959,7 +1960,7 @@ fun Route.deliveryRoutes() {
                 }
 
                 post("/rotas/{id}/entregar") {
-                    val principal = call.requireRoles("entregador", "gerente", "admin") ?: return@post
+                    val principal = call.requireModuleOrRoles("delivery", "entregador", "gerente", "admin") ?: return@post
                     val lojaUuid = UUID.fromString(principal.getLojaId())
                     val userUuid = runCatching { UUID.fromString(principal.getUserId()) }.getOrNull()
                     val perfil = principal.getPerfil()

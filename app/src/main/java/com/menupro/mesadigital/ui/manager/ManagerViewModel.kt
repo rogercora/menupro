@@ -77,7 +77,7 @@ class ManagerViewModel @Inject constructor(
                     val g = async { apiClient.getTipsOverview() }
                     Triple(e.await(), f.await(), g.await())
                 }
-                val stockResp = if (AppLocaleManager.current.isModuleEnabled("estoque")) {
+                val stockResp = if (AppLocaleManager.current.isUserModuleEnabled("estoque")) {
                     apiClient.getStockDashboard()
                 } else null
 

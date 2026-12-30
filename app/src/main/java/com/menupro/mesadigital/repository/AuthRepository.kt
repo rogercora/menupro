@@ -40,7 +40,14 @@ class AuthRepository @Inject constructor(
                     userProfile = response.usuario.perfil,
                     lojaId = response.usuario.lojaId,
                     organizacaoId = response.usuario.organizacaoId,
-                    isNetworkOwner = isOwner
+                    isNetworkOwner = isOwner,
+                    modulosPermitidos = response.usuario.modulosPermitidos,
+                    estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
+                )
+                AppLocaleManager.applyUserPermissions(
+                    perfil = response.usuario.perfil,
+                    modulosPermitidos = response.usuario.modulosPermitidos,
+                    estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
                 )
                 realtimeClient.connect()
                 AppLocaleManager.setCustomerEnglishOverride(false)
@@ -70,7 +77,14 @@ class AuthRepository @Inject constructor(
                     userProfile = response.usuario.perfil,
                     lojaId = response.usuario.lojaId,
                     organizacaoId = response.usuario.organizacaoId,
-                    isNetworkOwner = true
+                    isNetworkOwner = true,
+                    modulosPermitidos = response.usuario.modulosPermitidos,
+                    estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
+                )
+                AppLocaleManager.applyUserPermissions(
+                    perfil = response.usuario.perfil,
+                    modulosPermitidos = response.usuario.modulosPermitidos,
+                    estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
                 )
                 realtimeClient.disconnect()
                 realtimeClient.connect()
@@ -98,7 +112,14 @@ class AuthRepository @Inject constructor(
                     userProfile = "admin_rede",
                     lojaId = response.usuario.lojaId,
                     organizacaoId = response.usuario.organizacaoId,
-                    isNetworkOwner = true
+                    isNetworkOwner = true,
+                    modulosPermitidos = response.usuario.modulosPermitidos,
+                    estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
+                )
+                AppLocaleManager.applyUserPermissions(
+                    perfil = "admin_rede",
+                    modulosPermitidos = response.usuario.modulosPermitidos,
+                    estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
                 )
                 realtimeClient.disconnect()
                 realtimeClient.connect()

@@ -64,6 +64,8 @@ class AuthDataStore @Inject constructor(
         private val STORE_TOTEM_FEATURED_TAB_ON_KEY = booleanPreferencesKey("store_totem_featured_tab_on")
         private val STORE_TOTEM_FEATURED_TAB_NAME_KEY = stringPreferencesKey("store_totem_featured_tab_name")
         private val STORE_MODULOS_KEY = stringPreferencesKey("store_modulos_ativos")
+        private val USER_MODULOS_KEY = stringPreferencesKey("user_modulos_permitidos")
+        private val USER_STOCK_ZONES_KEY = stringPreferencesKey("user_estoque_zonas")
     }
     
     // Save auth data after login (tokens encrypted via Android Keystore AES-256-GCM)
@@ -76,7 +78,9 @@ class AuthDataStore @Inject constructor(
         userProfile: String,
         lojaId: String,
         organizacaoId: String? = null,
-        isNetworkOwner: Boolean = false
+        isNetworkOwner: Boolean = false,
+        modulosPermitidos: Map<String, Boolean> = emptyMap(),
+        estoqueZonasPermitidas: List<String> = emptyList()
     ) {
         val encryptedToken = TokenCrypto.encrypt(token)
         val encryptedRefresh = refreshToken?.takeIf { it.isNotBlank() }?.let { TokenCrypto.encrypt(it) }
@@ -98,6 +102,9 @@ class AuthDataStore @Inject constructor(
                 prefs.remove(ORGANIZACAO_ID_KEY)
             }
             prefs[IS_NETWORK_OWNER_KEY] = isNetworkOwner
+            prefs[USER_MODULOS_KEY] = modulosPermitidos.entries
+                .joinToString(",") { "${it.key}=${if (it.value) "1" else "0"}" }
+            prefs[USER_STOCK_ZONES_KEY] = estoqueZonasPermitidas.joinToString(",")
         }
     }
 
@@ -124,6 +131,8 @@ class AuthDataStore @Inject constructor(
             prefs.remove(LOJA_ID_KEY)
             prefs.remove(ORGANIZACAO_ID_KEY)
             prefs.remove(IS_NETWORK_OWNER_KEY)
+            prefs.remove(USER_MODULOS_KEY)
+            prefs.remove(USER_STOCK_ZONES_KEY)
         }
     }
 
@@ -199,6 +208,21 @@ class AuthDataStore @Inject constructor(
                 }
             }
         }
+        val userModulosRaw = prefs[USER_MODULOS_KEY].orEmpty()
+        val parsedUserModulos = mutableMapOf<String, Boolean>()
+        if (userModulosRaw.isNotBlank()) {
+            userModulosRaw.split(",").forEach { entry ->
+                val parts = entry.split("=")
+                if (parts.size == 2) {
+                    val key = parts[0].trim()
+                    if (key.isNotBlank()) parsedUserModulos[key] = parts[1].trim() == "1"
+                }
+            }
+        }
+        val parsedUserZones = prefs[USER_STOCK_ZONES_KEY].orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
         return StoreLocaleState(
             pais = prefs[STORE_PAIS_KEY] ?: "BR",
             idioma = idioma,
@@ -233,7 +257,10 @@ class AuthDataStore @Inject constructor(
             totemTempoInatividadeSegundos = (prefs[STORE_TOTEM_INACTIVITY_SEC_KEY] ?: 60).coerceIn(30, 180),
             totemMostrarAbaDestaque = prefs[STORE_TOTEM_FEATURED_TAB_ON_KEY] ?: true,
             totemNomeAbaDestaque = prefs[STORE_TOTEM_FEATURED_TAB_NAME_KEY] ?: "",
-            modulosAtivos = parsedModulos
+            modulosAtivos = parsedModulos,
+            userPerfil = prefs[USER_PROFILE_KEY] ?: "",
+            userModulosPermitidos = parsedUserModulos,
+            estoqueZonasPermitidas = parsedUserZones
         )
     }
     

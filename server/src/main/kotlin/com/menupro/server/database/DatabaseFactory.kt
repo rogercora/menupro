@@ -774,6 +774,13 @@ object DatabaseFactory {
             }
             conn.commit()
 
+            // Step 12: Per-user operational module flags & Stock per-zone whitelist
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS modulos_permitidos TEXT")
+                stmt.execute("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS estoque_zonas_permitidas TEXT")
+            }
+            conn.commit()
+
             val rlsTables = listOf(
                 "organizacoes", "lojas", "usuarios", "mesas", "clientes_mesa", "categorias", "produtos",
                 "variacoes", "opcoes_variacao", "pedidos", "itens_pedido", "fila_cozinha",

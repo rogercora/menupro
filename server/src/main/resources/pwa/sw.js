@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mesadigital-pwa-v5';
+const CACHE_NAME = 'mesadigital-pwa-v6';
 
 const APP_SHELL = [
   './',
