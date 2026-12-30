@@ -317,6 +317,31 @@ export async function updateKitchenStatus(orderId, status) {
   });
 }
 
+// Hospitality & Corporate Catering
+export async function getHospitalityDashboard() {
+  const res = await apiRequest('/api/hospitality/dashboard');
+  return res?.data || null;
+}
+
+export async function getHospitalityKitchenPrep() {
+  const res = await apiRequest('/api/hospitality/kitchen-prep');
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function updateHospitalityStatus(eventId, payload) {
+  return apiRequest(`/api/hospitality/events/${encodeURIComponent(eventId)}/status`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function postHospitalityMessage(eventId, mensagem, canal = 'internal_prep') {
+  return apiRequest(`/api/hospitality/events/${encodeURIComponent(eventId)}/messages`, {
+    method: 'POST',
+    body: { mensagem, canal },
+  });
+}
+
 // Network Owner
 export async function getNetworkOverview(periodo = 'hoje') {
   const res = await apiRequest(`/api/rede/overview?periodo=${encodeURIComponent(periodo)}`);

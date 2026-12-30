@@ -2145,6 +2145,122 @@ class ApiClient @Inject constructor(
     } catch (e: Exception) {
         ApiResponse(success = false, error = e.message)
     }
+
+    // ==================== HOSPITALITY & CATERING B2B ====================
+
+    suspend fun getHospitalityDashboard(): ApiResponse<HospitalityDashboardApi> = try {
+        client.get("$baseUrl/api/hospitality/dashboard") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun getHospitalityKitchenPrep(): ApiResponse<List<HospitalityEventApi>> = try {
+        client.get("$baseUrl/api/hospitality/kitchen-prep") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updateHospitalityConfig(body: UpdateHospitalityConfigBody): ApiResponse<HospitalityConfigApi> = try {
+        client.put("$baseUrl/api/hospitality/config") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun createHospitalityPackage(body: UpsertHospitalityPackageBody): ApiResponse<HospitalityPackageApi> = try {
+        client.post("$baseUrl/api/hospitality/packages") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updateHospitalityPackage(id: String, body: UpsertHospitalityPackageBody): ApiResponse<HospitalityPackageApi> = try {
+        client.put("$baseUrl/api/hospitality/packages/$id") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun deleteHospitalityPackage(id: String): ApiResponse<Map<String, String>> = try {
+        client.delete("$baseUrl/api/hospitality/packages/$id") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun createHospitalityClient(body: UpsertHospitalityClientBody): ApiResponse<HospitalityClientApi> = try {
+        client.post("$baseUrl/api/hospitality/clients") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun deleteHospitalityClient(id: String): ApiResponse<Map<String, String>> = try {
+        client.delete("$baseUrl/api/hospitality/clients/$id") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun createHospitalityEvent(body: CreateInternalHospitalityEventBody): ApiResponse<HospitalityEventApi> = try {
+        client.post("$baseUrl/api/hospitality/events") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updateHospitalityQuote(id: String, body: UpdateHospitalityQuoteBody): ApiResponse<HospitalityEventApi> = try {
+        client.put("$baseUrl/api/hospitality/events/$id/quote") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updateHospitalityStatus(id: String, body: UpdateHospitalityStatusBody): ApiResponse<HospitalityEventApi> = try {
+        client.patch("$baseUrl/api/hospitality/events/$id/status") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun updateHospitalityBilling(id: String, body: UpdateHospitalityBillingBody): ApiResponse<HospitalityEventApi> = try {
+        client.patch("$baseUrl/api/hospitality/events/$id/billing") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
+    suspend fun postHospitalityMessage(id: String, mensagem: String, canal: String = "internal_prep"): ApiResponse<HospitalityMessageApi> = try {
+        client.post("$baseUrl/api/hospitality/events/$id/messages") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(HospitalityMessageBody(mensagem = mensagem, canal = canal))
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
 }
 
 @Serializable
@@ -3971,4 +4087,254 @@ data class ExpiryBatchApi(
 @Serializable
 data class UpdateBatchStatusBody(
     val statusLote: String
+)
+
+// ==================== HOSPITALITY DTOs ====================
+
+@Serializable
+data class HospitalityConfigApi(
+    val lojaId: String = "",
+    val slug: String = "",
+    val publicPath: String = "",
+    val antecedenciaMinimaHoras: Int = 24,
+    val tituloPortal: String? = null,
+    val descricaoPortal: String? = null,
+    val itensDevolucaoPadrao: List<String> = emptyList(),
+    val ativo: Boolean = true
+)
+
+@Serializable
+data class UpdateHospitalityConfigBody(
+    val slug: String? = null,
+    val antecedenciaMinimaHoras: Int = 24,
+    val tituloPortal: String? = null,
+    val descricaoPortal: String? = null,
+    val itensDevolucaoPadrao: List<String> = emptyList(),
+    val ativo: Boolean = true
+)
+
+@Serializable
+data class HospitalityClientApi(
+    val id: String = "",
+    val organizacaoNome: String = "",
+    val contatoNome: String = "",
+    val contatoEmail: String = "",
+    val contatoTelefone: String? = null,
+    val costCentrePadrao: String? = null,
+    val notas: String? = null,
+    val eventosCount: Int = 0
+)
+
+@Serializable
+data class UpsertHospitalityClientBody(
+    val organizacaoNome: String,
+    val contatoNome: String,
+    val contatoEmail: String,
+    val contatoTelefone: String? = null,
+    val costCentrePadrao: String? = null,
+    val notas: String? = null
+)
+
+@Serializable
+data class HospitalityPackageApi(
+    val id: String = "",
+    val tipo: String = "package",
+    val nome: String = "",
+    val descricao: String? = null,
+    val categoria: String = "Catering",
+    val preco: Double = 0.0,
+    val minimoPessoas: Int = 5,
+    val duracaoPadraoMin: Int = 120,
+    val itensInclusos: List<String> = emptyList(),
+    val equipamentosRetorno: List<String> = emptyList(),
+    val alergenos: List<String> = emptyList(),
+    val tagsDieta: List<String> = emptyList(),
+    val envolveCozinha: Boolean = false,
+    val ativo: Boolean = true,
+    val ordem: Int = 0
+)
+
+@Serializable
+data class UpsertHospitalityPackageBody(
+    val tipo: String = "package",
+    val nome: String,
+    val descricao: String? = null,
+    val categoria: String = "Catering",
+    val preco: Double = 0.0,
+    val minimoPessoas: Int = 5,
+    val duracaoPadraoMin: Int = 120,
+    val itensInclusos: List<String> = emptyList(),
+    val equipamentosRetorno: List<String> = emptyList(),
+    val alergenos: List<String> = emptyList(),
+    val tagsDieta: List<String> = emptyList(),
+    val envolveCozinha: Boolean = false,
+    val ativo: Boolean = true,
+    val ordem: Int = 0
+)
+
+@Serializable
+data class HospitalityEventItemApi(
+    val id: String? = null,
+    val pacoteId: String? = null,
+    val tipo: String = "package",
+    val nome: String = "",
+    val quantidade: Int = 1,
+    val precoUnitario: Double = 0.0,
+    val subtotal: Double = 0.0,
+    val observacao: String? = null
+)
+
+@Serializable
+data class HospitalityMessageApi(
+    val id: String = "",
+    val canal: String = "internal_prep",
+    val autorTipo: String = "",
+    val autorNome: String = "",
+    val mensagem: String = "",
+    val createdAt: String = ""
+)
+
+@Serializable
+data class HospitalityEventApi(
+    val id: String = "",
+    val lojaId: String = "",
+    val codigo: String = "",
+    val tokenAcompanhamento: String = "",
+    val trackPath: String = "",
+    val clienteB2bId: String? = null,
+    val organizacaoNome: String = "",
+    val contatoNome: String = "",
+    val contatoEmail: String = "",
+    val contatoTelefone: String? = null,
+    val costCentrePo: String? = null,
+    val tituloEvento: String = "",
+    val dataEvento: String = "",
+    val horaInicio: String = "",
+    val horaFim: String? = null,
+    val horaRecolhimento: String? = null,
+    val localSala: String = "",
+    val quantidadePessoas: Int = 10,
+    val pacoteId: String? = null,
+    val pacoteNome: String? = null,
+    val sobMedida: Boolean = false,
+    val status: String = "quote_requested",
+    val subtotal: Double = 0.0,
+    val ajusteValor: Double = 0.0,
+    val taxaEntregaMontagem: Double = 0.0,
+    val totalFinal: Double = 0.0,
+    val pagamentoStatus: String = "unbilled",
+    val pagamentoMetodo: String = "b2b_invoice",
+    val faturaReferencia: String? = null,
+    val envolveCozinha: Boolean = false,
+    val alergenosEvento: List<String> = emptyList(),
+    val restricoesDieteticas: List<String> = emptyList(),
+    val observacoesCliente: String? = null,
+    val respostaGerente: String? = null,
+    val notasCozinhaChef: String? = null,
+    val equipamentosRetorno: List<String> = emptyList(),
+    val equipamentosRecolhidos: Boolean = false,
+    val criadoPorCliente: Boolean = true,
+    val responsavelId: String? = null,
+    val responsavelNome: String? = null,
+    val createdAt: String = "",
+    val itens: List<HospitalityEventItemApi> = emptyList(),
+    val mensagens: List<HospitalityMessageApi> = emptyList()
+)
+
+@Serializable
+data class HospitalitySummaryApi(
+    val pendingQuotes: Int = 0,
+    val quotesSent: Int = 0,
+    val todayEvents: Int = 0,
+    val upcomingEvents: Int = 0,
+    val awaitingCollection: Int = 0,
+    val unbilledTotal: Double = 0.0
+)
+
+@Serializable
+data class HospitalityDashboardApi(
+    val storeName: String = "",
+    val currency: String = "GBP",
+    val currencySymbol: String = "£",
+    val language: String = "en-GB",
+    val isManager: Boolean = false,
+    val summary: HospitalitySummaryApi = HospitalitySummaryApi(),
+    val config: HospitalityConfigApi = HospitalityConfigApi(),
+    val packages: List<HospitalityPackageApi> = emptyList(),
+    val clients: List<HospitalityClientApi> = emptyList(),
+    val events: List<HospitalityEventApi> = emptyList(),
+    val validAllergens: List<String> = emptyList()
+)
+
+@Serializable
+data class PublicRequestExtraItemBody(
+    val pacoteId: String,
+    val quantidade: Int = 1
+)
+
+@Serializable
+data class CreateInternalHospitalityEventBody(
+    val organizacaoNome: String,
+    val contatoNome: String,
+    val contatoEmail: String,
+    val contatoTelefone: String? = null,
+    val costCentrePo: String? = null,
+    val clienteB2bId: String? = null,
+    val tituloEvento: String,
+    val dataEvento: String,
+    val horaInicio: String,
+    val horaFim: String? = null,
+    val horaRecolhimento: String? = null,
+    val localSala: String,
+    val quantidadePessoas: Int = 10,
+    val pacoteId: String? = null,
+    val sobMedida: Boolean = false,
+    val status: String = "confirmed",
+    val envolveCozinha: Boolean = false,
+    val extras: List<PublicRequestExtraItemBody> = emptyList(),
+    val customItems: List<HospitalityEventItemApi> = emptyList(),
+    val ajusteValor: Double = 0.0,
+    val taxaEntregaMontagem: Double = 0.0,
+    val alergenosEvento: List<String> = emptyList(),
+    val restricoesDieteticas: List<String> = emptyList(),
+    val equipamentosRetorno: List<String> = emptyList(),
+    val observacoesCliente: String? = null,
+    val respostaGerente: String? = null,
+    val notasCozinhaChef: String? = null
+)
+
+@Serializable
+data class UpdateHospitalityQuoteBody(
+    val status: String? = null,
+    val itens: List<HospitalityEventItemApi>? = null,
+    val ajusteValor: Double = 0.0,
+    val taxaEntregaMontagem: Double = 0.0,
+    val envolveCozinha: Boolean? = null,
+    val respostaGerente: String? = null,
+    val notasCozinhaChef: String? = null,
+    val equipamentosRetorno: List<String>? = null,
+    val costCentrePo: String? = null,
+    val horaRecolhimento: String? = null
+)
+
+@Serializable
+data class UpdateHospitalityStatusBody(
+    val status: String? = null,
+    val equipamentosRecolhidos: Boolean? = null,
+    val notasCozinhaChef: String? = null,
+    val assumeOwnership: Boolean = false
+)
+
+@Serializable
+data class UpdateHospitalityBillingBody(
+    val pagamentoStatus: String,
+    val pagamentoMetodo: String = "b2b_invoice",
+    val faturaReferencia: String? = null,
+    val costCentrePo: String? = null
+)
+
+@Serializable
+data class HospitalityMessageBody(
+    val mensagem: String,
+    val canal: String = "internal_prep"
 )

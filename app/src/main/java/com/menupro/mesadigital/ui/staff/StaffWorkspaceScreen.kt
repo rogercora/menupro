@@ -46,6 +46,7 @@ fun StaffWorkspaceScreen(
     onNavigateToCourier: () -> Unit,
     onNavigateToStock: () -> Unit,
     onNavigateToPurchasing: () -> Unit = {},
+    onNavigateToHospitality: () -> Unit = {},
     onNavigateToReports: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -78,6 +79,9 @@ fun StaffWorkspaceScreen(
         }
         if (appLocale.isUserModuleEnabled("compras")) {
             add(StaffModuleTile(t("Compras (POs)", "Purchasing (POs)"), t("Pedidos a fornecedores", "Supplier purchase orders"), Icons.Default.ShoppingCart, "purchasing", Color(0xFFFF6B35)))
+        }
+        if (appLocale.isUserModuleEnabled("hospitality")) {
+            add(StaffModuleTile(t("Hospitality", "Hospitality"), t("Eventos & catering B2B", "B2B events & catering"), Icons.Default.Celebration, "hospitality", Color(0xFF10B981)))
         }
         if (appLocale.isUserModuleEnabled("relatorios")) {
             add(StaffModuleTile(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF64748B)))
@@ -172,6 +176,7 @@ fun StaffWorkspaceScreen(
                                         "courier" -> onNavigateToCourier()
                                         "stock" -> onNavigateToStock()
                                         "purchasing" -> onNavigateToPurchasing()
+                                        "hospitality" -> onNavigateToHospitality()
                                         "reports" -> onNavigateToReports()
                                     }
                                 },

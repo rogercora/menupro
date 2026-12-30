@@ -23,6 +23,8 @@ import com.menupro.mesadigital.ui.i18n.t
 import java.util.concurrent.TimeUnit
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,6 +35,7 @@ fun KitchenScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showHospitalityPrep by remember { mutableStateOf(false) }
 
     // Live timer tick every 30s so elapsed minutes update automatically
     LaunchedEffect(Unit) {
@@ -107,8 +110,27 @@ fun KitchenScreen(
                         modifier = Modifier.padding(end = 8.dp)
                     )
                     
+                    // Hospitality Prep trigger (only when Chef/Kitchen events exist)
+                    if (uiState.hospitalityPrep.isNotEmpty()) {
+                        FilterChip(
+                            selected = showHospitalityPrep,
+                            onClick = { showHospitalityPrep = true },
+                            label = {
+                                Text(
+                                    t("Hospitality (${uiState.hospitalityPrep.size})", "Hospitality (${uiState.hospitalityPrep.size})"),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color(0xFFF59E0B).copy(alpha = 0.18f),
+                                labelColor = Color(0xFFFBBF24)
+                            ),
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                    }
+
                     // Refresh button
-                    IconButton(onClick = { viewModel.loadOrders() }) {
+                    IconButton(onClick = { viewModel.loadOrders(); viewModel.loadHospitalityPrep() }) {
                         Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
                     
@@ -188,6 +210,59 @@ fun KitchenScreen(
             statusMessage = uiState.printStatusMessage,
             onPrint = { viewModel.executePrint() },
             onDismiss = { viewModel.dismissPrintPreview() }
+        )
+    }
+
+    if (showHospitalityPrep) {
+        AlertDialog(
+            onDismissRequest = { showHospitalityPrep = false },
+            title = { Text(t("Agenda Hospitality (Cozinha)", "Hospitality Kitchen Prep")) },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    uiState.hospitalityPrep.forEach { ev ->
+                        var noteInput by remember(ev.id) { mutableStateOf("") }
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${ev.codigo} · ${ev.tituloEvento}", fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("📅 ${ev.dataEvento}  ⏰ ${ev.horaInicio}  •  👥 ${ev.quantidadePessoas} pax  •  📍 ${ev.localSala}", color = Color(0xFF38BDF8), fontSize = 12.sp)
+                                ev.itens.forEach { it ->
+                                    Text("• ${it.quantidade}× ${it.nome}", color = Color(0xFFE2E8F0), fontSize = 12.sp)
+                                }
+                                if (ev.alergenosEvento.isNotEmpty() || ev.restricoesDieteticas.isNotEmpty()) {
+                                    Text("⚠️ ${(ev.restricoesDieteticas + ev.alergenosEvento).joinToString(", ")}", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                if (!ev.notasCozinhaChef.isNullOrBlank()) {
+                                    Text("📝 ${ev.notasCozinhaChef}", color = Color(0xFFFBBF24), fontSize = 12.sp)
+                                }
+                                ev.mensagens.forEach { m ->
+                                    Text("${m.autorNome}: ${m.mensagem}", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = noteInput,
+                                        onValueChange = { noteInput = it },
+                                        placeholder = { Text(t("Nota p/ Hospitality...", "Note to Hospitality..."), fontSize = 11.sp) },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true
+                                    )
+                                    Button(onClick = {
+                                        if (noteInput.isNotBlank()) {
+                                            viewModel.sendHospitalityPrepNote(ev.id, noteInput)
+                                            noteInput = ""
+                                        }
+                                    }) { Text(t("Enviar", "Send")) }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHospitalityPrep = false }) { Text(t("Fechar", "Close")) }
+            }
         )
     }
 }

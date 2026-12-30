@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mesadigital-pwa-v8';
+const CACHE_NAME = 'mesadigital-pwa-v9';
 
 const APP_SHELL = [
   './',
@@ -11,6 +11,7 @@ const APP_SHELL = [
   './js/offline-outbox.js',
   './js/stock-helpers.js',
   './js/views/courier.js',
+  './js/views/hospitality.js',
   './js/views/kitchen.js',
   './js/views/network.js',
   './js/views/reports.js',

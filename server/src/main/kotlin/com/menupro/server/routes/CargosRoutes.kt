@@ -49,7 +49,8 @@ private val STARTER_CARGOS = listOf(
     StarterCargoSpec("cheff", "Cozinha / Cheff", "Kitchen / Chef", "Fila de pedidos na cozinha (KDS)", "Kitchen order queue (KDS)", "cheff", false),
     StarterCargoSpec("garcom", "Garçom", "Waiter", "Atendimento de mesas e salão", "Table service and floor", "garcom", true),
     StarterCargoSpec("caixa", "Caixa", "Till / Cashier", "Pagamentos, fechamento e venda rápida", "Payments, billing & quick sale", "caixa", false),
-    StarterCargoSpec("entregador", "Entregador", "Courier / Driver", "Entregas e rotas", "Deliveries and routes", "entregador", false)
+    StarterCargoSpec("entregador", "Entregador", "Courier / Driver", "Entregas e rotas", "Deliveries and routes", "entregador", false),
+    StarterCargoSpec("hospitality", "Hospitality & Eventos", "Hospitality Coordinator", "Execução de eventos e catering B2B", "B2B events & catering execution", "colaborador", false)
 )
 
 @Serializable
@@ -102,6 +103,10 @@ internal fun ensureStarterCargosForStore(lojaUuid: UUID) {
     val now = Instant.now()
     for (spec in missing) {
         val mods = defaultUserModulesForRole(spec.perfilBase, acessoEstoque = (spec.perfilBase == "admin" || spec.perfilBase == "gerente"))
+            .toMutableMap()
+        if (spec.slug == "hospitality") {
+            mods["hospitality"] = true
+        }
         val zonesJson = if (spec.perfilBase == "admin" || spec.perfilBase == "gerente") {
             serializeAllowedZoneIds(listOf("*"))
         } else {

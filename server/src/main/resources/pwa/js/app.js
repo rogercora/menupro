@@ -21,6 +21,7 @@ import {
   t,
 } from './i18n.js';
 import { createCourierView } from './views/courier.js';
+import { createHospitalityView } from './views/hospitality.js';
 import { createKitchenView } from './views/kitchen.js';
 import { createNetworkView } from './views/network.js';
 import { createReportsView } from './views/reports.js';
@@ -115,6 +116,9 @@ function getAvailableTabs(usuario) {
   }
   if (hasStockAccess(usuario)) {
     tabs.push({ key: 'stock', icon: '📦', labelKey: 'tabStock' });
+  }
+  if (hasUserModule(usuario, 'hospitality')) {
+    tabs.push({ key: 'hospitality', icon: '🥂', labelKey: 'tabHospitality' });
   }
   return tabs;
 }
@@ -313,6 +317,8 @@ function createViewInstance(tabKey) {
         getCurrency,
         toast,
       });
+    case 'hospitality':
+      return createHospitalityView({ toast });
     case 'stock':
       return createStockView({
         getUser,

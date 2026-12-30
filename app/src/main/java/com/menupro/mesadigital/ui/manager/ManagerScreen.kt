@@ -64,6 +64,7 @@ fun ManagerScreen(
     onNavigateToSettings: () -> Unit = {},
     onNavigateToStock: () -> Unit = {},
     onNavigateToPurchasing: () -> Unit = {},
+    onNavigateToHospitality: () -> Unit = {},
     onNavigateBack: (() -> Unit)? = null,
     onLogout: () -> Unit,
     viewModel: ManagerViewModel = hiltViewModel()
@@ -115,6 +116,7 @@ fun ManagerScreen(
         ManagerMenuItem(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
         ManagerMenuItem(t("Estoque", "Stock"), t("Contagem, validades e entregas", "Counts, expiry & receiving"), Icons.Default.Inventory2, "stock", if (stockBadgeCount != null) Color(0xFFF59E0B) else Color(0xFF0284C7), badge = stockBadgeCount),
         ManagerMenuItem(t("Compras (POs)", "Purchasing (POs)"), t("Pedidos a fornecedores", "Supplier purchase orders"), Icons.Default.ShoppingCart, "purchasing", Color(0xFFFF6B35)),
+        ManagerMenuItem(t("Hospitality", "Hospitality"), t("Eventos & catering B2B", "B2B events & catering"), Icons.Default.Celebration, "hospitality", Color(0xFF10B981)),
         ManagerMenuItem(t("Configurações", "Settings"), t("Idioma, moeda e loja", "Language, currency & store"), Icons.Default.Settings, "settings", Color(0xFF795548)),
     ).filter { item ->
         when (item.route) {
@@ -131,6 +133,7 @@ fun ManagerScreen(
             "reports" -> appLocale.isUserModuleEnabled("relatorios")
             "stock" -> appLocale.isUserModuleEnabled("estoque")
             "purchasing" -> appLocale.isUserModuleEnabled("compras")
+            "hospitality" -> appLocale.isUserModuleEnabled("hospitality")
             else -> true
         }
     }
@@ -357,6 +360,7 @@ fun ManagerScreen(
                                     "reports" -> onNavigateToReports()
                                     "stock" -> onNavigateToStock()
                                     "purchasing" -> onNavigateToPurchasing()
+                                    "hospitality" -> onNavigateToHospitality()
                                     "settings" -> onNavigateToSettings()
                                 }
                             }

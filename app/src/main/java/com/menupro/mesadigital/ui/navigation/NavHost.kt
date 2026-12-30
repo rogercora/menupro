@@ -83,6 +83,7 @@ import com.menupro.mesadigital.ui.cart.CartViewModel
 import com.menupro.mesadigital.ui.cashier.CashierScreen
 import com.menupro.mesadigital.ui.cashier.TransactionsScreen
 import com.menupro.mesadigital.ui.delivery.CourierMobileScreen
+import com.menupro.mesadigital.ui.hospitality.HospitalityScreen
 import com.menupro.mesadigital.ui.delivery.DeliveryScreen
 import com.menupro.mesadigital.ui.kitchen.KitchenScreen
 import com.menupro.mesadigital.ui.manager.ManagerScreen
@@ -151,6 +152,7 @@ object Routes {
     const val CASHIER = "cashier"
     const val TRANSACTIONS = "transactions"
     const val RESERVATIONS = "reservations"
+    const val HOSPITALITY = "hospitality"
     const val DELIVERY = "delivery"
     const val COURIER = "courier"
     const val MANAGER = "manager"
@@ -563,6 +565,14 @@ fun MesaDigitalNavHost(
             )
         }
 
+        composable(Routes.HOSPITALITY) {
+            val canGoBack = navController.previousBackStackEntry != null
+            HospitalityScreen(
+                onNavigateBack = if (canGoBack) { { navController.popBackStack() } } else null,
+                onLogout = if (!canGoBack) performLogout else null
+            )
+        }
+
         composable(Routes.DELIVERY) {
             DeliveryScreen(
                 onNavigateBack = {
@@ -591,6 +601,7 @@ fun MesaDigitalNavHost(
                 onNavigateToCourier = { navController.navigate(Routes.COURIER) },
                 onNavigateToStock = { navController.navigate(Routes.ADMIN_STOCK) },
                 onNavigateToPurchasing = { navController.navigate(Routes.ADMIN_PURCHASING) },
+                onNavigateToHospitality = { navController.navigate(Routes.HOSPITALITY) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onLogout = performLogout
             )
@@ -639,6 +650,7 @@ fun MesaDigitalNavHost(
                 onNavigateToMesaPreview = { navController.navigate(Routes.ADMIN_MESA_PREVIEW) },
                 onNavigateToStock = { navController.navigate(Routes.ADMIN_STOCK) },
                 onNavigateToPurchasing = { navController.navigate(Routes.ADMIN_PURCHASING) },
+                onNavigateToHospitality = { navController.navigate(Routes.HOSPITALITY) },
                 onNavigateToManager = { navController.navigate(Routes.MANAGER) },
                 onReturnToNetwork = {
                     navController.navigate(Routes.NETWORK_OWNER) {
@@ -980,6 +992,7 @@ fun MesaDigitalNavHost(
                 onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
                 onNavigateToStock = { navController.navigate(Routes.ADMIN_STOCK) },
                 onNavigateToPurchasing = { navController.navigate(Routes.ADMIN_PURCHASING) },
+                onNavigateToHospitality = { navController.navigate(Routes.HOSPITALITY) },
                 onNavigateBack = if (fromAdmin) { { navController.popBackStack() } } else null,
                 onLogout = performLogout
             )
@@ -1147,7 +1160,8 @@ internal fun resolveStaffStartRoute(locale: StoreLocaleState, profile: UserProfi
         !locale.isUserModuleEnabled("cozinha") &&
         !locale.isUserModuleEnabled("relatorios") &&
         !locale.isUserModuleEnabled("estoque") &&
-        !locale.isUserModuleEnabled("compras")
+        !locale.isUserModuleEnabled("compras") &&
+        !locale.isUserModuleEnabled("hospitality")
     ) {
         return Routes.CASHIER
     }
@@ -1157,7 +1171,8 @@ internal fun resolveStaffStartRoute(locale: StoreLocaleState, profile: UserProfi
         !locale.isUserModuleEnabled("delivery") &&
         !locale.isUserModuleEnabled("relatorios") &&
         !locale.isUserModuleEnabled("estoque") &&
-        !locale.isUserModuleEnabled("compras")
+        !locale.isUserModuleEnabled("compras") &&
+        !locale.isUserModuleEnabled("hospitality")
     ) {
         return Routes.WAITER
     }
@@ -1170,6 +1185,7 @@ internal fun resolveStaffStartRoute(locale: StoreLocaleState, profile: UserProfi
         destinations += if (profile == UserProfile.ENTREGADOR) Routes.COURIER else Routes.DELIVERY
     }
     if (locale.isUserModuleEnabled("reservas")) destinations += Routes.RESERVATIONS
+    if (locale.isUserModuleEnabled("hospitality")) destinations += Routes.HOSPITALITY
     if (locale.isUserModuleEnabled("relatorios")) destinations += Routes.ADMIN_REPORTS
     if (locale.isUserModuleEnabled("estoque")) destinations += Routes.ADMIN_STOCK
     if (locale.isUserModuleEnabled("compras") && Routes.ADMIN_STOCK !in destinations) {

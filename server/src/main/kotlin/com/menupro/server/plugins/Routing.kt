@@ -11,6 +11,7 @@ import com.menupro.server.routes.expedientesRoutes
 import com.menupro.server.routes.feedbackRoutes
 import com.menupro.server.routes.fidelidadeRoutes
 import com.menupro.server.routes.gorjetasRoutes
+import com.menupro.server.routes.hospitalityRoutes
 import com.menupro.server.routes.mesasExtrasRoutes
 import com.menupro.server.routes.mesasRoutes
 import com.menupro.server.routes.networkOwnerRoutes
@@ -67,5 +68,6 @@ fun Application.configureRouting() {
         superAdminRoutes()    // Painel Super-Admin Multi-Tenant (organizações, lojas, módulos)
         networkOwnerRoutes()  // Painel do Dono de Rede Multi-Filial (dashboard consolidado + troca de filial)
         estoqueRoutes()       // Módulo Estoque, IA Vision, Recebimento com Validade & Purchase Orders
+        hospitalityRoutes()   // Módulo Hospitality & Catering B2B (portal público, orçamentos, execução & cozinha)
     }
 }

@@ -34,7 +34,8 @@ val USER_ASSIGNABLE_MODULES = listOf(
     "reservas",
     "relatorios",
     "estoque",
-    "compras"
+    "compras",
+    "hospitality"
 )
 
 val ALL_STORE_MODULES = listOf(
@@ -49,7 +50,8 @@ val ALL_STORE_MODULES = listOf(
     "avaliacoes",
     "impressora",
     "estoque",
-    "compras"
+    "compras",
+    "hospitality"
 )
 
 val DEFAULT_STORE_MODULES: Map<String, Boolean> = ALL_STORE_MODULES.associateWith { true }
@@ -91,7 +93,8 @@ object StorePresets {
             "avaliacoes" to true,
             "impressora" to true,
             "estoque" to true,
-            "compras" to true
+            "compras" to true,
+            "hospitality" to false
         )
     )
 
@@ -112,7 +115,8 @@ object StorePresets {
             "avaliacoes" to true,
             "impressora" to true,
             "estoque" to true,
-            "compras" to true
+            "compras" to true,
+            "hospitality" to false
         )
     )
 
@@ -228,7 +232,8 @@ fun defaultUserModulesForRole(perfil: String, acessoEstoque: Boolean): Map<Strin
             "reservas" to false,
             "relatorios" to false,
             "estoque" to acessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         "garcom" -> linkedMapOf(
             "cozinha" to true,
@@ -238,7 +243,8 @@ fun defaultUserModulesForRole(perfil: String, acessoEstoque: Boolean): Map<Strin
             "reservas" to true,
             "relatorios" to false,
             "estoque" to acessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         "caixa" -> linkedMapOf(
             "cozinha" to false,
@@ -248,7 +254,8 @@ fun defaultUserModulesForRole(perfil: String, acessoEstoque: Boolean): Map<Strin
             "reservas" to true,
             "relatorios" to false,
             "estoque" to acessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         "entregador" -> linkedMapOf(
             "cozinha" to false,
@@ -258,7 +265,8 @@ fun defaultUserModulesForRole(perfil: String, acessoEstoque: Boolean): Map<Strin
             "reservas" to false,
             "relatorios" to false,
             "estoque" to acessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         "colaborador" -> linkedMapOf(
             "cozinha" to false,
@@ -268,7 +276,8 @@ fun defaultUserModulesForRole(perfil: String, acessoEstoque: Boolean): Map<Strin
             "reservas" to false,
             "relatorios" to false,
             "estoque" to acessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         else -> USER_ASSIGNABLE_MODULES.associateWith { false }
     }

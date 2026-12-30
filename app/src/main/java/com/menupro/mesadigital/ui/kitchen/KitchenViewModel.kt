@@ -3,6 +3,7 @@ package com.menupro.mesadigital.ui.kitchen
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.HospitalityEventApi
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.printer.EscPosBuilder
 import com.menupro.mesadigital.printer.EscPosDocument
@@ -78,6 +79,7 @@ data class KitchenOrderItem(
 data class KitchenUiState(
     val isLoading: Boolean = false,
     val orders: List<KitchenOrder> = emptyList(),
+    val hospitalityPrep: List<HospitalityEventApi> = emptyList(),
     val selectedFilter: OrderType? = null,
     val printerConfig: PrinterConfig = PrinterConfig(),
     val previewDocument: EscPosDocument? = null,
@@ -110,6 +112,7 @@ class KitchenViewModel @Inject constructor(
 
     init {
         loadOrders()
+        loadHospitalityPrep()
         observeRealtimeEvents()
         viewModelScope.launch {
             printerManager.preferences.configFlow.collect { cfg ->
@@ -126,7 +129,35 @@ class KitchenViewModel @Inject constructor(
                         Timber.d("Kitchen refreshing due to WS event: ${event.type}")
                         loadOrders()
                     }
+                    "HOSPITALITY_EVENT_UPDATED" -> {
+                        loadHospitalityPrep()
+                    }
                 }
+            }
+        }
+    }
+
+    fun loadHospitalityPrep() {
+        viewModelScope.launch {
+            if (!AppLocaleManager.current.isModuleEnabled("hospitality")) {
+                _uiState.value = _uiState.value.copy(hospitalityPrep = emptyList())
+                return@launch
+            }
+            val resp = apiClient.getHospitalityKitchenPrep()
+            if (resp.success && resp.data != null) {
+                _uiState.value = _uiState.value.copy(hospitalityPrep = resp.data)
+            }
+        }
+    }
+
+    fun sendHospitalityPrepNote(eventId: String, message: String) {
+        if (message.isBlank()) return
+        viewModelScope.launch {
+            val res = apiClient.postHospitalityMessage(eventId, message.trim(), "internal_prep")
+            if (res.success) {
+                loadHospitalityPrep()
+            } else {
+                _uiState.value = _uiState.value.copy(error = res.error ?: "Failed to send note")
             }
         }
     }

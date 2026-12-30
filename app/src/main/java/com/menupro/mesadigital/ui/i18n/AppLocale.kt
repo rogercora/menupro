@@ -33,7 +33,8 @@ val ALL_STORE_MODULES = listOf(
     "avaliacoes",
     "impressora",
     "estoque",
-    "compras"
+    "compras",
+    "hospitality"
 )
 
 val DEFAULT_STORE_MODULES: Map<String, Boolean> = ALL_STORE_MODULES.associateWith { true }
@@ -195,7 +196,8 @@ val USER_ASSIGNABLE_MODULES = listOf(
     "reservas",
     "relatorios",
     "estoque",
-    "compras"
+    "compras",
+    "hospitality"
 )
 
 fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false): Map<String, Boolean> {
@@ -209,7 +211,8 @@ fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false
             "reservas" to false,
             "relatorios" to false,
             "estoque" to legacyAcessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         "garcom" -> mapOf(
             "cozinha" to true,
@@ -219,7 +222,8 @@ fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false
             "reservas" to true,
             "relatorios" to false,
             "estoque" to legacyAcessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         "caixa" -> mapOf(
             "cozinha" to false,
@@ -229,7 +233,8 @@ fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false
             "reservas" to true,
             "relatorios" to false,
             "estoque" to legacyAcessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         "entregador" -> mapOf(
             "cozinha" to false,
@@ -239,7 +244,8 @@ fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false
             "reservas" to false,
             "relatorios" to false,
             "estoque" to legacyAcessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         "colaborador" -> mapOf(
             "cozinha" to false,
@@ -249,7 +255,8 @@ fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false
             "reservas" to false,
             "relatorios" to false,
             "estoque" to legacyAcessoEstoque,
-            "compras" to false
+            "compras" to false,
+            "hospitality" to false
         )
         else -> USER_ASSIGNABLE_MODULES.associateWith { false }
     }

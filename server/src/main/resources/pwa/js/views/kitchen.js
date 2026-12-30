@@ -1,4 +1,4 @@
-import { getKitchenQueue, updateKitchenStatus } from '../api.js';
+import { getHospitalityKitchenPrep, getKitchenQueue, postHospitalityMessage, updateKitchenStatus } from '../api.js';
 import { escapeHtml, t } from '../i18n.js';
 
 const SOUND_KEY = 'md_kds_sound';
@@ -23,6 +23,7 @@ function formatVariation(v) {
 export function createKitchenView({ toast }) {
   let root = null;
   let orders = [];
+  let hospPrep = [];
   let filter = 'all';
   let loading = false;
   let errorMsg = '';
@@ -73,7 +74,10 @@ export function createKitchenView({ toast }) {
       render();
     }
     try {
-      const next = await getKitchenQueue();
+      const [next, nextHosp] = await Promise.all([
+        getKitchenQueue(),
+        getHospitalityKitchenPrep().catch(() => []),
+      ]);
       const pendingNow = next.filter((o) => o.status === 'pendente');
       if (initialLoaded) {
         const newPending = pendingNow.filter((o) => !seenPendingIds.has(o.id));
@@ -85,6 +89,7 @@ export function createKitchenView({ toast }) {
       seenPendingIds = new Set(pendingNow.map((o) => o.id));
       initialLoaded = true;
       orders = next;
+      hospPrep = Array.isArray(nextHosp) ? nextHosp : [];
       errorMsg = '';
     } catch (err) {
       errorMsg = err?.message || t('networkError');
@@ -266,9 +271,33 @@ export function createKitchenView({ toast }) {
       return;
     }
 
+    const hospBlock = hospPrep.length ? `
+      <section class="card mt-2" style="margin-top:16px;border-left:4px solid #F59E0B;">
+        <div class="row-between">
+          <strong>🥂 Hospitality Prep (${hospPrep.length})</strong>
+        </div>
+        ${hospPrep.map((ev) => `
+          <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <div class="row-between">
+              <strong>${escapeHtml(ev.codigo)} · ${escapeHtml(ev.tituloEvento)}</strong>
+              <span class="badge">${escapeHtml(ev.dataEvento)} • ${escapeHtml(ev.horaInicio)} • ${ev.quantidadePessoas} pax</span>
+            </div>
+            ${ev.itens?.length ? `<div class="muted" style="margin-top:4px;">${ev.itens.map((i) => `${i.quantidade}× ${escapeHtml(i.nome)}`).join(' · ')}</div>` : ''}
+            ${ev.alergenosEvento?.length ? `<div style="color:#F87171;font-size:0.82rem;margin-top:4px;">⚠️ ${escapeHtml(ev.alergenosEvento.join(', '))}</div>` : ''}
+            ${ev.notasCozinhaChef ? `<div style="color:#FBBF24;font-size:0.82rem;margin-top:4px;">📝 ${escapeHtml(ev.notasCozinhaChef)}</div>` : ''}
+            <div style="display:flex;gap:8px;margin-top:6px;">
+              <input type="text" class="input" data-kds-hosp-note="${ev.id}" placeholder="${escapeHtml(t('hospChefNotePh'))}" style="flex:1;" />
+              <button type="button" class="btn btn-sm" data-kds-hosp-send="${ev.id}">💬</button>
+            </div>
+          </div>
+        `).join('')}
+      </section>
+    ` : '';
+
     if (!orders.length) {
       root.innerHTML = `
         ${toolbar}
+        ${hospBlock}
         <div class="empty-state">
           <div class="empty-icon">👨‍🍳</div>
           <h3>${escapeHtml(t('kdsEmpty'))}</h3>
@@ -306,6 +335,7 @@ export function createKitchenView({ toast }) {
         ${renderColumn('preparing', 'kdsColPreparing', preparing)}
         ${renderColumn('ready', 'kdsColReady', ready)}
       </div>
+      ${hospBlock}
     `;
 
     bindEvents();
@@ -339,6 +369,19 @@ export function createKitchenView({ toast }) {
         advance(btn.getAttribute('data-advance'), btn.getAttribute('data-status'));
       });
     });
+
+    root.querySelectorAll('[data-kds-hosp-send]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const eid = btn.getAttribute('data-kds-hosp-send');
+        const inp = root.querySelector(`[data-kds-hosp-note="${eid}"]`);
+        const msg = inp?.value?.trim();
+        if (!msg) return;
+        await postHospitalityMessage(eid, msg, 'internal_prep');
+        if (inp) inp.value = '';
+        await load(true);
+        toast('✓', 'success');
+      });
+    });
   }
 
   return {
@@ -366,7 +409,8 @@ export function createKitchenView({ toast }) {
         event.type === 'order_created' ||
         event.type === 'order_status_updated' ||
         event.type === 'payment_registered' ||
-        event.type === 'delivery_updated'
+        event.type === 'delivery_updated' ||
+        event.type === 'HOSPITALITY_EVENT_UPDATED'
       ) {
         load(true);
       }

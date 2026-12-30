@@ -1087,6 +1087,7 @@ internal fun getModuleLabel(key: String): String = when (key) {
     "relatorios" -> t("Relatórios", "Reports")
     "estoque" -> t("Estoque (Contagem & Entregas)", "Stock (Counts & Receiving)")
     "compras" -> t("Compras (Pedidos PO & Custos)", "Purchasing (POs & Costs)")
+    "hospitality" -> t("Hospitality & Eventos B2B", "Hospitality & B2B Catering")
     else -> key
 }
 

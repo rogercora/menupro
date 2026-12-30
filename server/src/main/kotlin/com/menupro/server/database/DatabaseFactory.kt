@@ -806,6 +806,146 @@ object DatabaseFactory {
                 stmt.execute("CREATE INDEX IF NOT EXISTS idx_cargos_loja ON cargos(loja_id, ativo)")
                 stmt.execute("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cargo_id UUID REFERENCES cargos(id) ON DELETE SET NULL")
                 stmt.execute("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cargo_nome VARCHAR(100)")
+
+                // Step 14: Corporate Hospitality & Catering B2B tables
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS hospitality_configuracoes (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL UNIQUE REFERENCES lojas(id) ON DELETE CASCADE,
+                        slug VARCHAR(100) NOT NULL UNIQUE,
+                        antecedencia_minima_horas INTEGER NOT NULL DEFAULT 24,
+                        titulo_portal VARCHAR(180),
+                        descricao_portal TEXT,
+                        itens_devolucao_padrao_json TEXT NOT NULL DEFAULT '[]',
+                        ativo BOOLEAN NOT NULL DEFAULT true,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS hospitality_clientes (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        organizacao_nome VARCHAR(255) NOT NULL,
+                        contato_nome VARCHAR(255) NOT NULL,
+                        contato_email VARCHAR(255) NOT NULL,
+                        contato_telefone VARCHAR(40),
+                        cost_centre_padrao VARCHAR(120),
+                        notas TEXT,
+                        ativo BOOLEAN NOT NULL DEFAULT true,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_hosp_clientes_loja ON hospitality_clientes(loja_id, ativo)")
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS hospitality_pacotes (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        tipo VARCHAR(20) NOT NULL DEFAULT 'package',
+                        nome VARCHAR(180) NOT NULL,
+                        descricao TEXT,
+                        categoria VARCHAR(100) NOT NULL DEFAULT 'Catering',
+                        preco DECIMAL(10,2) NOT NULL DEFAULT 0,
+                        minimo_pessoas INTEGER NOT NULL DEFAULT 5,
+                        duracao_padrao_min INTEGER NOT NULL DEFAULT 120,
+                        itens_inclusos_json TEXT NOT NULL DEFAULT '[]',
+                        equipamentos_retorno_json TEXT NOT NULL DEFAULT '[]',
+                        alergenos_json TEXT NOT NULL DEFAULT '[]',
+                        tags_dieta_json TEXT NOT NULL DEFAULT '[]',
+                        envolve_cozinha BOOLEAN NOT NULL DEFAULT false,
+                        ativo BOOLEAN NOT NULL DEFAULT true,
+                        ordem INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_hosp_pacotes_loja ON hospitality_pacotes(loja_id, ativo, tipo, ordem)")
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS hospitality_eventos (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        codigo VARCHAR(24) NOT NULL,
+                        token_acompanhamento VARCHAR(64) NOT NULL UNIQUE,
+                        cliente_b2b_id UUID REFERENCES hospitality_clientes(id) ON DELETE SET NULL,
+                        organizacao_nome VARCHAR(255) NOT NULL,
+                        contato_nome VARCHAR(255) NOT NULL,
+                        contato_email VARCHAR(255) NOT NULL,
+                        contato_telefone VARCHAR(40),
+                        cost_centre_po VARCHAR(120),
+                        titulo_evento VARCHAR(255) NOT NULL,
+                        data_evento DATE NOT NULL,
+                        hora_inicio VARCHAR(5) NOT NULL,
+                        hora_fim VARCHAR(5),
+                        hora_recolhimento VARCHAR(5),
+                        local_sala VARCHAR(255) NOT NULL,
+                        quantidade_pessoas INTEGER NOT NULL DEFAULT 10,
+                        pacote_id UUID REFERENCES hospitality_pacotes(id) ON DELETE SET NULL,
+                        pacote_nome VARCHAR(255),
+                        sob_medida BOOLEAN NOT NULL DEFAULT false,
+                        status VARCHAR(32) NOT NULL DEFAULT 'quote_requested',
+                        subtotal DECIMAL(12,2) NOT NULL DEFAULT 0,
+                        ajuste_valor DECIMAL(12,2) NOT NULL DEFAULT 0,
+                        taxa_entrega_montagem DECIMAL(10,2) NOT NULL DEFAULT 0,
+                        total_final DECIMAL(12,2) NOT NULL DEFAULT 0,
+                        pagamento_status VARCHAR(24) NOT NULL DEFAULT 'unbilled',
+                        pagamento_metodo VARCHAR(32) NOT NULL DEFAULT 'b2b_invoice',
+                        fatura_referencia VARCHAR(100),
+                        envolve_cozinha BOOLEAN NOT NULL DEFAULT false,
+                        alergenos_evento_json TEXT NOT NULL DEFAULT '[]',
+                        restricoes_dieteticas_json TEXT NOT NULL DEFAULT '[]',
+                        observacoes_cliente TEXT,
+                        resposta_gerente TEXT,
+                        notas_cozinha_chef TEXT,
+                        equipamentos_retorno_json TEXT NOT NULL DEFAULT '[]',
+                        equipamentos_recolhidos BOOLEAN NOT NULL DEFAULT false,
+                        criado_por_cliente BOOLEAN NOT NULL DEFAULT true,
+                        responsavel_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
+                        responsavel_nome VARCHAR(255),
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_hosp_eventos_loja_data ON hospitality_eventos(loja_id, data_evento, hora_inicio)")
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_hosp_eventos_status ON hospitality_eventos(loja_id, status)")
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS hospitality_evento_itens (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        evento_id UUID NOT NULL REFERENCES hospitality_eventos(id) ON DELETE CASCADE,
+                        pacote_id UUID REFERENCES hospitality_pacotes(id) ON DELETE SET NULL,
+                        tipo VARCHAR(20) NOT NULL DEFAULT 'package',
+                        nome VARCHAR(255) NOT NULL,
+                        quantidade INTEGER NOT NULL DEFAULT 1,
+                        preco_unitario DECIMAL(10,2) NOT NULL DEFAULT 0,
+                        subtotal DECIMAL(12,2) NOT NULL DEFAULT 0,
+                        observacao TEXT
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_hosp_itens_evento ON hospitality_evento_itens(evento_id)")
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS hospitality_mensagens (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        evento_id UUID NOT NULL REFERENCES hospitality_eventos(id) ON DELETE CASCADE,
+                        canal VARCHAR(24) NOT NULL DEFAULT 'client_quote',
+                        autor_tipo VARCHAR(24) NOT NULL,
+                        autor_nome VARCHAR(255) NOT NULL,
+                        mensagem TEXT NOT NULL,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_hosp_msgs_evento ON hospitality_mensagens(evento_id, created_at)")
             }
             conn.commit()
 
@@ -819,7 +959,10 @@ object DatabaseFactory {
                 "estoque_zonas", "estoque_fornecedores", "estoque_produtos",
                 "estoque_sessoes", "estoque_itens_sessao",
                 "estoque_pedidos_compra", "estoque_pedidos_compra_itens",
-                "estoque_recebimentos", "estoque_recebimentos_itens"
+                "estoque_recebimentos", "estoque_recebimentos_itens",
+                "hospitality_configuracoes", "hospitality_clientes",
+                "hospitality_pacotes", "hospitality_eventos",
+                "hospitality_evento_itens", "hospitality_mensagens"
             )
             conn.createStatement().use { stmt ->
                 for (tableName in rlsTables) {
