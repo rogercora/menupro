@@ -1085,7 +1085,8 @@ internal fun getModuleLabel(key: String): String = when (key) {
     "delivery" -> t("Delivery", "Delivery")
     "reservas" -> t("Reservas", "Bookings")
     "relatorios" -> t("Relatórios", "Reports")
-    "estoque" -> t("Estoque & Compras", "Stock & Purchasing")
+    "estoque" -> t("Estoque (Contagem & Entregas)", "Stock (Counts & Receiving)")
+    "compras" -> t("Compras (Pedidos PO & Custos)", "Purchasing (POs & Costs)")
     else -> key
 }
 
@@ -1097,17 +1098,19 @@ internal fun getPerfilLabel(perfil: String): String = when (perfil) {
     "garcom" -> t("Garçom", "Waiter")
     "caixa" -> t("Caixa", "Till")
     "entregador" -> t("Entregador", "Courier")
+    "colaborador" -> t("Colaborador", "Staff")
     "cliente_mesa" -> t("Mesa", "Table")
     else -> perfil
 }
 
 private fun getPerfilColor(perfil: String): Color = when (perfil) {
     "admin" -> Color(0xFFE91E63)
-    "gerente" -> Color(0xFF9C27B0)
+    "gerente" -> Color(0xFFFF6B35)
     "cheff" -> Color(0xFFFF9800)
     "garcom" -> Color(0xFF4CAF50)
     "caixa" -> Color(0xFF2196F3)
     "entregador" -> Color(0xFFFF5722)
+    "colaborador" -> Color(0xFF0284C7)
     else -> Color.Gray
 }
 
@@ -1118,5 +1121,6 @@ private fun getPerfilIcon(perfil: String): ImageVector = when (perfil) {
     "garcom" -> Icons.Default.RoomService
     "caixa" -> Icons.Default.PointOfSale
     "entregador" -> Icons.Default.DeliveryDining
+    "colaborador" -> Icons.Default.Badge
     else -> Icons.Default.Person
 }

@@ -62,7 +62,8 @@ private fun moduleLabel(key: String): String = when (key) {
     "relatorios" -> t("Relatórios", "Reports")
     "avaliacoes" -> t("Avaliações", "Reviews")
     "impressora" -> t("Impressora Térmica", "Thermal Printer")
-    "estoque" -> t("Estoque & Compras", "Stock & Purchasing")
+    "estoque" -> t("Estoque (Contagem & Entregas)", "Stock (Counts & Receiving)")
+    "compras" -> t("Compras (Pedidos PO)", "Purchasing (POs)")
     else -> key
 }
 

@@ -63,6 +63,7 @@ fun ManagerScreen(
     onNavigateToReports: () -> Unit,
     onNavigateToSettings: () -> Unit = {},
     onNavigateToStock: () -> Unit = {},
+    onNavigateToPurchasing: () -> Unit = {},
     onNavigateBack: (() -> Unit)? = null,
     onLogout: () -> Unit,
     viewModel: ManagerViewModel = hiltViewModel()
@@ -112,7 +113,8 @@ fun ManagerScreen(
         ManagerMenuItem(t("Segurança Kiosk", "Kiosk Security"), t("PIN e alertas", "PIN & alerts"), Icons.Default.Security, "kiosk", Color(0xFFF44336)),
         ManagerMenuItem(t("Impressora", "Printer"), t("Térmica ESC/POS", "Thermal ESC/POS"), Icons.Default.Print, "printer", Color(0xFF009688)),
         ManagerMenuItem(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF607D8B)),
-        ManagerMenuItem(t("Estoque & Compras", "Stock & Purchasing"), t("Controle executivo, IA & POs", "Executive control, AI & POs"), Icons.Default.Inventory2, "stock", if (stockBadgeCount != null) Color(0xFFF59E0B) else Color(0xFF0284C7), badge = stockBadgeCount),
+        ManagerMenuItem(t("Estoque", "Stock"), t("Contagem, validades e entregas", "Counts, expiry & receiving"), Icons.Default.Inventory2, "stock", if (stockBadgeCount != null) Color(0xFFF59E0B) else Color(0xFF0284C7), badge = stockBadgeCount),
+        ManagerMenuItem(t("Compras (POs)", "Purchasing (POs)"), t("Pedidos a fornecedores", "Supplier purchase orders"), Icons.Default.ShoppingCart, "purchasing", Color(0xFFFF6B35)),
         ManagerMenuItem(t("Configurações", "Settings"), t("Idioma, moeda e loja", "Language, currency & store"), Icons.Default.Settings, "settings", Color(0xFF795548)),
     ).filter { item ->
         when (item.route) {
@@ -128,6 +130,7 @@ fun ManagerScreen(
             "printer" -> appLocale.isModuleEnabled("impressora")
             "reports" -> appLocale.isUserModuleEnabled("relatorios")
             "stock" -> appLocale.isUserModuleEnabled("estoque")
+            "purchasing" -> appLocale.isUserModuleEnabled("compras")
             else -> true
         }
     }
@@ -230,6 +233,18 @@ fun ManagerScreen(
 
                 if (appLocale.isUserModuleEnabled("estoque") && stockDash != null && (stockBadgeCount != null || stockDash.restockNeededCount > 0)) {
                     val expTotal = stockDash.expirySummary.expiredCount + stockDash.expirySummary.expiringSoonCount
+                    val showRestockCost = appLocale.isUserModuleEnabled("compras")
+                    val bannerText = if (showRestockCost) {
+                        t(
+                            "Estoque: ${stockDash.lowStockCount} baixo · $expTotal validade(s) · Repor ${formatMoney(stockDash.restockEstimatedTotal)}",
+                            "Stock: ${stockDash.lowStockCount} low · $expTotal expiry · Restock ${formatMoney(stockDash.restockEstimatedTotal)}"
+                        )
+                    } else {
+                        t(
+                            "Estoque: ${stockDash.lowStockCount} abaixo do mín. · $expTotal validade(s)",
+                            "Stock: ${stockDash.lowStockCount} below min · $expTotal expiry"
+                        )
+                    }
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -250,10 +265,7 @@ fun ManagerScreen(
                                 Icon(Icons.Default.Inventory2, contentDescription = null, tint = Color(0xFFFBBF24))
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = t(
-                                        "Estoque: ${stockDash.lowStockCount} baixo · $expTotal validade(s) · Repor ${formatMoney(stockDash.restockEstimatedTotal)}",
-                                        "Stock: ${stockDash.lowStockCount} low · $expTotal expiry · Restock ${formatMoney(stockDash.restockEstimatedTotal)}"
-                                    ),
+                                    text = bannerText,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
@@ -344,6 +356,7 @@ fun ManagerScreen(
                                     "printer" -> onNavigateToPrinter()
                                     "reports" -> onNavigateToReports()
                                     "stock" -> onNavigateToStock()
+                                    "purchasing" -> onNavigateToPurchasing()
                                     "settings" -> onNavigateToSettings()
                                 }
                             }

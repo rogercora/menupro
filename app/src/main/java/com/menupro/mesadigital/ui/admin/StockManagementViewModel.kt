@@ -117,14 +117,19 @@ class StockManagementViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             try {
                 coroutineScope {
+                    val locale = AppLocaleManager.current
+                    val isMgr = locale.userPerfil in listOf("admin", "gerente")
+                    val allowPurchase = locale.isUserModuleEnabled("compras")
+                    val allowStock = isMgr || locale.isUserModuleEnabled("estoque")
+
                     val dashDef = async { apiClient.getStockDashboard() }
-                    val zonesDef = async { apiClient.getStockZones() }
+                    val zonesDef = async { if (allowStock) apiClient.getStockZones() else null }
                     val supDef = async { apiClient.getStockSuppliers() }
                     val prodDef = async { apiClient.getStockProducts() }
-                    val teamDef = async { apiClient.getStockTeam() }
-                    val poDef = async { apiClient.getPurchaseOrders() }
-                    val delivDef = async { apiClient.getStockDeliveries() }
-                    val expDef = async { apiClient.getStockExpiryBatches() }
+                    val teamDef = async { if (isMgr) apiClient.getStockTeam() else null }
+                    val poDef = async { if (allowPurchase) apiClient.getPurchaseOrders() else null }
+                    val delivDef = async { if (allowStock) apiClient.getStockDeliveries() else null }
+                    val expDef = async { if (allowStock) apiClient.getStockExpiryBatches() else null }
                     val auditDef = async { apiClient.getStockAudit() }
 
                     val dash = dashDef.await()
@@ -140,13 +145,13 @@ class StockManagementViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         dashboard = dash.data ?: _uiState.value.dashboard,
-                        zones = zones.data ?: _uiState.value.zones,
+                        zones = zones?.data ?: if (allowStock) _uiState.value.zones else emptyList(),
                         suppliers = sups.data ?: _uiState.value.suppliers,
                         products = prods.data ?: _uiState.value.products,
-                        team = team.data ?: _uiState.value.team,
-                        purchaseOrders = pos.data ?: _uiState.value.purchaseOrders,
-                        deliveries = delivs.data ?: _uiState.value.deliveries,
-                        expiryBatches = exps.data ?: _uiState.value.expiryBatches,
+                        team = team?.data ?: if (isMgr) _uiState.value.team else emptyList(),
+                        purchaseOrders = pos?.data ?: if (allowPurchase) _uiState.value.purchaseOrders else emptyList(),
+                        deliveries = delivs?.data ?: if (allowStock) _uiState.value.deliveries else emptyList(),
+                        expiryBatches = exps?.data ?: if (allowStock) _uiState.value.expiryBatches else emptyList(),
                         auditEntries = audit.data ?: _uiState.value.auditEntries,
                         error = if (!dash.success) dash.error ?: dash.message else null
                     )

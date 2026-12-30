@@ -214,6 +214,13 @@ class EstoqueLogicTest {
             rawJson = """{"cozinha":false,"estoque":false}"""
         )
         assertTrue(adminMods.values.all { it })
+
+        // Custom role ('colaborador') keeps purchasing ('compras') disabled unless explicitly enabled
+        val kpDefaults = defaultUserModulesForRole("colaborador", acessoEstoque = true)
+        assertEquals(true, kpDefaults["estoque"])
+        assertEquals(false, kpDefaults["compras"])
+        assertEquals(false, kpDefaults["cozinha"])
+        assertEquals(false, kpDefaults["caixa"])
     }
 }
 

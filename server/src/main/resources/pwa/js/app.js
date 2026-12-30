@@ -91,11 +91,7 @@ function hasStockAccess(usuario) {
   if (!isModuleOn('estoque')) return false;
   if (usuario.perfil === 'admin' || usuario.perfil === 'gerente') return true;
   if (usuario.perfil === 'cliente_mesa' || usuario.perfil === 'super_admin' || usuario.perfil === 'admin_rede') return false;
-  const userMods = usuario.modulosPermitidos;
-  if (userMods && typeof userMods === 'object' && Object.prototype.hasOwnProperty.call(userMods, 'estoque')) {
-    return Boolean(userMods.estoque);
-  }
-  return Boolean(usuario.acessoEstoque);
+  return hasUserModule(usuario, 'estoque') || hasUserModule(usuario, 'compras') || Boolean(usuario.acessoEstoque);
 }
 
 function getAvailableTabs(usuario) {

@@ -120,6 +120,27 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
     return role === 'admin' || role === 'gerente';
   }
 
+  function canStock() {
+    if (isManager() || state.dashboard?.canStock) return true;
+    const u = getUser();
+    const mods = u?.modulosPermitidos;
+    if (mods && typeof mods === 'object' && Object.prototype.hasOwnProperty.call(mods, 'estoque')) {
+      return Boolean(mods.estoque);
+    }
+    return Boolean(u?.acessoEstoque);
+  }
+
+  function canPurchase() {
+    if (state.dashboard?.canPurchase) return true;
+    const u = getUser();
+    if (u?.perfil === 'admin') return true;
+    const mods = u?.modulosPermitidos;
+    if (mods && typeof mods === 'object' && Object.prototype.hasOwnProperty.call(mods, 'compras')) {
+      return Boolean(mods.compras);
+    }
+    return u?.perfil === 'gerente';
+  }
+
   async function loadAllData(keepErrors = false) {
     state.loading = true;
     if (!keepErrors) state.error = '';
@@ -127,7 +148,7 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
     try {
       const [dash, zList, sList, pList] = await Promise.all([
         getStockDashboard(),
-        getStockZones(),
+        canStock() ? getStockZones() : Promise.resolve([]),
         getStockSuppliers(),
         getStockProducts(),
       ]);
@@ -136,16 +157,20 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
       state.suppliers = sList;
       state.products = pList;
 
-      if (state.subTab === 'expiry') {
+      if (!canStock() && canPurchase() && state.subTab !== 'orders') {
+        state.subTab = 'orders';
+      }
+
+      if (state.subTab === 'expiry' && canStock()) {
         state.expiryBatches = await getStockExpiryBatches();
-      } else if (state.subTab === 'deliveries') {
+      } else if (state.subTab === 'deliveries' && canStock()) {
         const [delivs, poList] = await Promise.all([
           getStockDeliveries(),
-          getPurchaseOrders(),
+          canPurchase() ? getPurchaseOrders() : Promise.resolve([]),
         ]);
         state.deliveries = delivs;
         state.pos = poList;
-      } else if (state.subTab === 'orders') {
+      } else if (state.subTab === 'orders' && canPurchase()) {
         state.pos = await getPurchaseOrders();
       } else if (state.subTab === 'setup' && isManager()) {
         state.team = await getStockTeam();
@@ -229,12 +254,15 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
     const expiryTotal =
       (state.dashboard?.expirySummary?.expiredCount || 0) +
       (state.dashboard?.expirySummary?.expiringSoonCount || 0);
-    const tabs = [
-      { key: 'zones', label: t('stkSubZones') },
-      { key: 'expiry', label: t('stkSubExpiry'), badge: expiryTotal },
-      { key: 'deliveries', label: t('stkSubDeliveries') },
-      { key: 'orders', label: t('stkSubOrders'), badge: state.dashboard?.openPoCount || 0 },
-    ];
+    const tabs = [];
+    if (canStock()) {
+      tabs.push({ key: 'zones', label: t('stkSubZones') });
+      tabs.push({ key: 'expiry', label: t('stkSubExpiry'), badge: expiryTotal });
+      tabs.push({ key: 'deliveries', label: t('stkSubDeliveries') });
+    }
+    if (canPurchase()) {
+      tabs.push({ key: 'orders', label: t('stkSubOrders'), badge: state.dashboard?.openPoCount || 0 });
+    }
     if (isManager()) tabs.push({ key: 'setup', label: t('stkSubSetup') });
 
     return `
@@ -741,17 +769,21 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
       <form class="stk-card" id="stk-delivery-form">
         <h3 style="margin:0 0 10px;font-size:16px">🚚 ${escapeHtml(t('stkRecDelivTitle'))}</h3>
         <div class="stk-form-grid">
-          <div class="stk-field span-2">
-            <label>${escapeHtml(t('stkLinkPo'))}</label>
-            <select class="input" id="deliv-po-select">
-              <option value="">${escapeHtml(t('stkNoPo'))}</option>
-              ${openPos
-                .map(
-                  (po) => `<option value="${escapeHtml(po.id)}" ${state.delivPoId === po.id ? 'selected' : ''}>${escapeHtml(po.fornecedorNome)} — ${formatMoney(po.totalEstimado, getCurrency())} (${po.itens.length} items)</option>`
-                )
-                .join('')}
-            </select>
-          </div>
+          ${
+            canPurchase()
+              ? `<div class="stk-field span-2">
+                  <label>${escapeHtml(t('stkLinkPo'))}</label>
+                  <select class="input" id="deliv-po-select">
+                    <option value="">${escapeHtml(t('stkNoPo'))}</option>
+                    ${openPos
+                      .map(
+                        (po) => `<option value="${escapeHtml(po.id)}" ${state.delivPoId === po.id ? 'selected' : ''}>${escapeHtml(po.fornecedorNome)} — ${formatMoney(po.totalEstimado, getCurrency())} (${po.itens.length} items)</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>`
+              : ''
+          }
           <div class="stk-field span-2">
             <label>${escapeHtml(t('stkSupplier'))} *</label>
             <select class="input" id="deliv-supplier-select" required>

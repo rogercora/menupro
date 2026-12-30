@@ -45,6 +45,7 @@ fun StaffWorkspaceScreen(
     onNavigateToDelivery: () -> Unit,
     onNavigateToCourier: () -> Unit,
     onNavigateToStock: () -> Unit,
+    onNavigateToPurchasing: () -> Unit = {},
     onNavigateToReports: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -73,7 +74,10 @@ fun StaffWorkspaceScreen(
             }
         }
         if (appLocale.isUserModuleEnabled("estoque")) {
-            add(StaffModuleTile(t("Estoque & Compras", "Stock & Purchasing"), t("Contagem, validades e entregas", "Counts, expiry & deliveries"), Icons.Default.Inventory2, "stock", Color(0xFF0284C7)))
+            add(StaffModuleTile(t("Estoque", "Stock"), t("Contagem, validades e entregas", "Counts, expiry & receiving"), Icons.Default.Inventory2, "stock", Color(0xFF0284C7)))
+        }
+        if (appLocale.isUserModuleEnabled("compras")) {
+            add(StaffModuleTile(t("Compras (POs)", "Purchasing (POs)"), t("Pedidos a fornecedores", "Supplier purchase orders"), Icons.Default.ShoppingCart, "purchasing", Color(0xFFFF6B35)))
         }
         if (appLocale.isUserModuleEnabled("relatorios")) {
             add(StaffModuleTile(t("Relatórios", "Reports"), t("Vendas e estatísticas", "Sales & stats"), Icons.Default.BarChart, "reports", Color(0xFF64748B)))
@@ -167,6 +171,7 @@ fun StaffWorkspaceScreen(
                                         "delivery" -> onNavigateToDelivery()
                                         "courier" -> onNavigateToCourier()
                                         "stock" -> onNavigateToStock()
+                                        "purchasing" -> onNavigateToPurchasing()
                                         "reports" -> onNavigateToReports()
                                     }
                                 },

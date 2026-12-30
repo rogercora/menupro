@@ -12,7 +12,7 @@ import io.ktor.server.auth.jwt.*
 import io.ktor.server.response.*
 import java.util.*
 
-val STORE_MANAGED_PERFIS = setOf("cliente_mesa", "garcom", "cheff", "caixa", "gerente", "admin", "entregador")
+val STORE_MANAGED_PERFIS = setOf("cliente_mesa", "garcom", "cheff", "caixa", "gerente", "admin", "entregador", "colaborador")
 val VALID_PERFIS = STORE_MANAGED_PERFIS + setOf("super_admin", "admin_rede")
 
 // JWT Configuration

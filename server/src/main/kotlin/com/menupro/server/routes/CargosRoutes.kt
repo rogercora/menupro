@@ -30,7 +30,7 @@ import java.text.Normalizer
 import java.time.Instant
 import java.util.UUID
 
-private val CUSTOM_CARGO_BASE_PERFIS = setOf("gerente", "cheff", "garcom", "caixa", "entregador")
+private val CUSTOM_CARGO_BASE_PERFIS = setOf("colaborador", "gerente", "cheff", "garcom", "caixa", "entregador")
 private val cargoJson = Json { ignoreUnknownKeys = true }
 
 private data class StarterCargoSpec(

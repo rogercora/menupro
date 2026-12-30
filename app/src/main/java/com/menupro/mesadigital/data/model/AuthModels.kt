@@ -54,6 +54,7 @@ enum class UserProfile(val value: String) {
     GERENTE("gerente"),
     ADMIN("admin"),
     ENTREGADOR("entregador"),
+    COLABORADOR("colaborador"),
     SUPER_ADMIN("super_admin"),
     ADMIN_REDE("admin_rede");
     

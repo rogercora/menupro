@@ -14,6 +14,7 @@ import com.menupro.server.database.tables.EstoqueSessoes
 import com.menupro.server.database.tables.EstoqueZonas
 import com.menupro.server.database.tables.Usuarios
 import com.menupro.server.models.ApiResponse
+import com.menupro.server.plugins.StoreModuleCache
 import com.menupro.server.plugins.UserModuleCache
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getNome
@@ -72,6 +73,8 @@ private data class StockCaller(
     val perfil: String,
     val nome: String,
     val canManage: Boolean,
+    val canStock: Boolean = true,
+    val canPurchase: Boolean = false,
     val unrestrictedZones: Boolean = canManage,
     val allowedZoneUuids: Set<UUID> = emptySet()
 ) {
@@ -93,22 +96,34 @@ private suspend fun ApplicationCall.requireStockAccess(): StockCaller? {
         return null
     }
     val perfil = principal.getPerfil()
-    if (canManageStock(perfil)) {
-        return StockCaller(userUuid, lojaUuid, perfil, principal.getNome(), canManage = true, unrestrictedZones = true)
+    if (perfil == "admin" || perfil == "super_admin") {
+        return StockCaller(
+            userUuid = userUuid,
+            lojaUuid = lojaUuid,
+            perfil = perfil,
+            nome = principal.getNome(),
+            canManage = true,
+            canStock = true,
+            canPurchase = true,
+            unrestrictedZones = true
+        )
     }
     val caller = dbQuery {
         val row = Usuarios.selectAll()
             .where { (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) and (Usuarios.ativo eq true) }
             .singleOrNull() ?: return@dbQuery null
+        val rowPerfil = row[Usuarios.perfil]
+        val isManager = canManageStock(rowPerfil)
         val mods = resolveUserModulesMap(
-            perfil = row[Usuarios.perfil],
+            perfil = rowPerfil,
             acessoEstoque = row[Usuarios.acessoEstoque],
             rawJson = row[Usuarios.modulosPermitidos]
         )
-        val allowed = (mods["estoque"] == true) || canAccessStock(row[Usuarios.perfil], row[Usuarios.acessoEstoque])
-        if (!allowed) return@dbQuery null
+        val hasStock = isManager || (mods["estoque"] == true) || canAccessStock(rowPerfil, row[Usuarios.acessoEstoque])
+        val hasPurchase = mods["compras"] ?: isManager
+        if (!hasStock && !hasPurchase) return@dbQuery null
         val tokens = parseAllowedZoneIds(row[Usuarios.estoqueZonasPermitidas])
-        val unrestricted = "*" in tokens
+        val unrestricted = isManager || ("*" in tokens)
         val zoneUuids = if (unrestricted) {
             emptySet()
         } else {
@@ -117,9 +132,11 @@ private suspend fun ApplicationCall.requireStockAccess(): StockCaller? {
         StockCaller(
             userUuid = userUuid,
             lojaUuid = lojaUuid,
-            perfil = row[Usuarios.perfil],
+            perfil = rowPerfil,
             nome = principal.getNome(),
-            canManage = false,
+            canManage = isManager,
+            canStock = hasStock,
+            canPurchase = hasPurchase,
             unrestrictedZones = unrestricted,
             allowedZoneUuids = zoneUuids
         )
@@ -127,7 +144,31 @@ private suspend fun ApplicationCall.requireStockAccess(): StockCaller? {
     if (caller == null) {
         respond(
             HttpStatusCode.Forbidden,
-            ApiResponse<String>(success = false, error = "Stock access is not enabled for this user.")
+            ApiResponse<String>(success = false, error = "Stock or purchasing access is not enabled for this user.")
+        )
+        return null
+    }
+    return caller
+}
+
+private suspend fun ApplicationCall.requireStockOperationalAccess(): StockCaller? {
+    val caller = requireStockAccess() ?: return null
+    if (!caller.canStock) {
+        respond(
+            HttpStatusCode.Forbidden,
+            ApiResponse<String>(success = false, error = "Stock operations access is not enabled for this user.")
+        )
+        return null
+    }
+    return caller
+}
+
+private suspend fun ApplicationCall.requirePurchasingAccess(): StockCaller? {
+    val caller = requireStockAccess() ?: return null
+    if (!StoreModuleCache.isEnabled(caller.lojaUuid, "compras") || !caller.canPurchase) {
+        respond(
+            HttpStatusCode.Forbidden,
+            ApiResponse<String>(success = false, error = "Purchasing (PO) access is not enabled for this user.")
         )
         return null
     }
@@ -349,6 +390,8 @@ data class StockAuditEntryDTO(
 @Serializable
 data class StockDashboardDTO(
     val canManage: Boolean,
+    val canStock: Boolean = true,
+    val canPurchase: Boolean = false,
     val aiConfigured: Boolean,
     val zones: List<StockZoneDTO>,
     val expirySummary: ExpirySummaryDTO,
@@ -842,9 +885,9 @@ fun Route.estoqueRoutes() {
                                 unidadeContagem = p[EstoqueProdutos.unidadeContagem],
                                 unidadePedido = p[EstoqueProdutos.unidadePedido],
                                 fatorConversao = factor,
-                                custoUnitario = cost,
+                                custoUnitario = if (caller.canPurchase) cost else 0.0,
                                 qtdPedidoSugerida = calc.orderQty,
-                                custoEstimado = calc.estimatedCost,
+                                custoEstimado = if (caller.canPurchase) calc.estimatedCost else 0.0,
                                 belowMin = calc.belowMin
                             )
                         }.sortedWith(
@@ -855,18 +898,22 @@ fun Route.estoqueRoutes() {
 
                         StockDashboardDTO(
                             canManage = caller.canManage,
+                            canStock = caller.canStock,
+                            canPurchase = caller.canPurchase,
                             aiConfigured = EstoqueVisionService.isConfigured(),
-                            zones = zoneDtos,
-                            expirySummary = ExpirySummaryDTO(
-                                expiredCount = activeExpiryDates.count { it == "expired" },
-                                expiringSoonCount = activeExpiryDates.count { it == "expiring_soon" },
-                                upcomingCount = activeExpiryDates.count { it == "upcoming" }
-                            ),
-                            openPoCount = openPoCount,
-                            recentDeliveriesCount = recentDeliveries,
+                            zones = if (caller.canStock || caller.canManage) zoneDtos else emptyList(),
+                            expirySummary = if (caller.canStock || caller.canManage) {
+                                ExpirySummaryDTO(
+                                    expiredCount = activeExpiryDates.count { it == "expired" },
+                                    expiringSoonCount = activeExpiryDates.count { it == "expiring_soon" },
+                                    upcomingCount = activeExpiryDates.count { it == "upcoming" }
+                                )
+                            } else ExpirySummaryDTO(),
+                            openPoCount = if (caller.canPurchase) openPoCount else 0,
+                            recentDeliveriesCount = if (caller.canStock || caller.canManage) recentDeliveries else 0,
                             lowStockCount = lowStockItems.count { it.belowMin },
                             restockNeededCount = lowStockItems.count { it.qtdPedidoSugerida > 0.0 },
-                            restockEstimatedTotal = roundDouble(lowStockItems.sumOf { it.custoEstimado }, 2),
+                            restockEstimatedTotal = if (caller.canPurchase) roundDouble(lowStockItems.sumOf { it.custoEstimado }, 2) else 0.0,
                             lowStockItems = lowStockItems
                         )
                     }
@@ -1498,7 +1545,7 @@ fun Route.estoqueRoutes() {
 
             // ==================== STOCKTAKE SESSIONS ====================
             get("/zonas/{zoneId}/sessao-atual") {
-                val caller = call.requireStockAccess() ?: return@get
+                val caller = call.requireStockOperationalAccess() ?: return@get
                 val zUuid = call.parameters["zoneId"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@get call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid zone ID"))
                 if (!caller.canAccessZone(zUuid)) {
@@ -1532,7 +1579,7 @@ fun Route.estoqueRoutes() {
             }
 
             post("/sessoes/manual") {
-                val caller = call.requireStockAccess() ?: return@post
+                val caller = call.requireStockOperationalAccess() ?: return@post
                 val req = runCatching { call.receive<StartManualSessionRequest>() }.getOrNull()
                     ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid payload"))
                 val zUuid = runCatching { UUID.fromString(req.zoneId) }.getOrNull()
@@ -1639,7 +1686,7 @@ fun Route.estoqueRoutes() {
 
             // POST /api/estoque/analisar-prateleira - Gemini Vision shelf counting (in-memory, zero photo storage)
             post("/analisar-prateleira") {
-                val caller = call.requireStockAccess() ?: return@post
+                val caller = call.requireStockOperationalAccess() ?: return@post
                 val req = runCatching { call.receive<AnalyzeShelfRequest>() }.getOrNull()
                     ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<StockSessionDetailDTO>(success = false, error = "Invalid payload"))
                 val zUuid = runCatching { UUID.fromString(req.zoneId) }.getOrNull()
@@ -1849,7 +1896,7 @@ fun Route.estoqueRoutes() {
 
             // PATCH /api/estoque/sessoes/{sessionId} - Save draft or complete stocktake
             patch("/sessoes/{sessionId}") {
-                val caller = call.requireStockAccess() ?: return@patch
+                val caller = call.requireStockOperationalAccess() ?: return@patch
                 val sessUuid = call.parameters["sessionId"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@patch call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid session ID"))
                 val req = runCatching { call.receive<PatchSessionRequest>() }.getOrNull()
@@ -1946,7 +1993,7 @@ fun Route.estoqueRoutes() {
 
             // ==================== PURCHASE ORDERS ====================
             get("/pedidos-compra") {
-                val caller = call.requireStockAccess() ?: return@get
+                val caller = call.requirePurchasingAccess() ?: return@get
                 val list = dbQuery {
                     val suppliers = EstoqueFornecedores.selectAll()
                         .where { EstoqueFornecedores.lojaId eq caller.lojaUuid }
@@ -2015,7 +2062,7 @@ fun Route.estoqueRoutes() {
             }
 
             post("/pedidos-compra/gerar") {
-                val caller = call.requireStockAccess() ?: return@post
+                val caller = call.requirePurchasingAccess() ?: return@post
                 val reqBody = runCatching { call.receiveNullable<GeneratePoRequest>() }.getOrNull()
                 val sourceMode = if (reqBody?.source.equals("current_stock", ignoreCase = true)) {
                     "current_stock"
@@ -2189,7 +2236,10 @@ fun Route.estoqueRoutes() {
             }
 
             patch("/pedidos-compra/{id}/status") {
-                val caller = call.requireStockManager() ?: return@patch
+                val caller = call.requirePurchasingAccess() ?: return@patch
+                if (!caller.canManage) {
+                    return@patch call.respond(HttpStatusCode.Forbidden, ApiResponse<String>(success = false, error = "Only Admin or Manager can approve or mark POs as sent."))
+                }
                 val poUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@patch call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid PO ID"))
                 val req = runCatching { call.receive<UpdatePoStatusRequest>() }.getOrNull()
@@ -2221,7 +2271,10 @@ fun Route.estoqueRoutes() {
             }
 
             delete("/pedidos-compra/{id}") {
-                val caller = call.requireStockManager() ?: return@delete
+                val caller = call.requirePurchasingAccess() ?: return@delete
+                if (!caller.canManage) {
+                    return@delete call.respond(HttpStatusCode.Forbidden, ApiResponse<String>(success = false, error = "Only Admin or Manager can delete draft POs."))
+                }
                 val poUuid = call.parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@delete call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid PO ID"))
                 val deleted = dbQuery {
@@ -2241,7 +2294,7 @@ fun Route.estoqueRoutes() {
             }
 
             get("/pedidos-compra/exportar-csv") {
-                val caller = call.requireStockAccess() ?: return@get
+                val caller = call.requirePurchasingAccess() ?: return@get
                 val poFilter = call.request.queryParameters["poId"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                 val csv = dbQuery {
                     val suppliers = EstoqueFornecedores.selectAll()
@@ -2297,7 +2350,7 @@ fun Route.estoqueRoutes() {
 
             // ==================== GOODS RECEIVING (DELIVERIES) & EXPIRY ====================
             get("/recebimentos") {
-                val caller = call.requireStockAccess() ?: return@get
+                val caller = call.requireStockOperationalAccess() ?: return@get
                 val list = dbQuery {
                     val suppliers = EstoqueFornecedores.selectAll()
                         .where { EstoqueFornecedores.lojaId eq caller.lojaUuid }
@@ -2362,7 +2415,7 @@ fun Route.estoqueRoutes() {
             }
 
             post("/recebimentos") {
-                val caller = call.requireStockAccess() ?: return@post
+                val caller = call.requireStockOperationalAccess() ?: return@post
                 val req = runCatching { call.receive<CreateDeliveryRequest>() }.getOrNull()
                     ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid payload"))
                 val supUuid = runCatching { UUID.fromString(req.fornecedorId) }.getOrNull()
@@ -2489,7 +2542,7 @@ fun Route.estoqueRoutes() {
             }
 
             get("/validades") {
-                val caller = call.requireStockAccess() ?: return@get
+                val caller = call.requireStockOperationalAccess() ?: return@get
                 val (_, zoneId) = loadStoreRegionAndZone(caller.lojaUuid)
                 val today = LocalDate.now(zoneId)
 
@@ -2545,7 +2598,7 @@ fun Route.estoqueRoutes() {
             }
 
             patch("/validades/{itemId}") {
-                val caller = call.requireStockAccess() ?: return@patch
+                val caller = call.requireStockOperationalAccess() ?: return@patch
                 val itemUuid = call.parameters["itemId"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
                     ?: return@patch call.respond(HttpStatusCode.BadRequest, ApiResponse<String>(success = false, error = "Invalid batch ID"))
                 val req = runCatching { call.receive<UpdateBatchStatusRequest>() }.getOrNull()

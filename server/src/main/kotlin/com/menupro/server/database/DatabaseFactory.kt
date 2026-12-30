@@ -124,9 +124,10 @@ object DatabaseFactory {
             }
             conn.commit()
 
-            // Step 1: Add 'entregador' enum value in its own committed transaction (required by PostgreSQL)
+            // Step 1: Add 'entregador' and 'colaborador' enum values in committed transactions (required by PostgreSQL)
             conn.createStatement().use { stmt ->
                 stmt.execute("ALTER TYPE perfil_usuario ADD VALUE IF NOT EXISTS 'entregador'")
+                stmt.execute("ALTER TYPE perfil_usuario ADD VALUE IF NOT EXISTS 'colaborador'")
             }
             conn.commit()
 

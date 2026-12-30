@@ -289,7 +289,9 @@ private fun CargoCard(
                         Text(cargo.descricao, fontSize = 12.sp, color = Color.LightGray)
                     }
                     Text(
-                        text = t("Base: ${getPerfilLabel(cargo.perfilBase)}", "Base: ${getPerfilLabel(cargo.perfilBase)}"),
+                        text = if (cargo.sistema) t("Padrão: ${getPerfilLabel(cargo.perfilBase)}", "System: ${getPerfilLabel(cargo.perfilBase)}")
+                        else if (cargo.perfilBase == "gerente") t("Nível: Gerência", "Level: Management")
+                        else t("Nível: Colaborador", "Level: Operational Staff"),
                         fontSize = 12.sp,
                         color = Color(0xFF9CA3AF)
                     )
@@ -384,20 +386,19 @@ private fun CargoEditorDialog(
 ) {
     var nome by remember(initial) { mutableStateOf(initial?.nome ?: "") }
     var descricao by remember(initial) { mutableStateOf(initial?.descricao ?: "") }
-    var perfilBase by remember(initial) { mutableStateOf(initial?.perfilBase ?: "garcom") }
+    val isSystemNonAdmin = initial?.sistema == true
+    var perfilBase by remember(initial) { mutableStateOf(initial?.perfilBase ?: "colaborador") }
+    var isManagerTier by remember(initial) { mutableStateOf(initial?.perfilBase == "gerente") }
     var recebeGorjeta by remember(initial) { mutableStateOf(initial?.recebeGorjetaPadrao ?: false) }
     var modulosPermitidos by remember(initial) {
         mutableStateOf(
             if (initial != null && initial.modulosPermitidos.isNotEmpty()) initial.modulosPermitidos
-            else defaultUserModulesForRole(perfilBase, false)
+            else defaultUserModulesForRole("colaborador", false)
         )
     }
     var selectedZones by remember(initial) { mutableStateOf(initial?.estoqueZonasPermitidas ?: emptyList()) }
     var aplicarNosUsuarios by remember(initial) { mutableStateOf(true) }
-    var baseExpanded by remember { mutableStateOf(false) }
 
-    val baseOptions = listOf("gerente", "cheff", "garcom", "caixa", "entregador")
-    val isSystemNonAdmin = initial?.sistema == true
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = Color.White,
         unfocusedTextColor = Color.White,
@@ -424,7 +425,7 @@ private fun CargoEditorDialog(
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
-                    label = { Text(t("Nome do cargo (ex.: Barista)", "Role name (e.g. Barista)")) },
+                    label = { Text(t("Nome do cargo (ex.: Barista, Kitchen Porter)", "Role name (e.g. Barista, Kitchen Porter)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = textFieldColors,
@@ -439,41 +440,45 @@ private fun CargoEditorDialog(
                     colors = textFieldColors,
                     enabled = !isSaving
                 )
-                ExposedDropdownMenuBox(
-                    expanded = baseExpanded && !isSystemNonAdmin && !isSaving,
-                    onExpandedChange = { if (!isSystemNonAdmin && !isSaving) baseExpanded = !baseExpanded }
-                ) {
-                    OutlinedTextField(
-                        value = getPerfilLabel(perfilBase),
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(t("Nível operacional base", "Base operational tier")) },
-                        trailingIcon = {
-                            if (!isSystemNonAdmin) ExposedDropdownMenuDefaults.TrailingIcon(expanded = baseExpanded)
-                        },
-                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                        colors = textFieldColors,
-                        enabled = !isSaving && !isSystemNonAdmin
+                if (isSystemNonAdmin) {
+                    Text(
+                        text = t("Cargo padrão do sistema (${getPerfilLabel(perfilBase)})", "System starter role (${getPerfilLabel(perfilBase)})"),
+                        color = Color(0xFF38BDF8),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
                     )
-                    ExposedDropdownMenu(
-                        expanded = baseExpanded,
-                        onDismissRequest = { baseExpanded = false }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        baseOptions.forEach { p ->
-                            DropdownMenuItem(
-                                text = { Text(getPerfilLabel(p), color = Color.White) },
-                                onClick = {
-                                    perfilBase = p
-                                    if (initial == null) {
-                                        val isMgr = p == "gerente"
-                                        recebeGorjeta = (p == "garcom")
-                                        modulosPermitidos = defaultUserModulesForRole(p, isMgr)
-                                        selectedZones = if (isMgr) listOf("*") else emptyList()
-                                    }
-                                    baseExpanded = false
-                                }
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(t("Nível de Gerência", "Management level"), color = Color.White, fontSize = 14.sp)
+                            Text(
+                                t(
+                                    "Desligado = colaborador operacional (só vê os módulos marcados abaixo)",
+                                    "Off = operational staff (only sees modules toggled below)"
+                                ),
+                                color = Color.LightGray,
+                                fontSize = 11.sp
                             )
                         }
+                        Switch(
+                            checked = isManagerTier,
+                            onCheckedChange = { next ->
+                                if (!isSaving) {
+                                    isManagerTier = next
+                                    perfilBase = if (next) "gerente" else "colaborador"
+                                    if (next) {
+                                        modulosPermitidos = modulosPermitidos.toMutableMap().apply { put("estoque", true) }
+                                        selectedZones = listOf("*")
+                                    }
+                                }
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFFFF6B35)),
+                            enabled = !isSaving
+                        )
                     }
                 }
                 Row(

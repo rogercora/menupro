@@ -3738,6 +3738,8 @@ data class StockAuditEntryApi(
 @Serializable
 data class StockDashboardApi(
     val canManage: Boolean = false,
+    val canStock: Boolean = true,
+    val canPurchase: Boolean = false,
     val aiConfigured: Boolean = false,
     val zones: List<StockZoneApi> = emptyList(),
     val expirySummary: ExpirySummaryApi = ExpirySummaryApi(),

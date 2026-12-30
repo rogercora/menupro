@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
@@ -43,6 +44,7 @@ import com.menupro.mesadigital.network.StockSessionItemApi
 import com.menupro.mesadigital.network.StockSupplierApi
 import com.menupro.mesadigital.network.StockZoneApi
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
+import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
 import kotlin.math.ceil
@@ -56,14 +58,60 @@ private val AccentAmber = Color(0xFFF59E0B)
 private val AccentRed = Color(0xFFEF4444)
 private val CardBg = Color(0xFF1F242D)
 
+private enum class StockTabKey { OVERVIEW, COUNT, EXPIRY, DELIVERIES, ORDERS, SETUP }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StockManagementScreen(
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
+    onLogout: (() -> Unit)? = null,
+    initialTabKey: String? = null,
     viewModel: StockManagementViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val appLocale = LocalAppLocale.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val canManage = uiState.dashboard?.canManage == true || appLocale.userPerfil in listOf("admin", "gerente")
+    val canStock = canManage || appLocale.isUserModuleEnabled("estoque") || uiState.dashboard?.canStock == true
+    val canPurchase = appLocale.isUserModuleEnabled("compras") || (uiState.dashboard?.canPurchase == true)
+
+    val visibleTabKeys = remember(canManage, canStock, canPurchase) {
+        buildList {
+            if (canStock || canManage) {
+                add(StockTabKey.OVERVIEW)
+                add(StockTabKey.COUNT)
+                add(StockTabKey.EXPIRY)
+                add(StockTabKey.DELIVERIES)
+            }
+            if (canPurchase) {
+                add(StockTabKey.ORDERS)
+            }
+            if (canManage) {
+                add(StockTabKey.SETUP)
+            }
+        }.ifEmpty { listOf(StockTabKey.OVERVIEW) }
+    }
+
+    val visibleTabs = visibleTabKeys.map { key ->
+        key to when (key) {
+            StockTabKey.OVERVIEW -> t("Visão Geral", "Overview")
+            StockTabKey.COUNT -> t("Contagem", "Count")
+            StockTabKey.EXPIRY -> t("Validades", "Expiry")
+            StockTabKey.DELIVERIES -> t("Entregas", "Deliveries")
+            StockTabKey.ORDERS -> t("Compras (POs)", "Purchasing (POs)")
+            StockTabKey.SETUP -> t("Cadastro", "Setup")
+        }
+    }
+
+    LaunchedEffect(initialTabKey, visibleTabs.size) {
+        if (initialTabKey == "orders") {
+            val ordersIdx = visibleTabs.indexOfFirst { it.first == StockTabKey.ORDERS }
+            if (ordersIdx >= 0) viewModel.selectTab(ordersIdx)
+        } else if (uiState.selectedTab >= visibleTabs.size) {
+            viewModel.selectTab(0)
+        }
+    }
 
     var showDeliveryDialog by remember { mutableStateOf(false) }
     var editingZone by remember { mutableStateOf<StockZoneApi?>(null) }
@@ -87,14 +135,11 @@ fun StockManagementScreen(
         }
     }
 
-    val tabTitles = listOf(
-        t("Visão Geral", "Overview"),
-        t("Contagem", "Count"),
-        t("Validades", "Expiry"),
-        t("Entregas", "Deliveries"),
-        t("Pedidos PO", "Orders"),
-        t("Cadastro", "Setup")
-    )
+    val safeTabIdx = uiState.selectedTab.coerceIn(0, visibleTabs.lastIndex)
+    val activeTabKey = visibleTabs[safeTabIdx].first
+    val countTabIdx = visibleTabs.indexOfFirst { it.first == StockTabKey.COUNT }.coerceAtLeast(0)
+    val expiryTabIdx = visibleTabs.indexOfFirst { it.first == StockTabKey.EXPIRY }.coerceAtLeast(0)
+    val deliveriesTabIdx = visibleTabs.indexOfFirst { it.first == StockTabKey.DELIVERIES }.coerceAtLeast(0)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -102,22 +147,36 @@ fun StockManagementScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(t("Gestão de Estoque", "Stock Management"), fontWeight = FontWeight.Bold)
                         Text(
-                            t("Controle executivo, validade & compras", "Executive control, expiry & purchasing"),
+                            if (canPurchase && !canStock) t("Compras (POs)", "Purchasing (POs)")
+                            else if (canStock && !canPurchase) t("Gestão de Estoque", "Stock Management")
+                            else t("Estoque & Compras", "Stock & Purchasing"),
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (canPurchase && !canStock) t("Pedidos de compra e fornecedores", "Purchase orders & suppliers")
+                            else if (canStock && !canPurchase) t("Contagem por áreas, validade e entregas", "Zone counts, expiry & receiving")
+                            else t("Controle executivo, validade & compras", "Executive control, expiry & purchasing"),
                             fontSize = 12.sp,
                             color = Color.LightGray
                         )
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
+                    if (onNavigateBack != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
+                        }
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.loadAll() }, enabled = !uiState.isLoading) {
                         Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
+                    }
+                    if (onLogout != null) {
+                        IconButton(onClick = onLogout) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = t("Sair", "Sign Out"), tint = AccentRed)
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -136,26 +195,26 @@ fun StockManagementScreen(
                 .padding(padding)
         ) {
             ScrollableTabRow(
-                selectedTabIndex = uiState.selectedTab,
+                selectedTabIndex = safeTabIdx,
                 containerColor = Color(0xFF181B22),
                 contentColor = Color.White,
                 edgePadding = 12.dp,
                 indicator = { positions ->
                     TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(positions[uiState.selectedTab]),
+                        modifier = Modifier.tabIndicatorOffset(positions[safeTabIdx]),
                         color = AccentOrange
                     )
                 }
             ) {
-                tabTitles.forEachIndexed { idx, label ->
+                visibleTabs.forEachIndexed { idx, (_, label) ->
                     Tab(
-                        selected = uiState.selectedTab == idx,
+                        selected = safeTabIdx == idx,
                         onClick = { viewModel.selectTab(idx) },
                         text = {
                             Text(
                                 label,
-                                fontWeight = if (uiState.selectedTab == idx) FontWeight.Bold else FontWeight.Medium,
-                                color = if (uiState.selectedTab == idx) AccentOrange else Color.LightGray
+                                fontWeight = if (safeTabIdx == idx) FontWeight.Bold else FontWeight.Medium,
+                                color = if (safeTabIdx == idx) AccentOrange else Color.LightGray
                             )
                         }
                     )
@@ -172,18 +231,23 @@ fun StockManagementScreen(
                         CircularProgressIndicator(color = AccentOrange)
                     }
                 }
-                uiState.selectedTab == 0 -> OverviewExecutiveTab(
+                activeTabKey == StockTabKey.OVERVIEW -> OverviewExecutiveTab(
                     dashboard = uiState.dashboard,
                     expiryBatches = uiState.expiryBatches,
                     auditEntries = uiState.auditEntries,
+                    canPurchase = canPurchase,
+                    expiryTabIdx = expiryTabIdx,
                     isBusy = uiState.isBusy,
-                    onOpenZone = { viewModel.openZone(it) },
+                    onOpenZone = { z ->
+                        viewModel.selectTab(countTabIdx)
+                        viewModel.openZone(z)
+                    },
                     onGoTab = { viewModel.selectTab(it) },
                     onGenerateCurrentPos = { viewModel.generatePos("current_stock") },
                     onMarkBatch = { id, st -> viewModel.markExpiryBatch(id, st) },
                     onSeedZones = { viewModel.seedStarterZones() }
                 )
-                uiState.selectedTab == 1 -> ZoneCountingTab(
+                activeTabKey == StockTabKey.COUNT -> ZoneCountingTab(
                     uiState = uiState,
                     onOpenZone = { viewModel.openZone(it) },
                     onCloseZone = { viewModel.closeZone() },
@@ -195,11 +259,11 @@ fun StockManagementScreen(
                     onSeedZones = { viewModel.seedStarterZones() },
                     viewModel = viewModel
                 )
-                uiState.selectedTab == 2 -> ExpiryTab(
+                activeTabKey == StockTabKey.EXPIRY -> ExpiryTab(
                     batches = uiState.expiryBatches,
                     onMarkBatch = { id, st -> viewModel.markExpiryBatch(id, st) }
                 )
-                uiState.selectedTab == 3 -> DeliveriesTab(
+                activeTabKey == StockTabKey.DELIVERIES -> DeliveriesTab(
                     deliveries = uiState.deliveries,
                     canRecord = uiState.suppliers.isNotEmpty() && uiState.products.isNotEmpty(),
                     onOpenNewDelivery = {
@@ -207,16 +271,19 @@ fun StockManagementScreen(
                         showDeliveryDialog = true
                     }
                 )
-                uiState.selectedTab == 4 -> PurchaseOrdersTab(
+                activeTabKey == StockTabKey.ORDERS -> PurchaseOrdersTab(
                     orders = uiState.purchaseOrders,
                     isBusy = uiState.isBusy,
                     onGenerateToday = { viewModel.generatePos("today_sessions") },
                     onGenerateShortfall = { viewModel.generatePos("current_stock") },
                     onUpdateStatus = { id, st -> viewModel.updatePoStatus(id, st) },
                     onDelete = { id -> viewModel.deletePo(id) },
-                    onReceive = { po -> viewModel.openDeliveryWithPo(po) }
+                    onReceive = { po ->
+                        viewModel.openDeliveryWithPo(po)
+                        if (canStock) viewModel.selectTab(deliveriesTabIdx)
+                    }
                 )
-                uiState.selectedTab == 5 -> SetupAndTeamTab(
+                activeTabKey == StockTabKey.SETUP -> SetupAndTeamTab(
                     uiState = uiState,
                     onSelectSubTab = { viewModel.selectSetupSubTab(it) },
                     onSeedZones = { viewModel.seedStarterZones() },
@@ -293,6 +360,8 @@ private fun OverviewExecutiveTab(
     dashboard: StockDashboardApi?,
     expiryBatches: List<ExpiryBatchApi>,
     auditEntries: List<StockAuditEntryApi>,
+    canPurchase: Boolean,
+    expiryTabIdx: Int,
     isBusy: Boolean,
     onOpenZone: (StockZoneApi) -> Unit,
     onGoTab: (Int) -> Unit,
@@ -316,32 +385,37 @@ private fun OverviewExecutiveTab(
                     color = if ((dashboard?.lowStockCount ?: 0) > 0) AccentRed else AccentEmerald,
                     modifier = Modifier.weight(1f)
                 )
-                ExecKpiCard(
-                    title = t("Reposição Est.", "Est. Restock"),
-                    value = formatMoney(dashboard?.restockEstimatedTotal ?: 0.0),
-                    color = AccentOrange,
-                    modifier = Modifier.weight(1f)
-                )
+                if (canPurchase) {
+                    ExecKpiCard(
+                        title = t("Reposição Est.", "Est. Restock"),
+                        value = formatMoney(dashboard?.restockEstimatedTotal ?: 0.0),
+                        color = AccentOrange,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 ExecKpiCard(
                     title = t("Vencendo ≤3d", "Expiring ≤3d"),
                     value = "${(dashboard?.expirySummary?.expiredCount ?: 0) + (dashboard?.expirySummary?.expiringSoonCount ?: 0)}",
                     color = if ((dashboard?.expirySummary?.expiredCount ?: 0) > 0) AccentRed else AccentAmber,
                     modifier = Modifier.weight(1f)
                 )
-                ExecKpiCard(
-                    title = t("POs Abertos", "Open POs"),
-                    value = "${dashboard?.openPoCount ?: 0}",
-                    color = AccentSky,
-                    modifier = Modifier.weight(1f)
-                )
+                if (canPurchase) {
+                    ExecKpiCard(
+                        title = t("POs Abertos", "Open POs"),
+                        value = "${dashboard?.openPoCount ?: 0}",
+                        color = AccentSky,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
         // Urgent purchase / restock recommendations
         item {
             SectionTitleRow(
-                title = t("O que precisa comprar agora", "Actionable Restock & Purchasing"),
-                actionLabel = if (lowItems.any { it.qtdPedidoSugerida > 0 }) t("Gerar POs", "Generate POs") else null,
+                title = if (canPurchase) t("O que precisa comprar agora", "Actionable Restock & Purchasing")
+                else t("Itens abaixo do mínimo", "Low Stock Items"),
+                actionLabel = if (canPurchase && lowItems.any { it.qtdPedidoSugerida > 0 }) t("Gerar POs", "Generate POs") else null,
                 actionEnabled = !isBusy,
                 onAction = onGenerateCurrentPos
             )
@@ -356,7 +430,7 @@ private fun OverviewExecutiveTab(
             }
         } else {
             items(lowItems.take(15), key = { it.produtoId }) { item ->
-                RestockNeedCard(item = item)
+                RestockNeedCard(item = item, showCost = canPurchase)
             }
         }
 
@@ -366,7 +440,7 @@ private fun OverviewExecutiveTab(
                 SectionTitleRow(
                     title = t("Atenção: Validades Críticas", "Critical Expiry Alerts"),
                     actionLabel = t("Ver todas →", "View all →"),
-                    onAction = { onGoTab(2) }
+                    onAction = { onGoTab(expiryTabIdx) }
                 )
             }
             items(urgentExpiries.take(8), key = { it.id }) { batch ->
@@ -1151,7 +1225,7 @@ private fun SectionTitleRow(
 }
 
 @Composable
-private fun RestockNeedCard(item: StockRestockNeedApi) {
+private fun RestockNeedCard(item: StockRestockNeedApi, showCost: Boolean) {
     val accent = if (item.belowMin) AccentRed else AccentAmber
     Card(
         colors = CardDefaults.cardColors(containerColor = CardBg),
@@ -1161,11 +1235,15 @@ private fun RestockNeedCard(item: StockRestockNeedApi) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("[${item.codigoTag}] ${item.nome}", color = Color.White, fontWeight = FontWeight.Bold)
-                Text(
-                    "${item.zonaNome} · ${item.fornecedorNome ?: t("Sem fornecedor", "No supplier")}",
-                    color = Color.LightGray,
-                    fontSize = 12.sp
-                )
+                if (showCost) {
+                    Text(
+                        "${item.zonaNome} · ${item.fornecedorNome ?: t("Sem fornecedor", "No supplier")}",
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
+                } else {
+                    Text(item.zonaNome, color = Color.LightGray, fontSize = 12.sp)
+                }
                 Text(
                     t(
                         "Atual: ${formatNum(item.estoqueAtual)} ${item.unidadeContagem} · Mín: ${formatNum(item.estoqueMinimo)} · Alvo: ${formatNum(item.estoqueAlvo)}",
@@ -1175,15 +1253,17 @@ private fun RestockNeedCard(item: StockRestockNeedApi) {
                     fontSize = 12.sp
                 )
             }
-            Column(horizontalAlignment = Alignment.End) {
-                if (item.qtdPedidoSugerida > 0) {
-                    Text(
-                        "${t("Pedir", "Order")} ${formatNum(item.qtdPedidoSugerida)} ${item.unidadePedido}",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                    Text(formatMoney(item.custoEstimado), color = AccentAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            if (showCost) {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (item.qtdPedidoSugerida > 0) {
+                        Text(
+                            "${t("Pedir", "Order")} ${formatNum(item.qtdPedidoSugerida)} ${item.unidadePedido}",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(formatMoney(item.custoEstimado), color = AccentAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
                 }
             }
         }

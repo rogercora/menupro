@@ -172,6 +172,7 @@ object Routes {
     const val ADMIN_REPORTS = "admin/reports"
     const val ADMIN_SETTINGS = "admin/settings"
     const val ADMIN_STOCK = "admin/stock"
+    const val ADMIN_PURCHASING = "admin/purchasing"
     const val ADMIN_KIOSK = "admin/kiosk"
     const val ADMIN_PRINTER = "admin/printer"
     const val ADMIN_MESA_PREVIEW = "admin/mesa_preview"
@@ -589,6 +590,7 @@ fun MesaDigitalNavHost(
                 onNavigateToDelivery = { navController.navigate(Routes.DELIVERY) },
                 onNavigateToCourier = { navController.navigate(Routes.COURIER) },
                 onNavigateToStock = { navController.navigate(Routes.ADMIN_STOCK) },
+                onNavigateToPurchasing = { navController.navigate(Routes.ADMIN_PURCHASING) },
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onLogout = performLogout
             )
@@ -636,6 +638,7 @@ fun MesaDigitalNavHost(
                 onNavigateToCourierPreview = { navController.navigate(Routes.ADMIN_COURIER_PREVIEW) },
                 onNavigateToMesaPreview = { navController.navigate(Routes.ADMIN_MESA_PREVIEW) },
                 onNavigateToStock = { navController.navigate(Routes.ADMIN_STOCK) },
+                onNavigateToPurchasing = { navController.navigate(Routes.ADMIN_PURCHASING) },
                 onNavigateToManager = { navController.navigate(Routes.MANAGER) },
                 onReturnToNetwork = {
                     navController.navigate(Routes.NETWORK_OWNER) {
@@ -940,7 +943,19 @@ fun MesaDigitalNavHost(
             SettingsScreen(onNavigateBack = { navController.popBackStack() })
         }
         composable(Routes.ADMIN_STOCK) {
-            StockManagementScreen(onNavigateBack = { navController.popBackStack() })
+            val canGoBack = navController.previousBackStackEntry != null
+            StockManagementScreen(
+                onNavigateBack = if (canGoBack) { { navController.popBackStack() } } else null,
+                onLogout = if (!canGoBack) performLogout else null
+            )
+        }
+        composable(Routes.ADMIN_PURCHASING) {
+            val canGoBack = navController.previousBackStackEntry != null
+            StockManagementScreen(
+                onNavigateBack = if (canGoBack) { { navController.popBackStack() } } else null,
+                onLogout = if (!canGoBack) performLogout else null,
+                initialTabKey = "orders"
+            )
         }
         
         // Manager - operational view (different from Admin)
@@ -964,6 +979,7 @@ fun MesaDigitalNavHost(
                 onNavigateToReports = { navController.navigate(Routes.ADMIN_REPORTS) },
                 onNavigateToSettings = { navController.navigate(Routes.ADMIN_SETTINGS) },
                 onNavigateToStock = { navController.navigate(Routes.ADMIN_STOCK) },
+                onNavigateToPurchasing = { navController.navigate(Routes.ADMIN_PURCHASING) },
                 onNavigateBack = if (fromAdmin) { { navController.popBackStack() } } else null,
                 onLogout = performLogout
             )
@@ -1116,46 +1132,49 @@ private fun OrderSentScreen(
 }
 
 internal fun resolveStaffStartRoute(locale: StoreLocaleState, profile: UserProfile?): String {
-    return when (profile) {
-        UserProfile.ADMIN -> Routes.ADMIN
-        UserProfile.GERENTE -> Routes.MANAGER
-        UserProfile.ADMIN_REDE -> Routes.NETWORK_OWNER
-        UserProfile.SUPER_ADMIN -> Routes.SUPER_ADMIN
-        UserProfile.COZINHA -> {
-            val singleKitchen = locale.isUserModuleEnabled("cozinha") &&
-                !locale.isUserModuleEnabled("mesas") &&
-                !locale.isUserModuleEnabled("caixa") &&
-                !locale.isUserModuleEnabled("delivery") &&
-                !locale.isUserModuleEnabled("reservas") &&
-                !locale.isUserModuleEnabled("relatorios") &&
-                !locale.isUserModuleEnabled("estoque")
-            if (singleKitchen) Routes.KITCHEN else Routes.STAFF_HOME
-        }
-        UserProfile.ENTREGADOR -> {
-            val singleCourier = locale.isUserModuleEnabled("delivery") &&
-                !locale.isUserModuleEnabled("cozinha") &&
-                !locale.isUserModuleEnabled("mesas") &&
-                !locale.isUserModuleEnabled("caixa") &&
-                !locale.isUserModuleEnabled("reservas") &&
-                !locale.isUserModuleEnabled("relatorios") &&
-                !locale.isUserModuleEnabled("estoque")
-            if (singleCourier) Routes.COURIER else Routes.STAFF_HOME
-        }
-        UserProfile.GARCOM -> {
-            val classicWaiter = locale.isUserModuleEnabled("mesas") &&
-                !locale.isUserModuleEnabled("caixa") &&
-                !locale.isUserModuleEnabled("delivery") &&
-                !locale.isUserModuleEnabled("relatorios") &&
-                !locale.isUserModuleEnabled("estoque")
-            if (classicWaiter) Routes.WAITER else Routes.STAFF_HOME
-        }
-        UserProfile.CAIXA -> {
-            val classicCashier = locale.isUserModuleEnabled("caixa") &&
-                !locale.isUserModuleEnabled("cozinha") &&
-                !locale.isUserModuleEnabled("relatorios") &&
-                !locale.isUserModuleEnabled("estoque")
-            if (classicCashier) Routes.CASHIER else Routes.STAFF_HOME
-        }
-        else -> Routes.WELCOME
+    when (profile) {
+        UserProfile.ADMIN -> return Routes.ADMIN
+        UserProfile.GERENTE -> return Routes.MANAGER
+        UserProfile.ADMIN_REDE -> return Routes.NETWORK_OWNER
+        UserProfile.SUPER_ADMIN -> return Routes.SUPER_ADMIN
+        UserProfile.MESA, null -> return Routes.WELCOME
+        else -> Unit
     }
+
+    // Legacy single-hub operational tiers preserve their native screens when not expanded with extra modules
+    if (profile == UserProfile.CAIXA &&
+        locale.isUserModuleEnabled("caixa") &&
+        !locale.isUserModuleEnabled("cozinha") &&
+        !locale.isUserModuleEnabled("relatorios") &&
+        !locale.isUserModuleEnabled("estoque") &&
+        !locale.isUserModuleEnabled("compras")
+    ) {
+        return Routes.CASHIER
+    }
+    if (profile == UserProfile.GARCOM &&
+        locale.isUserModuleEnabled("mesas") &&
+        !locale.isUserModuleEnabled("caixa") &&
+        !locale.isUserModuleEnabled("delivery") &&
+        !locale.isUserModuleEnabled("relatorios") &&
+        !locale.isUserModuleEnabled("estoque") &&
+        !locale.isUserModuleEnabled("compras")
+    ) {
+        return Routes.WAITER
+    }
+
+    val destinations = linkedSetOf<String>()
+    if (locale.isUserModuleEnabled("caixa")) destinations += Routes.CASHIER
+    if (locale.isUserModuleEnabled("cozinha")) destinations += Routes.KITCHEN
+    if (locale.isUserModuleEnabled("mesas")) destinations += Routes.WAITER
+    if (locale.isUserModuleEnabled("delivery")) {
+        destinations += if (profile == UserProfile.ENTREGADOR) Routes.COURIER else Routes.DELIVERY
+    }
+    if (locale.isUserModuleEnabled("reservas")) destinations += Routes.RESERVATIONS
+    if (locale.isUserModuleEnabled("relatorios")) destinations += Routes.ADMIN_REPORTS
+    if (locale.isUserModuleEnabled("estoque")) destinations += Routes.ADMIN_STOCK
+    if (locale.isUserModuleEnabled("compras") && Routes.ADMIN_STOCK !in destinations) {
+        destinations += Routes.ADMIN_PURCHASING
+    }
+
+    return if (destinations.size == 1) destinations.first() else Routes.STAFF_HOME
 }

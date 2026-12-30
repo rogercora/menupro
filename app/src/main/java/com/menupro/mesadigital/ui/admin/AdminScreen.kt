@@ -192,6 +192,7 @@ fun AdminScreen(
     onNavigateToCourierPreview: () -> Unit = {},
     onNavigateToMesaPreview: () -> Unit = {},
     onNavigateToStock: () -> Unit = {},
+    onNavigateToPurchasing: () -> Unit = {},
     onNavigateToManager: () -> Unit = {},
     onReturnToNetwork: () -> Unit = {},
     onLogout: () -> Unit,
@@ -250,7 +251,8 @@ fun AdminScreen(
         AdminMenuItem(t("Reservas", "Reservations"), t("Agenda de mesas", "Table bookings"), Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
         AdminMenuItem(t("Delivery", "Delivery"), t("Entregas e entregadores", "Dispatch & couriers"), Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
         AdminMenuItem(t("Entregador (Celular)", "Courier (Mobile)"), t("Pré-visualizar entregas", "Preview courier view"), Icons.Default.TwoWheeler, "courier_preview", Color(0xFF00BFA5)),
-        AdminMenuItem(t("Estoque & Compras", "Stock & Purchasing"), stockSubtitle, Icons.Default.Inventory2, "stock", if (stockAlertsCount > 0) Color(0xFFF59E0B) else Color(0xFF0284C7)),
+        AdminMenuItem(t("Estoque", "Stock"), stockSubtitle, Icons.Default.Inventory2, "stock", if (stockAlertsCount > 0) Color(0xFFF59E0B) else Color(0xFF0284C7)),
+        AdminMenuItem(t("Compras (POs)", "Purchasing (POs)"), t("Pedidos a fornecedores", "Supplier purchase orders"), Icons.Default.ShoppingCart, "purchasing", Color(0xFFFF6B35)),
         AdminMenuItem(t("Gerente", "Manager"), t("Painel operacional", "Operations panel"), Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
     ).filter { item ->
         when (item.route) {
@@ -260,6 +262,7 @@ fun AdminScreen(
             "reservations" -> appLocale.isModuleEnabled("reservas")
             "delivery", "courier_preview" -> appLocale.isModuleEnabled("delivery")
             "stock" -> appLocale.isModuleEnabled("estoque")
+            "purchasing" -> appLocale.isModuleEnabled("compras")
             else -> true
         }
     }
@@ -464,6 +467,7 @@ fun AdminScreen(
                                 "delivery" -> onNavigateToDelivery()
                                 "courier_preview" -> onNavigateToCourierPreview()
                                 "stock" -> onNavigateToStock()
+                                "purchasing" -> onNavigateToPurchasing()
                                 "manager" -> onNavigateToManager()
                             }
                         }

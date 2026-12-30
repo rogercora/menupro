@@ -32,7 +32,8 @@ val ALL_STORE_MODULES = listOf(
     "relatorios",
     "avaliacoes",
     "impressora",
-    "estoque"
+    "estoque",
+    "compras"
 )
 
 val DEFAULT_STORE_MODULES: Map<String, Boolean> = ALL_STORE_MODULES.associateWith { true }
@@ -193,7 +194,8 @@ val USER_ASSIGNABLE_MODULES = listOf(
     "delivery",
     "reservas",
     "relatorios",
-    "estoque"
+    "estoque",
+    "compras"
 )
 
 fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false): Map<String, Boolean> {
@@ -206,7 +208,8 @@ fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false
             "delivery" to false,
             "reservas" to false,
             "relatorios" to false,
-            "estoque" to legacyAcessoEstoque
+            "estoque" to legacyAcessoEstoque,
+            "compras" to false
         )
         "garcom" -> mapOf(
             "cozinha" to true,
@@ -215,7 +218,8 @@ fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false
             "delivery" to false,
             "reservas" to true,
             "relatorios" to false,
-            "estoque" to legacyAcessoEstoque
+            "estoque" to legacyAcessoEstoque,
+            "compras" to false
         )
         "caixa" -> mapOf(
             "cozinha" to false,
@@ -224,7 +228,8 @@ fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false
             "delivery" to true,
             "reservas" to true,
             "relatorios" to false,
-            "estoque" to legacyAcessoEstoque
+            "estoque" to legacyAcessoEstoque,
+            "compras" to false
         )
         "entregador" -> mapOf(
             "cozinha" to false,
@@ -233,7 +238,18 @@ fun defaultUserModulesForRole(role: String, legacyAcessoEstoque: Boolean = false
             "delivery" to true,
             "reservas" to false,
             "relatorios" to false,
-            "estoque" to legacyAcessoEstoque
+            "estoque" to legacyAcessoEstoque,
+            "compras" to false
+        )
+        "colaborador" -> mapOf(
+            "cozinha" to false,
+            "mesas" to false,
+            "caixa" to false,
+            "delivery" to false,
+            "reservas" to false,
+            "relatorios" to false,
+            "estoque" to legacyAcessoEstoque,
+            "compras" to false
         )
         else -> USER_ASSIGNABLE_MODULES.associateWith { false }
     }
