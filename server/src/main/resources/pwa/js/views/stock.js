@@ -1150,7 +1150,7 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
               <div class="stk-switch-row" style="padding:0;border-bottom:none">
                 <div>
                   <strong>${escapeHtml(m.nome)}</strong>
-                  <div class="muted text-xs">${escapeHtml(formatRoleLabel(m.perfil))} · ${escapeHtml(m.email)}</div>
+                  <div class="muted text-xs">${escapeHtml(m.cargoNome || formatRoleLabel(m.perfil))} · ${escapeHtml(m.email)}</div>
                   ${m.alwaysAllowed ? `<span class="stk-pill ok" style="margin-top:4px">${escapeHtml(t('stkAlwaysOn'))}</span>` : ''}
                   ${lockedAdmin ? `<div class="muted text-xs" style="margin-top:4px">${escapeHtml(t('stkLockedAdmin'))}</div>` : ''}
                 </div>

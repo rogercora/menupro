@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.menupro.mesadigital.data.local.AuthDataStore
 import com.menupro.mesadigital.network.ApiClient
+import com.menupro.mesadigital.network.CargoApi
 import com.menupro.mesadigital.network.StockZoneApi
 import com.menupro.mesadigital.ui.i18n.USER_ASSIGNABLE_MODULES
 import com.menupro.mesadigital.ui.i18n.defaultUserModulesForRole
@@ -44,6 +45,8 @@ data class UserDto(
     val email: String = "",
     val perfil: String = "",
     val ativo: Boolean = true,
+    val cargoId: String? = null,
+    val cargoNome: String? = null,
     val recebeGorjeta: Boolean = false,
     val acessoEstoque: Boolean = false,
     val modulosPermitidos: Map<String, Boolean> = emptyMap(),
@@ -52,6 +55,7 @@ data class UserDto(
 
 data class UsersUiState(
     val users: List<UserDto> = emptyList(),
+    val cargos: List<CargoApi> = emptyList(),
     val zones: List<StockZoneApi> = emptyList(),
     val currentUserPerfil: String = "",
     val isLoading: Boolean = false,
@@ -80,6 +84,7 @@ class UsersViewModel @Inject constructor(
             try {
                 val myPerfil = authDataStore.getUserProfile().orEmpty()
                 val response = apiClient.getUsers()
+                val cargosList = runCatching { apiClient.getCargos().data ?: emptyList() }.getOrDefault(emptyList())
                 val zonesList = runCatching { apiClient.getStockZones().data ?: emptyList() }.getOrDefault(emptyList())
                 if (response.success) {
                     val users = response.data?.map { u ->
@@ -89,6 +94,8 @@ class UsersViewModel @Inject constructor(
                             email = u.email,
                             perfil = u.perfil,
                             ativo = u.ativo,
+                            cargoId = u.cargoId,
+                            cargoNome = u.cargoNome,
                             recebeGorjeta = u.recebeGorjeta,
                             acessoEstoque = u.acessoEstoque,
                             modulosPermitidos = u.modulosPermitidos,
@@ -97,12 +104,14 @@ class UsersViewModel @Inject constructor(
                     } ?: emptyList()
                     _uiState.value = _uiState.value.copy(
                         users = users,
+                        cargos = cargosList,
                         zones = zonesList,
                         currentUserPerfil = myPerfil,
                         isLoading = false
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
+                        cargos = cargosList,
                         zones = zonesList,
                         currentUserPerfil = myPerfil,
                         error = response.error ?: response.message,
@@ -139,12 +148,13 @@ class UsersViewModel @Inject constructor(
         email: String,
         senha: String,
         perfil: String,
+        cargoId: String?,
         recebeGorjeta: Boolean,
         acessoEstoque: Boolean,
         modulosPermitidos: Map<String, Boolean>,
         estoqueZonasPermitidas: List<String>
     ) {
-        timber.log.Timber.d("createUser called: nome=$nome, email=$email, perfil=$perfil")
+        timber.log.Timber.d("createUser called: nome=$nome, email=$email, perfil=$perfil, cargoId=$cargoId")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
@@ -153,6 +163,7 @@ class UsersViewModel @Inject constructor(
                     email = email,
                     senha = senha,
                     perfil = perfil,
+                    cargoId = cargoId,
                     recebeGorjeta = recebeGorjeta,
                     acessoEstoque = acessoEstoque,
                     modulosPermitidos = modulosPermitidos,
@@ -177,12 +188,13 @@ class UsersViewModel @Inject constructor(
         email: String,
         perfil: String,
         ativo: Boolean,
+        cargoId: String?,
         recebeGorjeta: Boolean,
         acessoEstoque: Boolean,
         modulosPermitidos: Map<String, Boolean>,
         estoqueZonasPermitidas: List<String>
     ) {
-        timber.log.Timber.d("updateUser called: id=$id, nome=$nome, perfil=$perfil, ativo=$ativo")
+        timber.log.Timber.d("updateUser called: id=$id, nome=$nome, perfil=$perfil, cargoId=$cargoId, ativo=$ativo")
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
             try {
@@ -192,6 +204,7 @@ class UsersViewModel @Inject constructor(
                     email = email,
                     perfil = perfil,
                     ativo = ativo,
+                    cargoId = cargoId,
                     recebeGorjeta = recebeGorjeta,
                     acessoEstoque = acessoEstoque,
                     modulosPermitidos = modulosPermitidos,
@@ -340,12 +353,13 @@ fun UsersManagementScreen(
     // Add User Dialog
     if (uiState.showAddDialog) {
         AddUserDialog(
+            cargos = uiState.cargos,
             zones = uiState.zones,
             currentUserPerfil = uiState.currentUserPerfil,
             isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideAddDialog() },
-            onConfirm = { nome, email, senha, perfil, recebeGorjeta, acessoEstoque, mods, zonas ->
-                viewModel.createUser(nome, email, senha, perfil, recebeGorjeta, acessoEstoque, mods, zonas)
+            onConfirm = { nome, email, senha, perfil, cargoId, recebeGorjeta, acessoEstoque, mods, zonas ->
+                viewModel.createUser(nome, email, senha, perfil, cargoId, recebeGorjeta, acessoEstoque, mods, zonas)
             }
         )
     }
@@ -354,12 +368,13 @@ fun UsersManagementScreen(
     if (uiState.showEditDialog && uiState.selectedUser != null) {
         EditUserDialog(
             user = uiState.selectedUser!!,
+            cargos = uiState.cargos,
             zones = uiState.zones,
             currentUserPerfil = uiState.currentUserPerfil,
             isLoading = uiState.isLoading,
             onDismiss = { viewModel.hideEditDialog() },
-            onConfirm = { nome, email, perfil, ativo, recebeGorjeta, acessoEstoque, mods, zonas ->
-                viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo, recebeGorjeta, acessoEstoque, mods, zonas)
+            onConfirm = { nome, email, perfil, ativo, cargoId, recebeGorjeta, acessoEstoque, mods, zonas ->
+                viewModel.updateUser(uiState.selectedUser!!.id, nome, email, perfil, ativo, cargoId, recebeGorjeta, acessoEstoque, mods, zonas)
             }
         )
     }
@@ -466,7 +481,7 @@ private fun UserCard(
                     color = Color.White.copy(alpha = 0.7f)
                 )
                 Text(
-                    text = getPerfilLabel(user.perfil),
+                    text = user.cargoNome?.takeIf { it.isNotBlank() } ?: getPerfilLabel(user.perfil),
                     fontSize = 12.sp,
                     color = getPerfilColor(user.perfil)
                 )
@@ -510,6 +525,7 @@ private fun UserCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddUserDialog(
+    cargos: List<CargoApi>,
     zones: List<StockZoneApi>,
     currentUserPerfil: String,
     isLoading: Boolean = false,
@@ -519,19 +535,37 @@ private fun AddUserDialog(
         email: String,
         senha: String,
         perfil: String,
+        cargoId: String?,
         recebeGorjeta: Boolean,
         acessoEstoque: Boolean,
         modulosPermitidos: Map<String, Boolean>,
         estoqueZonasPermitidas: List<String>
     ) -> Unit
 ) {
+    val visibleCargos = remember(cargos, currentUserPerfil) {
+        if (currentUserPerfil == "gerente") {
+            cargos.filter { it.slug != "admin" && it.perfilBase != "admin" }
+        } else {
+            cargos
+        }
+    }
+    val initialCargo = remember(visibleCargos) {
+        visibleCargos.firstOrNull { it.slug == "garcom" } ?: visibleCargos.firstOrNull()
+    }
     var nome by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var senha by remember { mutableStateOf("") }
-    var perfil by remember { mutableStateOf("garcom") }
-    var recebeGorjeta by remember { mutableStateOf(true) }
-    var modulosPermitidos by remember { mutableStateOf(defaultUserModulesForRole("garcom", false)) }
-    var selectedZones by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedCargoId by remember { mutableStateOf(initialCargo?.id) }
+    var selectedCargoName by remember { mutableStateOf(initialCargo?.nome ?: "") }
+    var perfil by remember { mutableStateOf(initialCargo?.perfilBase ?: "garcom") }
+    var recebeGorjeta by remember { mutableStateOf(initialCargo?.recebeGorjetaPadrao ?: true) }
+    var modulosPermitidos by remember {
+        mutableStateOf(
+            initialCargo?.modulosPermitidos?.takeIf { it.isNotEmpty() }
+                ?: defaultUserModulesForRole(perfil, false)
+        )
+    }
+    var selectedZones by remember { mutableStateOf(initialCargo?.estoqueZonasPermitidas ?: emptyList()) }
     var expanded by remember { mutableStateOf(false) }
     val isStockAlwaysOn = perfil == "admin" || perfil == "gerente"
     val acessoEstoque = isStockAlwaysOn || (modulosPermitidos["estoque"] == true)
@@ -596,10 +630,10 @@ private fun AddUserDialog(
                     onExpandedChange = { if (!isLoading) expanded = !expanded }
                 ) {
                     OutlinedTextField(
-                        value = getPerfilLabel(perfil),
+                        value = selectedCargoName.ifBlank { getPerfilLabel(perfil) },
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text(t("Perfil", "Role")) },
+                        label = { Text(t("Cargo / Função", "Role / Position")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                         modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         colors = textFieldColors,
@@ -609,18 +643,43 @@ private fun AddUserDialog(
                         expanded = expanded,
                         onDismissRequest = { expanded = false }
                     ) {
-                        perfis.forEach { p ->
-                            DropdownMenuItem(
-                                text = { Text(getPerfilLabel(p), color = Color.White) },
-                                onClick = {
-                                    perfil = p
-                                    recebeGorjeta = (p == "garcom")
-                                    val always = p == "admin" || p == "gerente"
-                                    modulosPermitidos = defaultUserModulesForRole(p, always)
-                                    selectedZones = if (always) listOf("*") else emptyList()
-                                    expanded = false
-                                }
-                            )
+                        if (visibleCargos.isNotEmpty()) {
+                            visibleCargos.forEach { c ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (c.sistema) c.nome else "${c.nome} (${getPerfilLabel(c.perfilBase)})",
+                                            color = Color.White
+                                        )
+                                    },
+                                    onClick = {
+                                        selectedCargoId = c.id
+                                        selectedCargoName = c.nome
+                                        perfil = c.perfilBase
+                                        recebeGorjeta = c.recebeGorjetaPadrao
+                                        val always = c.perfilBase == "admin" || c.perfilBase == "gerente"
+                                        modulosPermitidos = c.modulosPermitidos.ifEmpty { defaultUserModulesForRole(c.perfilBase, always) }
+                                        selectedZones = if (always) listOf("*") else c.estoqueZonasPermitidas
+                                        expanded = false
+                                    }
+                                )
+                            }
+                        } else {
+                            perfis.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text(getPerfilLabel(p), color = Color.White) },
+                                    onClick = {
+                                        selectedCargoId = null
+                                        selectedCargoName = ""
+                                        perfil = p
+                                        recebeGorjeta = (p == "garcom")
+                                        val always = p == "admin" || p == "gerente"
+                                        modulosPermitidos = defaultUserModulesForRole(p, always)
+                                        selectedZones = if (always) listOf("*") else emptyList()
+                                        expanded = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -659,7 +718,7 @@ private fun AddUserDialog(
                 onClick = {
                     val finalMods = modulosPermitidos.toMutableMap().apply { put("estoque", acessoEstoque) }
                     val finalZones = if (isStockAlwaysOn) listOf("*") else selectedZones
-                    onConfirm(nome, email, senha, perfil, recebeGorjeta, acessoEstoque, finalMods, finalZones)
+                    onConfirm(nome, email, senha, perfil, selectedCargoId, recebeGorjeta, acessoEstoque, finalMods, finalZones)
                 },
                 enabled = nome.isNotBlank() && email.isNotBlank() && isStrongPassword && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
@@ -687,6 +746,7 @@ private fun AddUserDialog(
 @Composable
 private fun EditUserDialog(
     user: UserDto,
+    cargos: List<CargoApi>,
     zones: List<StockZoneApi>,
     currentUserPerfil: String,
     isLoading: Boolean = false,
@@ -696,14 +756,34 @@ private fun EditUserDialog(
         email: String,
         perfil: String,
         ativo: Boolean,
+        cargoId: String?,
         recebeGorjeta: Boolean,
         acessoEstoque: Boolean,
         modulosPermitidos: Map<String, Boolean>,
         estoqueZonasPermitidas: List<String>
     ) -> Unit
 ) {
+    val visibleCargos = remember(cargos, currentUserPerfil) {
+        if (currentUserPerfil == "gerente") {
+            cargos.filter { it.slug != "admin" && it.perfilBase != "admin" }
+        } else {
+            cargos
+        }
+    }
     var nome by remember { mutableStateOf(user.nome) }
     var email by remember { mutableStateOf(user.email) }
+    var selectedCargoId by remember {
+        mutableStateOf(
+            user.cargoId ?: visibleCargos.firstOrNull { it.slug == user.perfil }?.id
+        )
+    }
+    var selectedCargoName by remember {
+        mutableStateOf(
+            user.cargoNome?.takeIf { it.isNotBlank() }
+                ?: visibleCargos.firstOrNull { it.id == user.cargoId || it.slug == user.perfil }?.nome
+                ?: ""
+        )
+    }
     var perfil by remember { mutableStateOf(user.perfil) }
     var ativo by remember { mutableStateOf(user.ativo) }
     var recebeGorjeta by remember { mutableStateOf(user.recebeGorjeta) }
@@ -767,10 +847,10 @@ private fun EditUserDialog(
                     onExpandedChange = { if (!isLoading) expanded = !expanded }
                 ) {
                     OutlinedTextField(
-                        value = getPerfilLabel(perfil),
+                        value = selectedCargoName.ifBlank { getPerfilLabel(perfil) },
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text(t("Perfil", "Role")) },
+                        label = { Text(t("Cargo / Função", "Role / Position")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                         modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         colors = textFieldColors,
@@ -780,18 +860,43 @@ private fun EditUserDialog(
                         expanded = expanded,
                         onDismissRequest = { expanded = false }
                     ) {
-                        perfis.forEach { p ->
-                            DropdownMenuItem(
-                                text = { Text(getPerfilLabel(p), color = Color.White) },
-                                onClick = {
-                                    perfil = p
-                                    if (p == "admin" || p == "gerente") {
-                                        modulosPermitidos = modulosPermitidos.toMutableMap().apply { put("estoque", true) }
-                                        selectedZones = listOf("*")
+                        if (visibleCargos.isNotEmpty()) {
+                            visibleCargos.forEach { c ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (c.sistema) c.nome else "${c.nome} (${getPerfilLabel(c.perfilBase)})",
+                                            color = Color.White
+                                        )
+                                    },
+                                    onClick = {
+                                        selectedCargoId = c.id
+                                        selectedCargoName = c.nome
+                                        perfil = c.perfilBase
+                                        recebeGorjeta = c.recebeGorjetaPadrao
+                                        val always = c.perfilBase == "admin" || c.perfilBase == "gerente"
+                                        modulosPermitidos = c.modulosPermitidos.ifEmpty { defaultUserModulesForRole(c.perfilBase, always) }
+                                        selectedZones = if (always) listOf("*") else c.estoqueZonasPermitidas
+                                        expanded = false
                                     }
-                                    expanded = false
-                                }
-                            )
+                                )
+                            }
+                        } else {
+                            perfis.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text(getPerfilLabel(p), color = Color.White) },
+                                    onClick = {
+                                        selectedCargoId = null
+                                        selectedCargoName = ""
+                                        perfil = p
+                                        if (p == "admin" || p == "gerente") {
+                                            modulosPermitidos = modulosPermitidos.toMutableMap().apply { put("estoque", true) }
+                                            selectedZones = listOf("*")
+                                        }
+                                        expanded = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -845,7 +950,7 @@ private fun EditUserDialog(
                 onClick = {
                     val finalMods = modulosPermitidos.toMutableMap().apply { put("estoque", acessoEstoque) }
                     val finalZones = if (isStockAlwaysOn) listOf("*") else selectedZones
-                    onConfirm(nome, email, perfil, ativo, recebeGorjeta, acessoEstoque, finalMods, finalZones)
+                    onConfirm(nome, email, perfil, ativo, selectedCargoId, recebeGorjeta, acessoEstoque, finalMods, finalZones)
                 },
                 enabled = nome.isNotBlank() && email.isNotBlank() && !isLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35))
@@ -870,7 +975,7 @@ private fun EditUserDialog(
 }
 
 @Composable
-private fun UserModulesAndZonesEditor(
+internal fun UserModulesAndZonesEditor(
     perfil: String,
     modulosPermitidos: Map<String, Boolean>,
     zones: List<StockZoneApi>,
@@ -973,7 +1078,7 @@ private fun UserModulesAndZonesEditor(
 }
 
 @Composable
-private fun getModuleLabel(key: String): String = when (key) {
+internal fun getModuleLabel(key: String): String = when (key) {
     "cozinha" -> t("Cozinha (KDS)", "Kitchen (KDS)")
     "mesas" -> t("Mesas / Garçom", "Tables / Waiter")
     "caixa" -> t("Caixa / Pagamentos", "Till / Payments")

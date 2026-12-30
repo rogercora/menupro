@@ -781,8 +781,35 @@ object DatabaseFactory {
             }
             conn.commit()
 
+            // Step 13: Configurable Roles (Cargos) table + user link
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS cargos (
+                        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                        loja_id UUID NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+                        nome VARCHAR(100) NOT NULL,
+                        descricao VARCHAR(255),
+                        slug VARCHAR(60) NOT NULL,
+                        perfil_base VARCHAR(30) NOT NULL,
+                        modulos_permitidos TEXT NOT NULL,
+                        estoque_zonas_permitidas TEXT,
+                        recebe_gorjeta_padrao BOOLEAN NOT NULL DEFAULT false,
+                        sistema BOOLEAN NOT NULL DEFAULT false,
+                        ativo BOOLEAN NOT NULL DEFAULT true,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_cargos_loja ON cargos(loja_id, ativo)")
+                stmt.execute("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cargo_id UUID REFERENCES cargos(id) ON DELETE SET NULL")
+                stmt.execute("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cargo_nome VARCHAR(100)")
+            }
+            conn.commit()
+
             val rlsTables = listOf(
-                "organizacoes", "lojas", "usuarios", "mesas", "clientes_mesa", "categorias", "produtos",
+                "organizacoes", "lojas", "usuarios", "cargos", "mesas", "clientes_mesa", "categorias", "produtos",
                 "variacoes", "opcoes_variacao", "pedidos", "itens_pedido", "fila_cozinha",
                 "pagamentos", "reservas", "gorjetas", "entregadores", "rotas_entrega",
                 "config_fidelidade", "pontos_cliente", "resgates_fidelidade",

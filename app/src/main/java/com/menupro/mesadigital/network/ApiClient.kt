@@ -386,11 +386,46 @@ class ApiClient @Inject constructor(
         }
     }
     
+    suspend fun getCargos(): ApiResponse<List<CargoApi>> = try {
+        client.get("$baseUrl/api/cargos") { addAuthHeader() }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = "Erro ao listar cargos: ${e.message}")
+    }
+
+    suspend fun createCargo(body: UpsertCargoRequestBody): ApiResponse<CargoApi> = try {
+        client.post("$baseUrl/api/cargos") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = "Erro ao criar cargo: ${e.message}")
+    }
+
+    suspend fun updateCargo(id: String, body: UpsertCargoRequestBody): ApiResponse<CargoApi> = try {
+        client.put("$baseUrl/api/cargos/$id") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = "Erro ao atualizar cargo: ${e.message}")
+    }
+
+    suspend fun deleteCargo(id: String): ApiResponse<Map<String, String>> = try {
+        client.delete("$baseUrl/api/cargos/$id") {
+            addAuthHeader()
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = "Erro ao excluir cargo: ${e.message}")
+    }
+
     suspend fun createUser(
         nome: String,
         email: String,
         senha: String,
         perfil: String,
+        cargoId: String? = null,
         recebeGorjeta: Boolean? = null,
         acessoEstoque: Boolean? = null,
         modulosPermitidos: Map<String, Boolean>? = null,
@@ -407,6 +442,7 @@ class ApiClient @Inject constructor(
                         email = email,
                         senha = senha,
                         perfil = perfil,
+                        cargoId = cargoId,
                         recebeGorjeta = recebeGorjeta,
                         acessoEstoque = acessoEstoque,
                         modulosPermitidos = modulosPermitidos,
@@ -431,6 +467,7 @@ class ApiClient @Inject constructor(
         email: String,
         perfil: String,
         ativo: Boolean,
+        cargoId: String? = null,
         recebeGorjeta: Boolean? = null,
         acessoEstoque: Boolean? = null,
         modulosPermitidos: Map<String, Boolean>? = null,
@@ -443,6 +480,7 @@ class ApiClient @Inject constructor(
                 email = email,
                 perfil = perfil,
                 ativo = ativo,
+                cargoId = cargoId,
                 recebeGorjeta = recebeGorjeta,
                 acessoEstoque = acessoEstoque,
                 modulosPermitidos = modulosPermitidos,
@@ -2202,10 +2240,38 @@ data class UserApi(
     val email: String,
     val perfil: String,
     val ativo: Boolean = true,
+    val cargoId: String? = null,
+    val cargoNome: String? = null,
     val recebeGorjeta: Boolean = false,
     val acessoEstoque: Boolean = false,
     val modulosPermitidos: Map<String, Boolean> = emptyMap(),
     val estoqueZonasPermitidas: List<String> = emptyList()
+)
+
+@Serializable
+data class CargoApi(
+    val id: String = "",
+    val nome: String = "",
+    val descricao: String? = null,
+    val slug: String = "",
+    val perfilBase: String = "garcom",
+    val modulosPermitidos: Map<String, Boolean> = emptyMap(),
+    val estoqueZonasPermitidas: List<String> = emptyList(),
+    val recebeGorjetaPadrao: Boolean = false,
+    val sistema: Boolean = false,
+    val ativo: Boolean = true,
+    val usuariosCount: Int = 0
+)
+
+@Serializable
+data class UpsertCargoRequestBody(
+    val nome: String,
+    val descricao: String? = null,
+    val perfilBase: String,
+    val modulosPermitidos: Map<String, Boolean> = emptyMap(),
+    val estoqueZonasPermitidas: List<String> = emptyList(),
+    val recebeGorjetaPadrao: Boolean = false,
+    val aplicarNosUsuarios: Boolean = true
 )
 
 @Serializable
@@ -2502,6 +2568,7 @@ data class CreateUserRequestBody(
     val email: String,
     val senha: String,
     val perfil: String,
+    val cargoId: String? = null,
     val recebeGorjeta: Boolean? = null,
     val acessoEstoque: Boolean? = null,
     val modulosPermitidos: Map<String, Boolean>? = null,
@@ -2514,6 +2581,7 @@ data class UpdateUserRequestBody(
     val email: String,
     val perfil: String,
     val ativo: Boolean,
+    val cargoId: String? = null,
     val recebeGorjeta: Boolean? = null,
     val acessoEstoque: Boolean? = null,
     val modulosPermitidos: Map<String, Boolean>? = null,
@@ -3615,6 +3683,7 @@ data class StockTeamMemberApi(
     val nome: String = "",
     val email: String = "",
     val perfil: String = "",
+    val cargoNome: String? = null,
     val acessoEstoque: Boolean = false,
     val alwaysAllowed: Boolean = false,
     val estoqueZonasPermitidas: List<String> = emptyList()

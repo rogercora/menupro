@@ -294,6 +294,7 @@ data class StockTeamMemberDTO(
     val nome: String,
     val email: String,
     val perfil: String,
+    val cargoNome: String? = null,
     val acessoEstoque: Boolean,
     val alwaysAllowed: Boolean,
     val estoqueZonasPermitidas: List<String> = emptyList()
@@ -1430,6 +1431,7 @@ fun Route.estoqueRoutes() {
                                 nome = u[Usuarios.nome],
                                 email = u[Usuarios.email] ?: "",
                                 perfil = role,
+                                cargoNome = u[Usuarios.cargoNome],
                                 acessoEstoque = always || (mods["estoque"] == true),
                                 alwaysAllowed = always,
                                 estoqueZonasPermitidas = zones

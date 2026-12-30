@@ -171,6 +171,7 @@ data class AdminMenuItem(
 @Composable
 fun AdminScreen(
     onNavigateToUsers: () -> Unit,
+    onNavigateToRoles: () -> Unit = {},
     onNavigateToTables: () -> Unit,
     onNavigateToProducts: () -> Unit,
     onNavigateToCategories: () -> Unit,
@@ -266,6 +267,7 @@ fun AdminScreen(
     // Admin items (configuration)
     val adminItems = listOf(
         AdminMenuItem(t("Usuários", "Users"), t("Gerenciar funcionários", "Manage staff"), Icons.Default.People, "users", Color(0xFF4CAF50)),
+        AdminMenuItem(t("Cargos / Roles", "Roles & Positions"), t("Criar cargos e acessos", "Create roles & permissions"), Icons.Default.Badge, "roles", Color(0xFFFF6B35)),
         AdminMenuItem(t("Mesas", "Tables"), t("Configurar mesas", "Configure tables"), Icons.Default.TableBar, "tables", Color(0xFF2196F3)),
         AdminMenuItem(t("Produtos", "Products"), t("Cardápio e preços", "Menu & prices"), Icons.AutoMirrored.Filled.MenuBook, "products", Color(0xFFFF9800)),
         AdminMenuItem(t("Categorias", "Categories"), t("Organizar cardápio", "Organise menu"), Icons.Default.Category, "categories", Color(0xFF9C27B0)),
@@ -485,6 +487,7 @@ fun AdminScreen(
                         onClick = {
                             when (item.route) {
                                 "users" -> onNavigateToUsers()
+                                "roles" -> onNavigateToRoles()
                                 "tables" -> onNavigateToTables()
                                 "products" -> onNavigateToProducts()
                                 "categories" -> onNavigateToCategories()

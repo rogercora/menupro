@@ -166,6 +166,7 @@ data class StoreLocaleState(
     val totemNomeAbaDestaque: String = "",
     val modulosAtivos: Map<String, Boolean> = DEFAULT_STORE_MODULES,
     val userPerfil: String = "",
+    val userCargoNome: String = "",
     val userModulosPermitidos: Map<String, Boolean> = emptyMap(),
     val estoqueZonasPermitidas: List<String> = emptyList(),
     val customerEnglishOverride: Boolean = false
@@ -247,10 +248,12 @@ object AppLocaleManager {
     fun update(newState: StoreLocaleState) {
         val cur = _state.value
         val keepPerfil = newState.userPerfil.ifBlank { cur.userPerfil }
+        val keepCargoNome = newState.userCargoNome.ifBlank { cur.userCargoNome }
         val keepUserMods = newState.userModulosPermitidos.ifEmpty { cur.userModulosPermitidos }
         val keepUserZones = newState.estoqueZonasPermitidas.ifEmpty { cur.estoqueZonasPermitidas }
         _state.value = newState.copy(
             userPerfil = keepPerfil,
+            userCargoNome = keepCargoNome,
             userModulosPermitidos = keepUserMods,
             estoqueZonasPermitidas = keepUserZones,
             customerEnglishOverride = if (newState.isBrazil) newState.customerEnglishOverride else false
@@ -259,11 +262,13 @@ object AppLocaleManager {
 
     fun applyUserPermissions(
         perfil: String,
+        cargoNome: String = "",
         modulosPermitidos: Map<String, Boolean>,
         estoqueZonasPermitidas: List<String>
     ) {
         _state.value = _state.value.copy(
             userPerfil = perfil,
+            userCargoNome = cargoNome,
             userModulosPermitidos = modulosPermitidos,
             estoqueZonasPermitidas = estoqueZonasPermitidas
         )
@@ -302,6 +307,7 @@ object AppLocaleManager {
         applyCountryLock(if (isPt) "BR" else "UK")
         _state.value = _state.value.copy(
             userPerfil = "",
+            userCargoNome = "",
             userModulosPermitidos = emptyMap(),
             estoqueZonasPermitidas = emptyList()
         )

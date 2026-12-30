@@ -41,11 +41,13 @@ class AuthRepository @Inject constructor(
                     lojaId = response.usuario.lojaId,
                     organizacaoId = response.usuario.organizacaoId,
                     isNetworkOwner = isOwner,
+                    cargoNome = response.usuario.cargoNome,
                     modulosPermitidos = response.usuario.modulosPermitidos,
                     estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
                 )
                 AppLocaleManager.applyUserPermissions(
                     perfil = response.usuario.perfil,
+                    cargoNome = response.usuario.cargoNome.orEmpty(),
                     modulosPermitidos = response.usuario.modulosPermitidos,
                     estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
                 )
@@ -78,11 +80,13 @@ class AuthRepository @Inject constructor(
                     lojaId = response.usuario.lojaId,
                     organizacaoId = response.usuario.organizacaoId,
                     isNetworkOwner = true,
+                    cargoNome = response.usuario.cargoNome,
                     modulosPermitidos = response.usuario.modulosPermitidos,
                     estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
                 )
                 AppLocaleManager.applyUserPermissions(
                     perfil = response.usuario.perfil,
+                    cargoNome = response.usuario.cargoNome.orEmpty(),
                     modulosPermitidos = response.usuario.modulosPermitidos,
                     estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
                 )
@@ -113,11 +117,13 @@ class AuthRepository @Inject constructor(
                     lojaId = response.usuario.lojaId,
                     organizacaoId = response.usuario.organizacaoId,
                     isNetworkOwner = true,
+                    cargoNome = response.usuario.cargoNome,
                     modulosPermitidos = response.usuario.modulosPermitidos,
                     estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
                 )
                 AppLocaleManager.applyUserPermissions(
                     perfil = "admin_rede",
+                    cargoNome = response.usuario.cargoNome.orEmpty(),
                     modulosPermitidos = response.usuario.modulosPermitidos,
                     estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
                 )

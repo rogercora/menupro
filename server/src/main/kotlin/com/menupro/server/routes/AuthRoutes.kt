@@ -144,6 +144,8 @@ fun Route.authRoutes() {
                         lojaId = lojaUuid.toString(),
                         organizacaoId = userOrgUuid?.toString(),
                         isNetworkOwner = isNetworkOwner,
+                        cargoId = usuario[Usuarios.cargoId]?.toString(),
+                        cargoNome = usuario[Usuarios.cargoNome],
                         acessoEstoque = (resolvedModules["estoque"] == true || userStockAccess),
                         modulosPermitidos = resolvedModules,
                         estoqueZonasPermitidas = resolvedZones
@@ -280,6 +282,8 @@ fun Route.authRoutes() {
                     lojaId = lojaUuid.toString(),
                     organizacaoId = userOrgUuid?.toString(),
                     isNetworkOwner = (dbPerfil == "admin_rede"),
+                    cargoId = activeUser[Usuarios.cargoId]?.toString(),
+                    cargoNome = activeUser[Usuarios.cargoNome],
                     acessoEstoque = (refreshedMods["estoque"] == true || refreshedStock),
                     modulosPermitidos = refreshedMods,
                     estoqueZonasPermitidas = refreshedZones
@@ -403,6 +407,8 @@ fun Route.authRoutes() {
                         lojaId = principal.getLojaId(),
                         organizacaoId = principal.getOrgId() ?: usuario[Usuarios.organizacaoId]?.toString(),
                         isNetworkOwner = principal.isNetworkOwner() || usuario[Usuarios.perfil] == "admin_rede",
+                        cargoId = usuario[Usuarios.cargoId]?.toString(),
+                        cargoNome = usuario[Usuarios.cargoNome],
                         acessoEstoque = (meMods["estoque"] == true || meStock),
                         modulosPermitidos = meMods,
                         estoqueZonasPermitidas = meZones
@@ -567,6 +573,8 @@ fun Route.authRoutes() {
                             email = row[Usuarios.email],
                             perfil = rowPerfil,
                             lojaId = row[Usuarios.lojaId].toString(),
+                            cargoId = row[Usuarios.cargoId]?.toString(),
+                            cargoNome = row[Usuarios.cargoNome],
                             acessoEstoque = (rowMods["estoque"] == true || rowStock),
                             modulosPermitidos = rowMods,
                             estoqueZonasPermitidas = rowZones

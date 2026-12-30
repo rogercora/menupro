@@ -15,6 +15,8 @@ object Usuarios : UUIDTable("usuarios") {
     val senhaHash = varchar("senha_hash", 255).nullable()
     val telefone = varchar("telefone", 20).nullable()
     val ativo = bool("ativo").default(true)
+    val cargoId = uuid("cargo_id").nullable()
+    val cargoNome = varchar("cargo_nome", 100).nullable()
     val acessoEstoque = bool("acesso_estoque").default(false)
     val modulosPermitidos = text("modulos_permitidos").nullable()
     val estoqueZonasPermitidas = text("estoque_zonas_permitidas").nullable()

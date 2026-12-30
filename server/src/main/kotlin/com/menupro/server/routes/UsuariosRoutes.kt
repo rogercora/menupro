@@ -1,6 +1,7 @@
 package com.menupro.server.routes
 
 import com.menupro.server.database.DatabaseFactory.dbQuery
+import com.menupro.server.database.tables.Cargos
 import com.menupro.server.database.tables.Entregadores
 import com.menupro.server.database.tables.SessoesRefresh
 import com.menupro.server.database.tables.Usuarios
@@ -9,6 +10,7 @@ import com.menupro.server.plugins.SessionSecurityGuard
 import com.menupro.server.plugins.UserModuleCache
 import com.menupro.server.plugins.getLojaId
 import com.menupro.server.plugins.getPerfil
+import com.menupro.server.plugins.parseUserModulesJson
 import com.menupro.server.plugins.requireRoles
 import com.menupro.server.plugins.resolveUserModulesMap
 import com.menupro.server.plugins.serializeUserModulesMap
@@ -35,6 +37,8 @@ data class UserResponse(
     val email: String,
     val perfil: String,
     val ativo: Boolean,
+    val cargoId: String? = null,
+    val cargoNome: String? = null,
     val recebeGorjeta: Boolean = false,
     val acessoEstoque: Boolean = false,
     val modulosPermitidos: Map<String, Boolean> = emptyMap(),
@@ -47,6 +51,7 @@ data class CreateUserRequest(
     val email: String,
     val senha: String,
     val perfil: String,
+    val cargoId: String? = null,
     val recebeGorjeta: Boolean? = null,
     val acessoEstoque: Boolean? = null,
     val modulosPermitidos: Map<String, Boolean>? = null,
@@ -59,6 +64,7 @@ data class UpdateUserRequest(
     val email: String,
     val perfil: String,
     val ativo: Boolean,
+    val cargoId: String? = null,
     val recebeGorjeta: Boolean? = null,
     val acessoEstoque: Boolean? = null,
     val modulosPermitidos: Map<String, Boolean>? = null,
@@ -128,6 +134,8 @@ fun Route.usuariosRoutes() {
                                     email = row[Usuarios.email] ?: "",
                                     perfil = perfilRow,
                                     ativo = row[Usuarios.ativo],
+                                    cargoId = row[Usuarios.cargoId]?.toString(),
+                                    cargoNome = row[Usuarios.cargoNome],
                                     recebeGorjeta = idStr in tipParticipantIds,
                                     acessoEstoque = (rowMods["estoque"] == true || rowStock),
                                     modulosPermitidos = rowMods,
@@ -188,6 +196,8 @@ fun Route.usuariosRoutes() {
                                     email = row[Usuarios.email] ?: "",
                                     perfil = perfilRow,
                                     ativo = row[Usuarios.ativo],
+                                    cargoId = row[Usuarios.cargoId]?.toString(),
+                                    cargoNome = row[Usuarios.cargoNome],
                                     recebeGorjeta = idStr in tipParticipantIds,
                                     acessoEstoque = (rowMods["estoque"] == true || rowStock),
                                     modulosPermitidos = rowMods,
@@ -245,15 +255,36 @@ fun Route.usuariosRoutes() {
                         return@post
                     }
 
-                    if (request.perfil !in STORE_MANAGED_PERFIS) {
+                    val resolvedCargoRow = dbQuery {
+                        ensureStarterCargosForStore(lojaUuid)
+                        val reqCargoUuid = request.cargoId?.takeIf { it.isNotBlank() }?.let {
+                            runCatching { UUID.fromString(it) }.getOrNull()
+                        }
+                        if (reqCargoUuid != null) {
+                            Cargos.selectAll()
+                                .where { (Cargos.id eq reqCargoUuid) and (Cargos.lojaId eq lojaUuid) and (Cargos.ativo eq true) }
+                                .singleOrNull()
+                        } else {
+                            Cargos.selectAll()
+                                .where { (Cargos.lojaId eq lojaUuid) and (Cargos.slug eq request.perfil) and (Cargos.ativo eq true) }
+                                .singleOrNull()
+                        }
+                    }
+                    if (!request.cargoId.isNullOrBlank() && resolvedCargoRow == null) {
+                        call.respond(HttpStatusCode.NotFound, ApiGenericResponse(success = false, error = "Cargo não encontrado"))
+                        return@post
+                    }
+
+                    val effectivePerfil = resolvedCargoRow?.get(Cargos.perfilBase) ?: request.perfil
+                    if (effectivePerfil !in STORE_MANAGED_PERFIS) {
                         call.respond(
                             HttpStatusCode.BadRequest,
-                            ApiGenericResponse(success = false, error = "Perfil inválido: ${request.perfil}")
+                            ApiGenericResponse(success = false, error = "Perfil inválido: $effectivePerfil")
                         )
                         return@post
                     }
 
-                    if (request.perfil == "admin" && principal.getPerfil() != "admin") {
+                    if (effectivePerfil == "admin" && principal.getPerfil() != "admin") {
                         call.respond(
                             HttpStatusCode.Forbidden,
                             ApiGenericResponse(success = false, error = "Apenas admin pode criar usuário admin")
@@ -278,23 +309,28 @@ fun Route.usuariosRoutes() {
                     val userId = UUID.randomUUID()
                     val senhaHashValue = BCrypt.hashpw(request.senha, BCrypt.gensalt(10))
                     val now = Instant.now()
-                    val baseStock = request.acessoEstoque ?: (request.modulosPermitidos?.get("estoque") == true)
-                    val stockAccessFlag = when (request.perfil) {
+                    val cargoMods = resolvedCargoRow?.get(Cargos.modulosPermitidos)?.let { parseUserModulesJson(it) }
+                    val effectiveModMap = request.modulosPermitidos ?: cargoMods
+                    val baseStock = request.acessoEstoque
+                        ?: (effectiveModMap?.get("estoque") == true)
+                    val stockAccessFlag = when (effectivePerfil) {
                         "admin", "gerente" -> true
                         else -> baseStock
                     }
-                    val resolvedModsJson = if (request.modulosPermitidos != null && request.perfil != "admin") {
-                        val normalized = resolveUserModulesMap(request.perfil, stockAccessFlag, null).toMutableMap()
-                        for ((k, v) in request.modulosPermitidos) {
+                    val resolvedModsJson = if (effectiveModMap != null && effectivePerfil != "admin") {
+                        val normalized = resolveUserModulesMap(effectivePerfil, stockAccessFlag, null).toMutableMap()
+                        for ((k, v) in effectiveModMap) {
                             if (k in normalized) normalized[k] = v
                         }
                         normalized["estoque"] = stockAccessFlag
                         serializeUserModulesMap(normalized)
                     } else null
-                    val zonesJson = if (request.perfil == "admin" || request.perfil == "gerente") {
+                    val zonesJson = if (effectivePerfil == "admin" || effectivePerfil == "gerente") {
                         null
-                    } else {
+                    } else if (request.estoqueZonasPermitidas != null) {
                         serializeAllowedZoneIds(request.estoqueZonasPermitidas)
+                    } else {
+                        resolvedCargoRow?.get(Cargos.estoqueZonasPermitidas)
                     }
 
                     dbQuery {
@@ -303,7 +339,9 @@ fun Route.usuariosRoutes() {
                             it[lojaId] = lojaUuid
                             it[nome] = request.nome.trim()
                             it[email] = emailNormalized
-                            it[perfil] = request.perfil
+                            it[perfil] = effectivePerfil
+                            it[cargoId] = resolvedCargoRow?.get(Cargos.id)?.value
+                            it[cargoNome] = resolvedCargoRow?.get(Cargos.nome)
                             it[senhaHash] = senhaHashValue
                             it[ativo] = true
                             it[acessoEstoque] = stockAccessFlag
@@ -312,7 +350,7 @@ fun Route.usuariosRoutes() {
                             it[createdAt] = now
                             it[updatedAt] = now
                         }
-                        if (request.perfil == "entregador") {
+                        if (effectivePerfil == "entregador") {
                             val hasCourier = Entregadores.selectAll()
                                 .where { (Entregadores.lojaId eq lojaUuid) and (Entregadores.usuarioId eq userId) }
                                 .count() > 0
@@ -333,7 +371,9 @@ fun Route.usuariosRoutes() {
                                 }
                             }
                         }
-                        val shouldReceiveTips = request.recebeGorjeta ?: (request.perfil == "garcom")
+                        val shouldReceiveTips = request.recebeGorjeta
+                            ?: resolvedCargoRow?.get(Cargos.recebeGorjetaPadrao)
+                            ?: (effectivePerfil == "garcom")
                         if (request.recebeGorjeta != null || shouldReceiveTips) {
                             setUserTipEligibility(
                                 lojaUuid = lojaUuid,
@@ -377,10 +417,31 @@ fun Route.usuariosRoutes() {
                     val request = call.receive<UpdateUserRequest>()
                     val emailNormalized = request.email.trim().lowercase()
 
-                    if (request.perfil !in STORE_MANAGED_PERFIS) {
+                    val resolvedCargoRow = dbQuery {
+                        ensureStarterCargosForStore(lojaUuid)
+                        val reqCargoUuid = request.cargoId?.takeIf { it.isNotBlank() }?.let {
+                            runCatching { UUID.fromString(it) }.getOrNull()
+                        }
+                        if (reqCargoUuid != null) {
+                            Cargos.selectAll()
+                                .where { (Cargos.id eq reqCargoUuid) and (Cargos.lojaId eq lojaUuid) and (Cargos.ativo eq true) }
+                                .singleOrNull()
+                        } else {
+                            Cargos.selectAll()
+                                .where { (Cargos.lojaId eq lojaUuid) and (Cargos.slug eq request.perfil) and (Cargos.ativo eq true) }
+                                .singleOrNull()
+                        }
+                    }
+                    if (!request.cargoId.isNullOrBlank() && resolvedCargoRow == null) {
+                        call.respond(HttpStatusCode.NotFound, ApiGenericResponse(success = false, error = "Cargo não encontrado"))
+                        return@put
+                    }
+
+                    val effectivePerfil = resolvedCargoRow?.get(Cargos.perfilBase) ?: request.perfil
+                    if (effectivePerfil !in STORE_MANAGED_PERFIS) {
                         call.respond(
                             HttpStatusCode.BadRequest,
-                            ApiGenericResponse(success = false, error = "Perfil inválido: ${request.perfil}")
+                            ApiGenericResponse(success = false, error = "Perfil inválido: $effectivePerfil")
                         )
                         return@put
                     }
@@ -414,7 +475,7 @@ fun Route.usuariosRoutes() {
                         return@put
                     }
 
-                    if ((target[Usuarios.perfil] == "admin" || request.perfil == "admin") &&
+                    if ((target[Usuarios.perfil] == "admin" || effectivePerfil == "admin") &&
                         principal.getPerfil() != "admin"
                     ) {
                         call.respond(
@@ -424,32 +485,34 @@ fun Route.usuariosRoutes() {
                         return@put
                     }
 
+                    val cargoMods = resolvedCargoRow?.get(Cargos.modulosPermitidos)?.let { parseUserModulesJson(it) }
                     val prevMods = resolveUserModulesMap(
-                        perfil = request.perfil,
+                        perfil = effectivePerfil,
                         acessoEstoque = target[Usuarios.acessoEstoque],
                         rawJson = target[Usuarios.modulosPermitidos]
                     ).toMutableMap()
-                    if (request.modulosPermitidos != null && request.perfil != "admin") {
-                        for ((k, v) in request.modulosPermitidos) {
+                    val overrideMods = request.modulosPermitidos ?: cargoMods
+                    if (overrideMods != null && effectivePerfil != "admin") {
+                        for ((k, v) in overrideMods) {
                             if (k in prevMods) prevMods[k] = v
                         }
                     }
-                    val updatedStockAccess = when (request.perfil) {
+                    val updatedStockAccess = when (effectivePerfil) {
                         "admin", "gerente" -> true
                         else -> request.acessoEstoque
-                            ?: request.modulosPermitidos?.get("estoque")
+                            ?: overrideMods?.get("estoque")
                             ?: target[Usuarios.acessoEstoque]
                     }
-                    if (request.perfil != "admin") {
+                    if (effectivePerfil != "admin") {
                         prevMods["estoque"] = updatedStockAccess
                     }
                     val updatedModsJson = when {
-                        request.perfil == "admin" -> null
-                        request.modulosPermitidos != null || request.acessoEstoque != null -> serializeUserModulesMap(prevMods)
+                        effectivePerfil == "admin" -> null
+                        overrideMods != null || request.acessoEstoque != null -> serializeUserModulesMap(prevMods)
                         else -> target[Usuarios.modulosPermitidos]
                     }
                     val updatedZonesJson = when {
-                        request.perfil == "admin" || request.perfil == "gerente" -> null
+                        effectivePerfil == "admin" || effectivePerfil == "gerente" -> null
                         request.estoqueZonasPermitidas != null -> serializeAllowedZoneIds(request.estoqueZonasPermitidas)
                         else -> target[Usuarios.estoqueZonasPermitidas]
                     }
@@ -458,14 +521,16 @@ fun Route.usuariosRoutes() {
                         Usuarios.update({ (Usuarios.id eq userUuid) and (Usuarios.lojaId eq lojaUuid) }) {
                             it[nome] = request.nome.trim()
                             it[email] = emailNormalized
-                            it[perfil] = request.perfil
+                            it[perfil] = effectivePerfil
+                            it[cargoId] = resolvedCargoRow?.get(Cargos.id)?.value
+                            it[cargoNome] = resolvedCargoRow?.get(Cargos.nome)
                             it[ativo] = request.ativo
                             it[acessoEstoque] = updatedStockAccess
                             it[modulosPermitidos] = updatedModsJson
                             it[estoqueZonasPermitidas] = updatedZonesJson
                             it[updatedAt] = Instant.now()
                         }
-                        if (request.perfil == "entregador") {
+                        if (effectivePerfil == "entregador") {
                             val now = Instant.now()
                             val hasCourier = Entregadores.selectAll()
                                 .where { (Entregadores.lojaId eq lojaUuid) and (Entregadores.usuarioId eq userUuid) }

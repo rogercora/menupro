@@ -64,6 +64,7 @@ class AuthDataStore @Inject constructor(
         private val STORE_TOTEM_FEATURED_TAB_ON_KEY = booleanPreferencesKey("store_totem_featured_tab_on")
         private val STORE_TOTEM_FEATURED_TAB_NAME_KEY = stringPreferencesKey("store_totem_featured_tab_name")
         private val STORE_MODULOS_KEY = stringPreferencesKey("store_modulos_ativos")
+        private val USER_CARGO_NAME_KEY = stringPreferencesKey("user_cargo_name")
         private val USER_MODULOS_KEY = stringPreferencesKey("user_modulos_permitidos")
         private val USER_STOCK_ZONES_KEY = stringPreferencesKey("user_estoque_zonas")
     }
@@ -79,6 +80,7 @@ class AuthDataStore @Inject constructor(
         lojaId: String,
         organizacaoId: String? = null,
         isNetworkOwner: Boolean = false,
+        cargoNome: String? = null,
         modulosPermitidos: Map<String, Boolean> = emptyMap(),
         estoqueZonasPermitidas: List<String> = emptyList()
     ) {
@@ -102,6 +104,7 @@ class AuthDataStore @Inject constructor(
                 prefs.remove(ORGANIZACAO_ID_KEY)
             }
             prefs[IS_NETWORK_OWNER_KEY] = isNetworkOwner
+            prefs[USER_CARGO_NAME_KEY] = cargoNome.orEmpty()
             prefs[USER_MODULOS_KEY] = modulosPermitidos.entries
                 .joinToString(",") { "${it.key}=${if (it.value) "1" else "0"}" }
             prefs[USER_STOCK_ZONES_KEY] = estoqueZonasPermitidas.joinToString(",")
@@ -131,6 +134,7 @@ class AuthDataStore @Inject constructor(
             prefs.remove(LOJA_ID_KEY)
             prefs.remove(ORGANIZACAO_ID_KEY)
             prefs.remove(IS_NETWORK_OWNER_KEY)
+            prefs.remove(USER_CARGO_NAME_KEY)
             prefs.remove(USER_MODULOS_KEY)
             prefs.remove(USER_STOCK_ZONES_KEY)
         }
@@ -259,6 +263,7 @@ class AuthDataStore @Inject constructor(
             totemNomeAbaDestaque = prefs[STORE_TOTEM_FEATURED_TAB_NAME_KEY] ?: "",
             modulosAtivos = parsedModulos,
             userPerfil = prefs[USER_PROFILE_KEY] ?: "",
+            userCargoNome = prefs[USER_CARGO_NAME_KEY] ?: "",
             userModulosPermitidos = parsedUserModulos,
             estoqueZonasPermitidas = parsedUserZones
         )

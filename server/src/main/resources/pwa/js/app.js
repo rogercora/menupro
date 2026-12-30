@@ -341,7 +341,7 @@ function mountActiveTab() {
       <div class="empty-state mt-3">
         <div class="empty-icon">📱</div>
         <h3>${escapeHtml(t('roleUnsupportedTitle'))}</h3>
-        <p>${escapeHtml(t('roleUnsupportedBody', { role: formatRoleLabel(user?.perfil) }))}</p>
+        <p>${escapeHtml(t('roleUnsupportedBody', { role: user?.cargoNome || formatRoleLabel(user?.perfil) }))}</p>
         <button type="button" class="btn btn-primary mt-3" id="unsupported-logout">${escapeHtml(t('logout'))}</button>
       </div>
     `;

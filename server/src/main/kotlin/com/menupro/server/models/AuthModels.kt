@@ -38,6 +38,8 @@ data class UsuarioDTO(
     val lojaId: String,
     val organizacaoId: String? = null,
     val isNetworkOwner: Boolean = false,
+    val cargoId: String? = null,
+    val cargoNome: String? = null,
     val acessoEstoque: Boolean = false,
     val modulosPermitidos: Map<String, Boolean> = emptyMap(),
     val estoqueZonasPermitidas: List<String> = emptyList()

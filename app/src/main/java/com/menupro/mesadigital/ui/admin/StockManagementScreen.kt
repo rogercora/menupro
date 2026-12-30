@@ -941,7 +941,11 @@ private fun SetupAndTeamTab(
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(member.nome, color = Color.White, fontWeight = FontWeight.Bold)
-                                        Text("${getPerfilLabel(member.perfil)} · ${member.email}", color = Color.LightGray, fontSize = 12.sp)
+                                        Text(
+                                            "${member.cargoNome?.takeIf { it.isNotBlank() } ?: getPerfilLabel(member.perfil)} · ${member.email}",
+                                            color = Color.LightGray,
+                                            fontSize = 12.sp
+                                        )
                                     }
                                     if (member.alwaysAllowed) {
                                         StatusPill(label = t("SEMPRE ATIVO", "ALWAYS ON"), color = AccentEmerald)

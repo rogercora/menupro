@@ -2,6 +2,7 @@ package com.menupro.server.plugins
 
 import com.menupro.server.routes.authRoutes
 import com.menupro.server.routes.caixaRoutes
+import com.menupro.server.routes.cargosRoutes
 import com.menupro.server.routes.configuracoesRoutes
 import com.menupro.server.routes.cozinhaRoutes
 import com.menupro.server.routes.deliveryRoutes
@@ -45,6 +46,7 @@ fun Application.configureRouting() {
 
         // API Routes
         authRoutes()        // Auth (login, me, logout, users)
+        cargosRoutes()      // Cadastro de Cargos / Roles (admin CRUD, gerente read)
         usuariosRoutes()    // CRUD Usuarios (JWT + admin/gerente)
         mesasRoutes()       // CRUD Mesas (JWT)
         mesasExtrasRoutes() // Pedir conta / Chamar garçom (JWT + WS)
