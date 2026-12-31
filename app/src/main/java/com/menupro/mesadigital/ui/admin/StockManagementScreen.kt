@@ -119,6 +119,7 @@ fun StockManagementScreen(
     var editingSupplier by remember { mutableStateOf<StockSupplierApi?>(null) }
     var showSupplierDialog by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<StockProductApi?>(null) }
+    var defaultProductZoneId by remember { mutableStateOf<String?>(null) }
     var showProductDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.error, uiState.successMessage) {
@@ -249,6 +250,7 @@ fun StockManagementScreen(
                 )
                 activeTabKey == StockTabKey.COUNT -> ZoneCountingTab(
                     uiState = uiState,
+                    canManage = canManage,
                     onOpenZone = { viewModel.openZone(it) },
                     onCloseZone = { viewModel.closeZone() },
                     onStartManual = { viewModel.startManualSession() },
@@ -257,6 +259,11 @@ fun StockManagementScreen(
                     onUpdateEdit = { id, fn -> viewModel.updateItemEdit(id, fn) },
                     onSaveSession = { complete -> viewModel.saveSession(complete) },
                     onSeedZones = { viewModel.seedStarterZones() },
+                    onAddProductInZone = { zoneId ->
+                        editingProduct = null
+                        defaultProductZoneId = zoneId
+                        showProductDialog = true
+                    },
                     viewModel = viewModel
                 )
                 activeTabKey == StockTabKey.EXPIRY -> ExpiryTab(
@@ -293,8 +300,16 @@ fun StockManagementScreen(
                     onAddSupplier = { editingSupplier = null; showSupplierDialog = true },
                     onEditSupplier = { editingSupplier = it; showSupplierDialog = true },
                     onDeleteSupplier = { viewModel.deleteSupplier(it) },
-                    onAddProduct = { editingProduct = null; showProductDialog = true },
-                    onEditProduct = { editingProduct = it; showProductDialog = true },
+                    onAddProduct = {
+                        editingProduct = null
+                        defaultProductZoneId = null
+                        showProductDialog = true
+                    },
+                    onEditProduct = {
+                        editingProduct = it
+                        defaultProductZoneId = null
+                        showProductDialog = true
+                    },
                     onDeleteProduct = { viewModel.deleteProduct(it) },
                     onToggleTeam = { uid, en, zones -> viewModel.toggleTeamAccess(uid, en, zones) }
                 )
@@ -329,9 +344,11 @@ fun StockManagementScreen(
             initial = editingProduct,
             zones = uiState.zones,
             suppliers = uiState.suppliers,
+            defaultZoneId = defaultProductZoneId,
             onDismiss = { showProductDialog = false },
             onSave = { body ->
                 showProductDialog = false
+                defaultProductZoneId = null
                 viewModel.saveProduct(editingProduct?.id, body)
             }
         )
@@ -487,6 +504,7 @@ private fun OverviewExecutiveTab(
 @Composable
 private fun ZoneCountingTab(
     uiState: StockManagementUiState,
+    canManage: Boolean,
     onOpenZone: (StockZoneApi) -> Unit,
     onCloseZone: () -> Unit,
     onStartManual: () -> Unit,
@@ -495,9 +513,11 @@ private fun ZoneCountingTab(
     onUpdateEdit: (String, (StockItemEditDraft) -> StockItemEditDraft) -> Unit,
     onSaveSession: (Boolean) -> Unit,
     onSeedZones: () -> Unit,
+    onAddProductInZone: (String) -> Unit,
     viewModel: StockManagementViewModel
 ) {
-    val activeZone = uiState.activeZone
+    val rawActiveZone = uiState.activeZone
+    val activeZone = rawActiveZone?.let { az -> uiState.zones.firstOrNull { it.id == az.id } ?: az }
     val context = LocalContext.current
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -505,28 +525,135 @@ private fun ZoneCountingTab(
         viewModel.addPhotoUris(context, uris)
     }
 
+    var zoneOrProductQuery by remember { mutableStateOf("") }
+    var pendingSearchForZone by remember { mutableStateOf("") }
+    var sessionItemQuery by remember(activeZone?.id) {
+        mutableStateOf(pendingSearchForZone).also { pendingSearchForZone = "" }
+    }
+    var onlyUnconfirmed by remember(activeZone?.id) { mutableStateOf(false) }
+
     if (activeZone == null) {
-        LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (uiState.zones.isEmpty()) {
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = CardBg)) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(t("Nenhuma zona de estoque", "No stock zones yet"), color = Color.White, fontWeight = FontWeight.Bold)
-                            Button(
-                                onClick = onSeedZones,
-                                colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
-                            ) {
-                                Text(t("Criar 5 Zonas Padrão", "Create 5 Starter Zones"), color = Color.White)
+        val q = zoneOrProductQuery.trim()
+        val matchingZones = remember(uiState.zones, q) {
+            if (q.isEmpty()) uiState.zones
+            else uiState.zones.filter { it.nome.contains(q, ignoreCase = true) || (it.descricao?.contains(q, ignoreCase = true) == true) }
+        }
+        val matchingProducts = remember(uiState.products, uiState.zones, q) {
+            if (q.isEmpty()) emptyList()
+            else uiState.products.filter { p ->
+                p.nome.contains(q, ignoreCase = true) ||
+                    p.codigoTag.contains(q, ignoreCase = true) ||
+                    (p.marca?.contains(q, ignoreCase = true) == true) ||
+                    (p.zonaNome?.contains(q, ignoreCase = true) == true)
+            }.take(40)
+        }
+
+        Column(Modifier.fillMaxSize()) {
+            if (uiState.zones.isNotEmpty()) {
+                OutlinedTextField(
+                    value = zoneOrProductQuery,
+                    onValueChange = { zoneOrProductQuery = it },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AccentSky) },
+                    trailingIcon = {
+                        if (zoneOrProductQuery.isNotEmpty()) {
+                            IconButton(onClick = { zoneOrProductQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = null, tint = Color.LightGray)
+                            }
+                        }
+                    },
+                    placeholder = {
+                        Text(
+                            t("Buscar produto cadastrado (nome, marca, tag) ou zona...", "Search registered product (name, brand, tag) or zone..."),
+                            fontSize = 13.sp
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
+
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (uiState.zones.isEmpty()) {
+                    item {
+                        Card(colors = CardDefaults.cardColors(containerColor = CardBg)) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(t("Nenhuma zona de estoque", "No stock zones yet"), color = Color.White, fontWeight = FontWeight.Bold)
+                                Button(
+                                    onClick = onSeedZones,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
+                                ) {
+                                    Text(t("Criar 5 Zonas Padrão", "Create 5 Starter Zones"), color = Color.White)
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                items(uiState.zones, key = { it.id }) { z ->
-                    ZoneSummaryRowCard(zone = z, onClick = { onOpenZone(z) })
+                } else {
+                    if (q.isNotEmpty() && matchingProducts.isNotEmpty()) {
+                        item {
+                            Text(
+                                t("Produtos encontrados (${matchingProducts.size})", "Matching products (${matchingProducts.size})"),
+                                color = AccentOrange,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                        items(matchingProducts, key = { "prod_${it.id}" }) { prod ->
+                            val targetZone = uiState.zones.firstOrNull { it.id == prod.zonaId }
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF252B36))) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("[${prod.codigoTag}] ${prod.nome}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(
+                                            "${prod.zonaNome ?: targetZone?.nome ?: ""} · ${t("Atual", "Stock")}: ${formatNum(prod.estoqueAtual)} ${prod.unidadeContagem}",
+                                            color = Color.LightGray,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    if (targetZone != null) {
+                                        Button(
+                                            onClick = {
+                                                pendingSearchForZone = prod.nome
+                                                onOpenZone(targetZone)
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = AccentSky)
+                                        ) {
+                                            Text(t("Contar →", "Count →"), color = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (matchingZones.isNotEmpty()) {
+                        if (q.isNotEmpty()) {
+                            item {
+                                Text(
+                                    t("Zonas", "Zones"),
+                                    color = AccentSky,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                        }
+                        items(matchingZones, key = { it.id }) { z ->
+                            ZoneSummaryRowCard(zone = z, onClick = { onOpenZone(z) })
+                        }
+                    } else if (matchingProducts.isEmpty()) {
+                        item {
+                            InfoBannerCard(
+                                text = t("Nenhum produto ou zona encontrada para \"$q\".", "No products or zones matching \"$q\"."),
+                                accent = Color.Gray
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -535,6 +662,7 @@ private fun ZoneCountingTab(
 
     val detail = uiState.sessionDetail
     val itemsList = detail?.items.orEmpty()
+    val zoneHasProducts = activeZone.totalProdutos > 0 || uiState.products.any { it.zonaId == activeZone.id }
 
     Column(Modifier.fillMaxSize()) {
         // Active Zone header bar
@@ -562,7 +690,7 @@ private fun ZoneCountingTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { galleryLauncher.launch(arrayOf("image/*")) },
-                        enabled = !uiState.isBusy && uiState.selectedPhotos.size < 4
+                        enabled = !uiState.isBusy && zoneHasProducts && uiState.selectedPhotos.size < 4
                     ) {
                         Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp), tint = AccentSky)
                         Spacer(Modifier.width(6.dp))
@@ -598,39 +726,125 @@ private fun ZoneCountingTab(
         }
 
         if (itemsList.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(t("Escolha contar manualmente ou enviar fotos da prateleira para a IA.", "Count manually or attach shelf photos for AI Vision."), color = Color.LightGray)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = onStartManual,
-                            enabled = !uiState.isBusy,
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
-                        ) {
-                            Text(t("Iniciar Contagem Manual", "Start Manual Count"), color = Color.White)
+                    if (!zoneHasProducts) {
+                        Icon(Icons.Default.Inventory2, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(40.dp))
+                        Text(
+                            t("Esta zona ainda não possui produtos cadastrados.", "This zone has no registered products yet."),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                        Text(
+                            if (canManage) {
+                                t("Cadastre os itens desta zona primeiro para liberar a contagem manual e por IA.", "Add products to this zone first to unlock manual and AI stocktake.")
+                            } else {
+                                t("Peça ao Admin ou Gerente para cadastrar os produtos desta zona em Cadastro (Setup).", "Ask an Admin or Manager to register products for this zone in Setup.")
+                            },
+                            color = Color.LightGray,
+                            fontSize = 13.sp
+                        )
+                        if (canManage) {
+                            Button(
+                                onClick = { onAddProductInZone(activeZone.id) },
+                                enabled = !uiState.isBusy,
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(t("Cadastrar Produto nesta Zona", "Add Product to this Zone"), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { galleryLauncher.launch(arrayOf("image/*")) },
-                            enabled = !uiState.isBusy
-                        ) {
-                            Text(t("Selecionar Fotos", "Choose Photos"), color = AccentSky)
+                    } else {
+                        Text(t("Escolha contar manualmente ou enviar fotos da prateleira para a IA.", "Count manually or attach shelf photos for AI Vision."), color = Color.LightGray)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = onStartManual,
+                                enabled = !uiState.isBusy,
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentOrange)
+                            ) {
+                                Text(t("Iniciar Contagem Manual", "Start Manual Count"), color = Color.White)
+                            }
+                            OutlinedButton(
+                                onClick = { galleryLauncher.launch(arrayOf("image/*")) },
+                                enabled = !uiState.isBusy
+                            ) {
+                                Text(t("Selecionar Fotos", "Choose Photos"), color = AccentSky)
+                            }
                         }
                     }
                 }
             }
         } else {
+            val sq = sessionItemQuery.trim()
+            val filteredItems = remember(itemsList, sq, onlyUnconfirmed, uiState.edits) {
+                itemsList.filter { item ->
+                    val matchesQuery = sq.isEmpty() ||
+                        item.nome.contains(sq, ignoreCase = true) ||
+                        item.codigoTag.contains(sq, ignoreCase = true)
+                    val isConfirmed = uiState.edits[item.itemId]?.confirmed == true
+                    matchesQuery && (!onlyUnconfirmed || !isConfirmed)
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = sessionItemQuery,
+                    onValueChange = { sessionItemQuery = it },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AccentSky) },
+                    trailingIcon = {
+                        if (sessionItemQuery.isNotEmpty()) {
+                            IconButton(onClick = { sessionItemQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = null, tint = Color.LightGray)
+                            }
+                        }
+                    },
+                    placeholder = { Text(t("Buscar produto ou código Tag...", "Search product or tag code..."), fontSize = 13.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = onlyUnconfirmed,
+                    onClick = { onlyUnconfirmed = !onlyUnconfirmed },
+                    label = { Text(t("Pendentes", "Pending")) }
+                )
+            }
+
+            if (sq.isNotEmpty() || onlyUnconfirmed) {
+                Text(
+                    t("Mostrando ${filteredItems.size} de ${itemsList.size} itens", "Showing ${filteredItems.size} of ${itemsList.size} items"),
+                    color = Color.LightGray,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                )
+            }
+
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(itemsList, key = { it.itemId }) { item ->
-                    val draft = uiState.edits[item.itemId] ?: StockItemEditDraft()
-                    ReviewSessionItemCard(
-                        item = item,
-                        draft = draft,
-                        onChange = { updater -> onUpdateEdit(item.itemId, updater) }
-                    )
+                if (filteredItems.isEmpty()) {
+                    item {
+                        InfoBannerCard(
+                            text = t("Nenhum item correspondente na contagem.", "No matching items in this count."),
+                            accent = Color.Gray
+                        )
+                    }
+                } else {
+                    items(filteredItems, key = { it.itemId }) { item ->
+                        val draft = uiState.edits[item.itemId] ?: StockItemEditDraft()
+                        ReviewSessionItemCard(
+                            item = item,
+                            draft = draft,
+                            onChange = { updater -> onUpdateEdit(item.itemId, updater) }
+                        )
+                    }
                 }
             }
 
@@ -898,6 +1112,18 @@ private fun SetupAndTeamTab(
     onDeleteProduct: (String) -> Unit,
     onToggleTeam: (String, Boolean, List<String>?) -> Unit
 ) {
+    var setupProdQuery by remember { mutableStateOf("") }
+    val setupProdSq = setupProdQuery.trim()
+    val filteredSetupProducts = remember(uiState.products, setupProdSq) {
+        if (setupProdSq.isEmpty()) uiState.products
+        else uiState.products.filter { p ->
+            p.nome.contains(setupProdSq, ignoreCase = true) ||
+                p.codigoTag.contains(setupProdSq, ignoreCase = true) ||
+                (p.marca?.contains(setupProdSq, ignoreCase = true) == true) ||
+                (p.zonaNome?.contains(setupProdSq, ignoreCase = true) == true)
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -969,16 +1195,35 @@ private fun SetupAndTeamTab(
                 }
                 2 -> {
                     item {
-                        Button(
-                            onClick = onAddProduct,
-                            enabled = uiState.zones.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentOrange),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(t("+ Novo Produto de Estoque", "+ New Stock Product"), color = Color.White)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onAddProduct,
+                                enabled = uiState.zones.isNotEmpty(),
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentOrange),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(t("+ Novo Produto de Estoque", "+ New Stock Product"), color = Color.White)
+                            }
+                            if (uiState.products.isNotEmpty()) {
+                                OutlinedTextField(
+                                    value = setupProdQuery,
+                                    onValueChange = { setupProdQuery = it },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AccentSky) },
+                                    trailingIcon = {
+                                        if (setupProdQuery.isNotEmpty()) {
+                                            IconButton(onClick = { setupProdQuery = "" }) {
+                                                Icon(Icons.Default.Close, contentDescription = null, tint = Color.LightGray)
+                                            }
+                                        }
+                                    },
+                                    placeholder = { Text(t("Buscar produto (nome, tag, marca, zona)...", "Search product (name, tag, brand, zone)..."), fontSize = 13.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
-                    items(uiState.products, key = { it.id }) { p ->
+                    items(filteredSetupProducts, key = { it.id }) { p ->
                         Card(colors = CardDefaults.cardColors(containerColor = CardBg)) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {

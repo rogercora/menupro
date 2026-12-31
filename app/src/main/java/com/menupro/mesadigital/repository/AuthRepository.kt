@@ -47,6 +47,7 @@ class AuthRepository @Inject constructor(
                 )
                 AppLocaleManager.applyUserPermissions(
                     perfil = response.usuario.perfil,
+                    userName = response.usuario.nome,
                     cargoNome = response.usuario.cargoNome.orEmpty(),
                     modulosPermitidos = response.usuario.modulosPermitidos,
                     estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
@@ -86,6 +87,7 @@ class AuthRepository @Inject constructor(
                 )
                 AppLocaleManager.applyUserPermissions(
                     perfil = response.usuario.perfil,
+                    userName = response.usuario.nome,
                     cargoNome = response.usuario.cargoNome.orEmpty(),
                     modulosPermitidos = response.usuario.modulosPermitidos,
                     estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas
@@ -123,6 +125,7 @@ class AuthRepository @Inject constructor(
                 )
                 AppLocaleManager.applyUserPermissions(
                     perfil = "admin_rede",
+                    userName = response.usuario.nome,
                     cargoNome = response.usuario.cargoNome.orEmpty(),
                     modulosPermitidos = response.usuario.modulosPermitidos,
                     estoqueZonasPermitidas = response.usuario.estoqueZonasPermitidas

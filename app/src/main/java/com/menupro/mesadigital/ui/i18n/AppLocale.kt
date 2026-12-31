@@ -168,6 +168,7 @@ data class StoreLocaleState(
     val totemNomeAbaDestaque: String = "",
     val modulosAtivos: Map<String, Boolean> = DEFAULT_STORE_MODULES,
     val userPerfil: String = "",
+    val userName: String = "",
     val userCargoNome: String = "",
     val userModulosPermitidos: Map<String, Boolean> = emptyMap(),
     val estoqueZonasPermitidas: List<String> = emptyList(),
@@ -271,11 +272,13 @@ object AppLocaleManager {
     fun update(newState: StoreLocaleState) {
         val cur = _state.value
         val keepPerfil = newState.userPerfil.ifBlank { cur.userPerfil }
+        val keepUserName = newState.userName.ifBlank { cur.userName }
         val keepCargoNome = newState.userCargoNome.ifBlank { cur.userCargoNome }
         val keepUserMods = newState.userModulosPermitidos.ifEmpty { cur.userModulosPermitidos }
         val keepUserZones = newState.estoqueZonasPermitidas.ifEmpty { cur.estoqueZonasPermitidas }
         _state.value = newState.copy(
             userPerfil = keepPerfil,
+            userName = keepUserName,
             userCargoNome = keepCargoNome,
             userModulosPermitidos = keepUserMods,
             estoqueZonasPermitidas = keepUserZones,
@@ -285,12 +288,14 @@ object AppLocaleManager {
 
     fun applyUserPermissions(
         perfil: String,
+        userName: String = "",
         cargoNome: String = "",
         modulosPermitidos: Map<String, Boolean>,
         estoqueZonasPermitidas: List<String>
     ) {
         _state.value = _state.value.copy(
             userPerfil = perfil,
+            userName = userName.ifBlank { _state.value.userName },
             userCargoNome = cargoNome,
             userModulosPermitidos = modulosPermitidos,
             estoqueZonasPermitidas = estoqueZonasPermitidas
@@ -330,6 +335,7 @@ object AppLocaleManager {
         applyCountryLock(if (isPt) "BR" else "UK")
         _state.value = _state.value.copy(
             userPerfil = "",
+            userName = "",
             userCargoNome = "",
             userModulosPermitidos = emptyMap(),
             estoqueZonasPermitidas = emptyList()

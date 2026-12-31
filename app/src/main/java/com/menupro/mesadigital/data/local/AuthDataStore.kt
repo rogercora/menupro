@@ -263,6 +263,7 @@ class AuthDataStore @Inject constructor(
             totemNomeAbaDestaque = prefs[STORE_TOTEM_FEATURED_TAB_NAME_KEY] ?: "",
             modulosAtivos = parsedModulos,
             userPerfil = prefs[USER_PROFILE_KEY] ?: "",
+            userName = prefs[USER_NAME_KEY] ?: "",
             userCargoNome = prefs[USER_CARGO_NAME_KEY] ?: "",
             userModulosPermitidos = parsedUserModulos,
             estoqueZonasPermitidas = parsedUserZones

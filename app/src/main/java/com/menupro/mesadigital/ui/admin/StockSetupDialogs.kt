@@ -189,6 +189,7 @@ fun StockProductDialog(
     initial: StockProductApi?,
     zones: List<StockZoneApi>,
     suppliers: List<StockSupplierApi>,
+    defaultZoneId: String? = null,
     onDismiss: () -> Unit,
     onSave: (UpsertStockProductBody) -> Unit
 ) {
@@ -196,7 +197,7 @@ fun StockProductDialog(
     var name by remember { mutableStateOf(initial?.nome ?: "") }
     var brand by remember { mutableStateOf(initial?.marca ?: "") }
     var category by remember { mutableStateOf(initial?.categoria ?: "other") }
-    var selectedZoneId by remember { mutableStateOf(initial?.zonaId ?: zones.firstOrNull()?.id.orEmpty()) }
+    var selectedZoneId by remember { mutableStateOf(initial?.zonaId ?: defaultZoneId ?: zones.firstOrNull()?.id.orEmpty()) }
     var selectedSupplierId by remember { mutableStateOf(initial?.fornecedorId.orEmpty()) }
     var countUnit by remember { mutableStateOf(initial?.unidadeContagem ?: "unit") }
     var orderUnit by remember { mutableStateOf(initial?.unidadePedido ?: "case") }
