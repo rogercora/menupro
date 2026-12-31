@@ -532,10 +532,9 @@ fun MesaDigitalNavHost(
         }
         
         composable(Routes.CASHIER) {
+            val canGoBack = navController.previousBackStackEntry != null
             CashierScreen(
-                onNavigateBack = {
-                    navController.popBackStack()
-                },
+                onNavigateBack = if (canGoBack) { { navController.popBackStack() } } else null,
                 onNavigateToTransactions = {
                     navController.navigate(Routes.TRANSACTIONS)
                 },
@@ -550,18 +549,42 @@ fun MesaDigitalNavHost(
         }
 
         composable(Routes.TRANSACTIONS) {
-            TransactionsScreen(
-                onNavigateBack = {
-                    navController.popBackStack()
+            val safeBack: () -> Unit = {
+                if (!navController.popBackStack()) {
+                    val fallback = resolveStaffStartRoute(AppLocaleManager.current, loginViewModel.uiState.value.userProfile)
+                    navController.navigate(fallback) { popUpTo(0) { inclusive = true } }
                 }
+            }
+            val goToTill: (() -> Unit)? = if (appLocale.isUserModuleEnabled("caixa")) {
+                {
+                    if (!navController.popBackStack(Routes.CASHIER, inclusive = false)) {
+                        navController.navigate(Routes.CASHIER) { launchSingleTop = true }
+                    }
+                }
+            } else null
+            TransactionsScreen(
+                onNavigateBack = safeBack,
+                onNavigateToCashier = goToTill
             )
         }
 
         composable(Routes.RESERVATIONS) {
-            ReservationsScreen(
-                onNavigateBack = {
-                    navController.popBackStack()
+            val safeBack: () -> Unit = {
+                if (!navController.popBackStack()) {
+                    val fallback = resolveStaffStartRoute(AppLocaleManager.current, loginViewModel.uiState.value.userProfile)
+                    navController.navigate(fallback) { popUpTo(0) { inclusive = true } }
                 }
+            }
+            val goToTill: (() -> Unit)? = if (appLocale.isUserModuleEnabled("caixa")) {
+                {
+                    if (!navController.popBackStack(Routes.CASHIER, inclusive = false)) {
+                        navController.navigate(Routes.CASHIER) { launchSingleTop = true }
+                    }
+                }
+            } else null
+            ReservationsScreen(
+                onNavigateBack = safeBack,
+                onNavigateToCashier = goToTill
             )
         }
 
@@ -574,10 +597,22 @@ fun MesaDigitalNavHost(
         }
 
         composable(Routes.DELIVERY) {
-            DeliveryScreen(
-                onNavigateBack = {
-                    navController.popBackStack()
+            val safeBack: () -> Unit = {
+                if (!navController.popBackStack()) {
+                    val fallback = resolveStaffStartRoute(AppLocaleManager.current, loginViewModel.uiState.value.userProfile)
+                    navController.navigate(fallback) { popUpTo(0) { inclusive = true } }
                 }
+            }
+            val goToTill: (() -> Unit)? = if (appLocale.isUserModuleEnabled("caixa")) {
+                {
+                    if (!navController.popBackStack(Routes.CASHIER, inclusive = false)) {
+                        navController.navigate(Routes.CASHIER) { launchSingleTop = true }
+                    }
+                }
+            } else null
+            DeliveryScreen(
+                onNavigateBack = safeBack,
+                onNavigateToCashier = goToTill
             )
         }
 

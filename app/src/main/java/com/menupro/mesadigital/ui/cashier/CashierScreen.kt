@@ -73,7 +73,7 @@ data class CashierOrder(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CashierScreen(
-    onNavigateBack: () -> Unit = {},
+    onNavigateBack: (() -> Unit)? = null,
     onNavigateToTransactions: () -> Unit = {},
     onNavigateToReservations: () -> Unit = {},
     onNavigateToDelivery: () -> Unit = {},
@@ -228,8 +228,10 @@ fun CashierScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
+                    if (onNavigateBack != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Voltar", "Back"))
+                        }
                     }
                 },
                 actions = {

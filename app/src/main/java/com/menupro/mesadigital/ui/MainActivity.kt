@@ -108,25 +108,22 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        lifecycleScope.launch {
-            authDataStore.userProfile.collectLatest { profile ->
-                currentProfile = profile
-            }
-        }
-
         // Intercept back button ONLY in Mesa/Kiosk mode (never trap staff roles)
-        val kioskBackCallback = object : OnBackPressedCallback(true) {
+        val kioskBackCallback = object : OnBackPressedCallback(isKioskRestricted()) {
             override fun handleOnBackPressed() {
                 if (isKioskRestricted()) {
                     handleKioskBackPress()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    isEnabled = true
                 }
             }
         }
         onBackPressedDispatcher.addCallback(this, kioskBackCallback)
+
+        lifecycleScope.launch {
+            authDataStore.userProfile.collectLatest { profile ->
+                currentProfile = profile
+                kioskBackCallback.isEnabled = isKioskRestricted()
+            }
+        }
 
         // Start lock task mode if device owner
         startKioskModeIfOwner()

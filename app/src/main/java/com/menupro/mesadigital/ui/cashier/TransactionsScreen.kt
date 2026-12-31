@@ -188,6 +188,7 @@ class TransactionsViewModel @Inject constructor(
 @Composable
 fun TransactionsScreen(
     onNavigateBack: () -> Unit,
+    onNavigateToCashier: (() -> Unit)? = null,
     viewModel: TransactionsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -246,6 +247,13 @@ fun TransactionsScreen(
                     }
                 },
                 actions = {
+                    if (onNavigateToCashier != null) {
+                        TextButton(onClick = onNavigateToCashier) {
+                            Icon(Icons.Default.PointOfSale, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(t("Caixa", "Till"), color = Color(0xFF10B981), fontWeight = FontWeight.Bold)
+                        }
+                    }
                     IconButton(onClick = { viewModel.loadTransactions(busca = searchInput) }) {
                         Icon(Icons.Default.Refresh, contentDescription = t("Atualizar", "Refresh"))
                     }
