@@ -62,6 +62,7 @@ data class LoyaltyUiState(
     val draftConfig: ConfigFidelidadeApi = ConfigFidelidadeApi(),
     val customerSearch: String = "",
     val error: String? = null,
+    val dialogError: String? = null,
     val successMessage: String? = null
 )
 
@@ -153,9 +154,9 @@ class LoyaltyManagementViewModel @Inject constructor(
         }
     }
 
-    fun createCustomer(nome: String?, telefone: String?, email: String?) {
+    fun createCustomer(nome: String?, telefone: String?, email: String?, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSaving = true, error = null)
+            _uiState.value = _uiState.value.copy(isSaving = true, dialogError = null)
             val resp = apiClient.createLoyaltyCustomer(
                 CriarClienteFidelidadeBody(
                     nome = nome?.trim()?.takeIf { it.isNotBlank() },
@@ -167,21 +168,23 @@ class LoyaltyManagementViewModel @Inject constructor(
                 val code = resp.data.codigoCartao
                 _uiState.value = _uiState.value.copy(
                     isSaving = false,
+                    dialogError = null,
                     successMessage = AppLocaleManager.t("Cartão $code criado!", "Card $code created!")
                 )
                 loadSummary(keepDraft = true)
+                onSuccess()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isSaving = false,
-                    error = resp.error ?: AppLocaleManager.t("Erro ao criar cartão", "Failed to create card")
+                    dialogError = resp.error ?: AppLocaleManager.t("Erro ao criar cartão", "Failed to create card")
                 )
             }
         }
     }
 
-    fun adjustPoints(clientId: String, delta: Int, motivo: String) {
+    fun adjustPoints(clientId: String, delta: Int, motivo: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSaving = true, error = null)
+            _uiState.value = _uiState.value.copy(isSaving = true, dialogError = null)
             val resp = apiClient.adjustLoyaltyPoints(
                 clientId = clientId,
                 body = AjustarPontosBody(pontosDelta = delta, motivo = motivo.trim())
@@ -189,16 +192,22 @@ class LoyaltyManagementViewModel @Inject constructor(
             if (resp.success && resp.data != null) {
                 _uiState.value = _uiState.value.copy(
                     isSaving = false,
+                    dialogError = null,
                     successMessage = AppLocaleManager.t("Saldo atualizado com sucesso!", "Balance updated successfully!")
                 )
                 loadSummary(keepDraft = true)
+                onSuccess()
             } else {
                 _uiState.value = _uiState.value.copy(
                     isSaving = false,
-                    error = resp.error ?: AppLocaleManager.t("Erro ao ajustar pontos", "Failed to adjust points")
+                    dialogError = resp.error ?: AppLocaleManager.t("Erro ao ajustar pontos", "Failed to adjust points")
                 )
             }
         }
+    }
+
+    fun clearDialogError() {
+        _uiState.value = _uiState.value.copy(dialogError = null)
     }
 
     fun clearError() {
@@ -393,9 +402,9 @@ fun LoyaltyManagementScreen(
                     search = uiState.customerSearch,
                     isStampMode = uiState.draftConfig.tipoRegra == "quantidade_pedidos",
                     onSearchChange = { viewModel.updateCustomerSearch(it) },
-                    onNewCustomer = { showNewCustomerDialog = true },
+                    onNewCustomer = { viewModel.clearDialogError(); showNewCustomerDialog = true },
                     onQuickAnonymousCard = { viewModel.createCustomer(null, null, null) },
-                    onAdjustCustomer = { adjustingCustomer = it }
+                    onAdjustCustomer = { viewModel.clearDialogError(); adjustingCustomer = it }
                 )
                 else -> RedemptionsTab(uiState.summary?.resgatesRecentes.orEmpty())
             }
@@ -424,10 +433,14 @@ fun LoyaltyManagementScreen(
 
     if (showNewCustomerDialog) {
         NewLoyaltyCustomerDialog(
-            onDismiss = { showNewCustomerDialog = false },
+            isSaving = uiState.isSaving,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
+            onDismiss = { showNewCustomerDialog = false; viewModel.clearDialogError() },
             onCreate = { nome, tel, email ->
-                showNewCustomerDialog = false
-                viewModel.createCustomer(nome, tel, email)
+                viewModel.createCustomer(nome, tel, email) {
+                    showNewCustomerDialog = false
+                }
             }
         )
     }
@@ -435,10 +448,14 @@ fun LoyaltyManagementScreen(
     adjustingCustomer?.let { customer ->
         AdjustPointsDialog(
             customer = customer,
-            onDismiss = { adjustingCustomer = null },
+            isSaving = uiState.isSaving,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
+            onDismiss = { adjustingCustomer = null; viewModel.clearDialogError() },
             onConfirm = { delta, motivo ->
-                adjustingCustomer = null
-                viewModel.adjustPoints(customer.id, delta, motivo)
+                viewModel.adjustPoints(customer.id, delta, motivo) {
+                    adjustingCustomer = null
+                }
             }
         )
     }
@@ -1055,6 +1072,9 @@ private fun RewardEditorDialog(
 
 @Composable
 private fun NewLoyaltyCustomerDialog(
+    isSaving: Boolean = false,
+    serverError: String? = null,
+    onClearError: () -> Unit = {},
     onDismiss: () -> Unit,
     onCreate: (nome: String?, telefone: String?, email: String?) -> Unit
 ) {
@@ -1063,13 +1083,16 @@ private fun NewLoyaltyCustomerDialog(
     var email by remember { mutableStateOf("") }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text(t("Novo Cartão / Cliente", "New Card / Member")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (!serverError.isNullOrBlank()) {
+                    Text("⚠️ $serverError", color = Color(0xFFEF4444), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
                 Text(
                     t(
                         "Todos os campos são opcionais! Deixe em branco para gerar um cartão anônimo FID-XXXX.",
@@ -1080,21 +1103,21 @@ private fun NewLoyaltyCustomerDialog(
                 )
                 OutlinedTextField(
                     value = nome,
-                    onValueChange = { nome = it },
+                    onValueChange = { nome = it; onClearError() },
                     label = { Text(t("Nome ou apelido (opcional)", "Name or nickname (optional)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = telefone,
-                    onValueChange = { telefone = it },
+                    onValueChange = { telefone = it; onClearError() },
                     label = { Text(t("Telefone (opcional)", "Phone (optional)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = email,
-                    onValueChange = { email = it },
+                    onValueChange = { email = it; onClearError() },
                     label = { Text(t("E-mail (opcional)", "Email (optional)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -1103,14 +1126,15 @@ private fun NewLoyaltyCustomerDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onCreate(nome, telefone, email) },
+                enabled = !isSaving,
+                onClick = { onClearError(); onCreate(nome, telefone, email) },
                 colors = ButtonDefaults.buttonColors(containerColor = LoyaltyOrange)
             ) {
-                Text(t("Criar Cartão", "Create Card"), color = Color.White)
+                Text(if (isSaving) t("Salvando...", "Saving...") else t("Criar Cartão", "Create Card"), color = Color.White)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !isSaving, onClick = onDismiss) {
                 Text(t("Cancelar", "Cancel"))
             }
         }
@@ -1120,6 +1144,9 @@ private fun NewLoyaltyCustomerDialog(
 @Composable
 private fun AdjustPointsDialog(
     customer: ClienteFidelidadeApi,
+    isSaving: Boolean = false,
+    serverError: String? = null,
+    onClearError: () -> Unit = {},
     onDismiss: () -> Unit,
     onConfirm: (delta: Int, motivo: String) -> Unit
 ) {
@@ -1128,12 +1155,15 @@ private fun AdjustPointsDialog(
     var motivo by remember { mutableStateOf("") }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = {
             Text(t("Ajustar Saldo (${customer.codigoCartao})", "Adjust Balance (${customer.codigoCartao})"))
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!serverError.isNullOrBlank()) {
+                    Text("⚠️ $serverError", color = Color(0xFFEF4444), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
                 Text(
                     t("Saldo atual: ${customer.saldoPontos} pts", "Current balance: ${customer.saldoPontos} pts"),
                     color = LoyaltyGreen,
@@ -1153,14 +1183,14 @@ private fun AdjustPointsDialog(
                 }
                 OutlinedTextField(
                     value = deltaText,
-                    onValueChange = { deltaText = it.filter { c -> c.isDigit() } },
+                    onValueChange = { deltaText = it.filter { c -> c.isDigit() }; onClearError() },
                     label = { Text(t("Quantidade de pontos/selos", "Amount of points/stamps")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = motivo,
-                    onValueChange = { motivo = it },
+                    onValueChange = { motivo = it; onClearError() },
                     label = { Text(t("Motivo obrigatório", "Reason required")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -1170,15 +1200,15 @@ private fun AdjustPointsDialog(
         confirmButton = {
             val amount = deltaText.toIntOrNull() ?: 0
             Button(
-                onClick = { onConfirm(if (isAdd) amount else -amount, motivo) },
-                enabled = amount > 0 && motivo.trim().isNotEmpty(),
+                onClick = { onClearError(); onConfirm(if (isAdd) amount else -amount, motivo) },
+                enabled = !isSaving && amount > 0 && motivo.trim().isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = LoyaltyAmber)
             ) {
-                Text(t("Confirmar Ajuste", "Confirm Adjustment"), color = Color.Black, fontWeight = FontWeight.Bold)
+                Text(if (isSaving) t("Salvando...", "Saving...") else t("Confirmar Ajuste", "Confirm Adjustment"), color = Color.Black, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !isSaving, onClick = onDismiss) {
                 Text(t("Cancelar", "Cancel"))
             }
         }

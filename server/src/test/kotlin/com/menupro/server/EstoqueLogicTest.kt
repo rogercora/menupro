@@ -5,6 +5,8 @@ import com.menupro.server.plugins.resolveUserModulesMap
 import com.menupro.server.services.AiShelfItemRaw
 import com.menupro.server.services.AiShelfResult
 import com.menupro.server.services.EstoqueVisionService
+import com.menupro.server.services.InvoiceProductCandidate
+import com.menupro.server.services.InvoiceSupplierCandidate
 import com.menupro.server.services.ReconcileProductInput
 import com.menupro.server.services.canAccessStock
 import com.menupro.server.services.canManageStock
@@ -221,6 +223,100 @@ class EstoqueLogicTest {
         assertEquals(false, kpDefaults["compras"])
         assertEquals(false, kpDefaults["cozinha"])
         assertEquals(false, kpDefaults["caixa"])
+    }
+
+    @Test
+    fun `parseInvoiceResultJson matches supplier and products, separates unmatched items, and scrubs prices when purchase disabled`() {
+        val suppliers = listOf(
+            InvoiceSupplierCandidate("sup-1", "Bidfood UK"),
+            InvoiceSupplierCandidate("sup-2", "Brakes Foodservice")
+        )
+        val products = listOf(
+            InvoiceProductCandidate("prod-1", "CF01", "Coffee Beans 1kg", "Lavazza", "case", "bag"),
+            InvoiceProductCandidate("prod-2", "MK02", "Semi-Skimmed Milk 2L", "Cravendale", "crate", "bottle")
+        )
+        val supByRef = mapOf("SUP1" to suppliers[0], "SUP2" to suppliers[1])
+        val prodByTag = products.associateBy { it.codeTag }
+
+        val rawJson = """
+            ```json
+            {
+              "matched_supplier_ref": "SUP1",
+              "supplier_name_raw": "BIDFOOD FOODSERVICE",
+              "delivery_note_number": "DN-77412",
+              "delivery_date": "2026-12-31",
+              "temperature_c": 3.2,
+              "matched_lines": [
+                {
+                  "code_tag": "CF01",
+                  "raw_description": "LAVAZZA COFFEE BEANS 6X1KG",
+                  "quantity": 2,
+                  "unit_mode": "order",
+                  "expiry_date": "2027-08-15",
+                  "batch_lot": "L-902",
+                  "condition": "ok",
+                  "unit_price": 48.50,
+                  "confidence": 0.94
+                },
+                {
+                  "code_tag": "NOPE99",
+                  "raw_description": "UNKNOWN SYRUP BOTTLE",
+                  "quantity": 3,
+                  "unit_mode": "count",
+                  "expiry_date": "not-a-date",
+                  "batch_lot": "",
+                  "condition": "ok",
+                  "unit_price": 6.20,
+                  "confidence": 0.45
+                }
+              ],
+              "unmatched_lines": [
+                {
+                  "raw_description": "OAT MILK BARISTA 1L X 12",
+                  "quantity": 4,
+                  "unit_label": "case",
+                  "expiry_date": "2027-03-01",
+                  "batch_lot": "OAT-11",
+                  "unit_price": 19.80,
+                  "confidence": 0.88
+                }
+              ],
+              "warnings": ["Corner slightly shadowed"]
+            }
+            ```
+        """.trimIndent()
+
+        // When purchase permission is enabled -> unit prices are preserved
+        val withPrices = EstoqueVisionService.parseInvoiceResultJson(
+            rawText = rawJson,
+            suppliersByRef = supByRef,
+            allSuppliers = suppliers,
+            productsByTag = prodByTag,
+            includePrices = true
+        )
+        assertEquals("sup-1", withPrices.matchedSupplierId)
+        assertEquals("DN-77412", withPrices.deliveryNoteNumber)
+        assertEquals("2026-12-31", withPrices.deliveryDate)
+        assertEquals(3.2, withPrices.temperatureC)
+        assertEquals(1, withPrices.matchedLines.size)
+        assertEquals("prod-1", withPrices.matchedLines.first().produtoId)
+        assertEquals(48.50, withPrices.matchedLines.first().unitPrice)
+        // Unknown matched code falls back cleanly to unmatchedLines with sanitized null date
+        assertEquals(2, withPrices.unmatchedLines.size)
+        assertNull(withPrices.unmatchedLines[0].expiryDate)
+        assertEquals("OAT MILK BARISTA 1L X 12", withPrices.unmatchedLines[1].rawDescription)
+        assertEquals(19.80, withPrices.unmatchedLines[1].unitPrice)
+
+        // When purchase permission is disabled -> all unit prices are strictly scrubbed to null
+        val noPrices = EstoqueVisionService.parseInvoiceResultJson(
+            rawText = rawJson,
+            suppliersByRef = supByRef,
+            allSuppliers = suppliers,
+            productsByTag = prodByTag,
+            includePrices = false
+        )
+        assertNull(noPrices.matchedLines.first().unitPrice)
+        assertTrue(noPrices.unmatchedLines.all { it.unitPrice == null })
     }
 }
 

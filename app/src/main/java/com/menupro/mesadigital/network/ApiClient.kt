@@ -2130,6 +2130,16 @@ class ApiClient @Inject constructor(
         ApiResponse(success = false, error = e.message)
     }
 
+    suspend fun analyzeInvoicePhotos(body: AnalyzeInvoiceBody): ApiResponse<AnalyzeInvoiceResponseApi> = try {
+        client.post("$baseUrl/api/estoque/recebimentos/analisar-nota") {
+            contentType(ContentType.Application.Json)
+            addAuthHeader()
+            setBody(body)
+        }.body()
+    } catch (e: Exception) {
+        ApiResponse(success = false, error = e.message)
+    }
+
     suspend fun getStockExpiryBatches(): ApiResponse<List<ExpiryBatchApi>> = try {
         client.get("$baseUrl/api/estoque/validades") { addAuthHeader() }.body()
     } catch (e: Exception) {
@@ -4020,7 +4030,58 @@ data class ReceiveDeliveryItemBody(
     val dataValidade: String? = null,
     val lote: String? = null,
     val condicao: String = "ok",
-    val observacoes: String? = null
+    val observacoes: String? = null,
+    val atualizarCusto: Boolean = false,
+    val novoCustoUnitario: Double? = null
+)
+
+@Serializable
+data class AnalyzeInvoiceBody(
+    val photos: List<AnalyzeShelfPhotoBody>
+)
+
+@Serializable
+data class AnalyzeInvoiceMatchedLineApi(
+    val produtoId: String = "",
+    val codigoTag: String = "",
+    val nome: String = "",
+    val rawDescription: String = "",
+    val quantidade: Double = 0.0,
+    val modoUnidade: String = "order",
+    val unidadePedido: String = "case",
+    val unidadeContagem: String = "unit",
+    val dataValidade: String? = null,
+    val lote: String? = null,
+    val condicao: String = "ok",
+    val custoAtual: Double? = null,
+    val precoNota: Double? = null,
+    val confidence: Double = 0.0
+)
+
+@Serializable
+data class AnalyzeInvoiceUnmatchedLineApi(
+    val rawDescription: String = "",
+    val quantidade: Double = 0.0,
+    val unitLabel: String = "case",
+    val dataValidade: String? = null,
+    val lote: String? = null,
+    val precoNota: Double? = null,
+    val confidence: Double = 0.0
+)
+
+@Serializable
+data class AnalyzeInvoiceResponseApi(
+    val model: String = "",
+    val latencyMs: Long = 0L,
+    val canPurchase: Boolean = false,
+    val matchedSupplierId: String? = null,
+    val supplierNameRaw: String? = null,
+    val deliveryNoteNumber: String? = null,
+    val deliveryDate: String? = null,
+    val temperatureC: Double? = null,
+    val matchedLines: List<AnalyzeInvoiceMatchedLineApi> = emptyList(),
+    val unmatchedLines: List<AnalyzeInvoiceUnmatchedLineApi> = emptyList(),
+    val warnings: List<String> = emptyList()
 )
 
 @Serializable

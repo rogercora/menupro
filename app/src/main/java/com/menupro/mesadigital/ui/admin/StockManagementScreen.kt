@@ -260,6 +260,7 @@ fun StockManagementScreen(
                     onSaveSession = { complete -> viewModel.saveSession(complete) },
                     onSeedZones = { viewModel.seedStarterZones() },
                     onAddProductInZone = { zoneId ->
+                        viewModel.clearDialogError()
                         editingProduct = null
                         defaultProductZoneId = zoneId
                         showProductDialog = true
@@ -274,6 +275,7 @@ fun StockManagementScreen(
                     deliveries = uiState.deliveries,
                     canRecord = uiState.suppliers.isNotEmpty() && uiState.products.isNotEmpty(),
                     onOpenNewDelivery = {
+                        viewModel.clearDialogError()
                         viewModel.clearPrefillDeliveryPo()
                         showDeliveryDialog = true
                     }
@@ -294,18 +296,20 @@ fun StockManagementScreen(
                     uiState = uiState,
                     onSelectSubTab = { viewModel.selectSetupSubTab(it) },
                     onSeedZones = { viewModel.seedStarterZones() },
-                    onAddZone = { editingZone = null; showZoneDialog = true },
-                    onEditZone = { editingZone = it; showZoneDialog = true },
+                    onAddZone = { viewModel.clearDialogError(); editingZone = null; showZoneDialog = true },
+                    onEditZone = { viewModel.clearDialogError(); editingZone = it; showZoneDialog = true },
                     onDeleteZone = { viewModel.deleteZone(it) },
-                    onAddSupplier = { editingSupplier = null; showSupplierDialog = true },
-                    onEditSupplier = { editingSupplier = it; showSupplierDialog = true },
+                    onAddSupplier = { viewModel.clearDialogError(); editingSupplier = null; showSupplierDialog = true },
+                    onEditSupplier = { viewModel.clearDialogError(); editingSupplier = it; showSupplierDialog = true },
                     onDeleteSupplier = { viewModel.deleteSupplier(it) },
                     onAddProduct = {
+                        viewModel.clearDialogError()
                         editingProduct = null
                         defaultProductZoneId = null
                         showProductDialog = true
                     },
                     onEditProduct = {
+                        viewModel.clearDialogError()
                         editingProduct = it
                         defaultProductZoneId = null
                         showProductDialog = true
@@ -320,10 +324,14 @@ fun StockManagementScreen(
     if (showZoneDialog) {
         StockZoneDialog(
             initial = editingZone,
-            onDismiss = { showZoneDialog = false },
+            isSaving = uiState.isBusy,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
+            onDismiss = { showZoneDialog = false; viewModel.clearDialogError() },
             onSave = { body ->
-                showZoneDialog = false
-                viewModel.saveZone(editingZone?.id, body)
+                viewModel.saveZone(editingZone?.id, body) {
+                    showZoneDialog = false
+                }
             }
         )
     }
@@ -331,10 +339,14 @@ fun StockManagementScreen(
     if (showSupplierDialog) {
         StockSupplierDialog(
             initial = editingSupplier,
-            onDismiss = { showSupplierDialog = false },
+            isSaving = uiState.isBusy,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
+            onDismiss = { showSupplierDialog = false; viewModel.clearDialogError() },
             onSave = { body ->
-                showSupplierDialog = false
-                viewModel.saveSupplier(editingSupplier?.id, body)
+                viewModel.saveSupplier(editingSupplier?.id, body) {
+                    showSupplierDialog = false
+                }
             }
         )
     }
@@ -345,11 +357,15 @@ fun StockManagementScreen(
             zones = uiState.zones,
             suppliers = uiState.suppliers,
             defaultZoneId = defaultProductZoneId,
-            onDismiss = { showProductDialog = false },
+            isSaving = uiState.isBusy,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
+            onDismiss = { showProductDialog = false; viewModel.clearDialogError() },
             onSave = { body ->
-                showProductDialog = false
-                defaultProductZoneId = null
-                viewModel.saveProduct(editingProduct?.id, body)
+                viewModel.saveProduct(editingProduct?.id, body) {
+                    showProductDialog = false
+                    defaultProductZoneId = null
+                }
             }
         )
     }
@@ -358,15 +374,31 @@ fun StockManagementScreen(
         StockDeliveryDialog(
             suppliers = uiState.suppliers,
             products = uiState.products,
+            zones = uiState.zones,
             openPos = uiState.purchaseOrders.filter { it.status != "received" },
             prefillPo = uiState.prefillDeliveryPo,
+            canPurchase = canPurchase,
+            invoicePhotos = uiState.invoicePhotos,
+            isAnalyzingInvoice = uiState.isAnalyzingInvoice,
+            invoiceAnalysis = uiState.invoiceAnalysis,
+            isSaving = uiState.isBusy,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
+            onReportError = { msg -> viewModel.setDialogErrorMessage(msg) },
+            onAddInvoicePhotos = { ctx, uris -> viewModel.addInvoicePhotoUris(ctx, uris) },
+            onRemoveInvoicePhoto = { id -> viewModel.removeInvoicePhoto(id) },
+            onAnalyzeInvoice = { viewModel.analyzeInvoiceWithAi() },
+            onQuickCreateProduct = { body, onCreated -> viewModel.quickCreateProductForInvoice(body, onCreated) },
             onDismiss = {
                 showDeliveryDialog = false
+                viewModel.clearInvoiceStaging()
                 viewModel.clearPrefillDeliveryPo()
             },
             onSubmit = { body ->
-                showDeliveryDialog = false
-                viewModel.submitDelivery(body)
+                viewModel.submitDelivery(body) {
+                    viewModel.clearInvoiceStaging()
+                    showDeliveryDialog = false
+                }
             }
         )
     }

@@ -1,5 +1,6 @@
 import {
   analyzeShelfPhotos,
+  analyzeStockInvoice,
   createStockDelivery,
   createStockProduct,
   createStockSupplier,
@@ -93,6 +94,15 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
     delivTemp: '',
     delivObs: '',
     delivLines: [],
+    delivPhotos: [],
+    delivAiBusy: false,
+    delivAiSummary: '',
+    delivUnmatched: [],
+    delivLinkUid: null,
+    delivQuickUid: null,
+    delivMultiOpen: false,
+    delivMultiSearch: '',
+    delivMultiChecked: {},
 
     // Setup edit state
     editZone: null,
@@ -673,9 +683,140 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
   }
 
   function renderDeliveriesTab() {
-    ensureDefaultDeliveryLine();
-
     const openPos = state.pos.filter((po) => po.status !== 'received');
+    const purchaseAllowed = canPurchase();
+    const addedSet = new Set(state.delivLines.map((l) => l.produtoId));
+    const searchQ = (state.delivMultiSearch || '').trim().toLowerCase();
+    const multiFiltered = !searchQ
+      ? state.products
+      : state.products.filter(
+          (p) =>
+            p.nome.toLowerCase().includes(searchQ) ||
+            p.codigoTag.toLowerCase().includes(searchQ) ||
+            (p.marca && p.marca.toLowerCase().includes(searchQ))
+        );
+    const checkedIds = Object.keys(state.delivMultiChecked).filter((id) => state.delivMultiChecked[id] && !addedSet.has(id));
+
+    const aiBoxHtml = `
+      <div class="stk-line-box" style="border:1px solid rgba(56,189,248,.35);margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <strong class="text-xs" style="color:#38bdf8">${escapeHtml(t('stkInvAiTitle'))}</strong>
+          <span class="dim text-xs">${state.delivPhotos.length}/4</span>
+        </div>
+        <p class="muted text-xs" style="margin:4px 0 8px">${escapeHtml(t('stkInvAiHint'))}</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <label class="btn btn-outline btn-sm" style="cursor:pointer;margin:0">
+            📷 Camera
+            <input type="file" id="deliv-cam-input" accept="image/*" capture="environment" multiple style="display:none" ${state.delivPhotos.length >= 4 || state.delivAiBusy ? 'disabled' : ''} />
+          </label>
+          <label class="btn btn-outline btn-sm" style="cursor:pointer;margin:0">
+            🖼️ Gallery
+            <input type="file" id="deliv-gal-input" accept="image/*" multiple style="display:none" ${state.delivPhotos.length >= 4 || state.delivAiBusy ? 'disabled' : ''} />
+          </label>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-deliv-scan-ai" ${state.delivPhotos.length === 0 || state.delivAiBusy ? 'disabled' : ''} style="margin-left:auto">
+            ${escapeHtml(state.delivAiBusy ? t('stkInvScanning') : t('stkInvScanBtn'))}
+          </button>
+        </div>
+        ${
+          state.delivPhotos.length > 0
+            ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                ${state.delivPhotos
+                  .map(
+                    (ph, idx) => `<div style="position:relative;width:58px;height:58px;border-radius:6px;overflow:hidden;border:1px solid #334155">
+                      <img src="data:${escapeHtml(ph.mimeType)};base64,${ph.base64}" alt="Page ${idx + 1}" style="width:100%;height:100%;object-fit:cover" />
+                      <button type="button" data-rm-deliv-photo="${idx}" style="position:absolute;top:2px;right:2px;background:rgba(0,0,0,.75);color:#fca5a5;border:0;border-radius:4px;font-size:11px;padding:1px 5px;cursor:pointer">×</button>
+                    </div>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+        ${
+          state.delivAiSummary
+            ? `<div style="margin-top:8px;padding:8px;border-radius:6px;background:rgba(16,185,129,.12);color:#6ee7b7;font-size:12px">${escapeHtml(state.delivAiSummary)}</div>`
+            : ''
+        }
+      </div>
+    `;
+
+    const unmatchedHtml =
+      state.delivUnmatched.length === 0
+        ? ''
+        : `<div class="stk-line-box" style="border:1px solid rgba(245,158,11,.55);background:rgba(245,158,11,.08);margin-bottom:10px">
+            <strong class="text-xs" style="color:#fcd34d">${escapeHtml(t('stkInvUnmatchedTitle', { n: state.delivUnmatched.length }))}</strong>
+            ${state.delivUnmatched
+              .map((u) => {
+                const isLinking = state.delivLinkUid === u.uid;
+                const isCreating = state.delivQuickUid === u.uid;
+                return `<div style="margin-top:8px;padding:8px;border-radius:6px;background:#181b22">
+                  <div style="font-weight:600;font-size:13px">${escapeHtml(u.rawDescription)}</div>
+                  <div class="muted text-xs" style="margin:2px 0 6px">${formatQty(u.quantidade)} ${escapeHtml(u.unitLabel)}${u.dataValidade ? ` · ${escapeHtml(u.dataValidade)}` : ''}${purchaseAllowed && u.precoNota ? ` · ${formatMoney(u.precoNota, getCurrency())}` : ''}</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-outline btn-sm" data-u-link="${u.uid}">${escapeHtml(t('stkInvLinkBtn'))}</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-u-create="${u.uid}">${escapeHtml(t('stkInvCreateBtn'))}</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-u-ignore="${u.uid}" style="margin-left:auto">${escapeHtml(t('stkInvIgnoreBtn'))}</button>
+                  </div>
+                  ${
+                    isLinking
+                      ? `<div style="margin-top:6px;display:flex;gap:6px">
+                          <select class="input" id="u-link-select-${u.uid}">
+                            ${state.products.map((p) => `<option value="${escapeHtml(p.id)}">[${escapeHtml(p.codigoTag)}] ${escapeHtml(p.nome)}</option>`).join('')}
+                          </select>
+                          <button type="button" class="btn btn-success btn-sm" data-u-link-confirm="${u.uid}">OK</button>
+                        </div>`
+                      : ''
+                  }
+                  ${
+                    isCreating
+                      ? `<div style="margin-top:6px;padding:8px;border:1px solid #334155;border-radius:6px;display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                          <input class="input" id="u-qc-tag-${u.uid}" value="${escapeHtml((u.rawDescription.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) || 'NEW') + '01')}" placeholder="Code Tag" maxlength="12" />
+                          <select class="input" id="u-qc-zone-${u.uid}">
+                            ${state.zones.map((z) => `<option value="${escapeHtml(z.id)}">${escapeHtml(z.nome)}</option>`).join('')}
+                          </select>
+                          <input class="input" id="u-qc-name-${u.uid}" value="${escapeHtml(u.rawDescription.slice(0, 120))}" style="grid-column:span 2" />
+                          <input class="input" id="u-qc-unit-${u.uid}" value="${escapeHtml(u.unitLabel || 'case')}" placeholder="Order Unit" />
+                          <input class="input" type="number" step="0.01" id="u-qc-cost-${u.uid}" value="${purchaseAllowed && u.precoNota ? u.precoNota : 0}" placeholder="Cost" />
+                          <button type="button" class="btn btn-success btn-sm" data-u-qc-save="${u.uid}" style="grid-column:span 2">Save Product & Add Line</button>
+                        </div>`
+                      : ''
+                  }
+                </div>`;
+              })
+              .join('')}
+          </div>`;
+
+    const multiPickerHtml = `
+      <div class="stk-line-box" style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" id="btn-toggle-multi">
+          <strong class="text-xs">${escapeHtml(t('stkMultiPickTitle'))}</strong>
+          <span class="text-xs" style="color:#38bdf8">${state.delivMultiOpen ? '▲' : '▼'}</span>
+        </div>
+        ${
+          state.delivMultiOpen
+            ? `<div style="margin-top:8px">
+                <input class="input" type="text" id="deliv-multi-search" value="${escapeHtml(state.delivMultiSearch)}" placeholder="${escapeHtml(t('stkMultiSearchPh'))}" />
+                <div style="max-height:170px;overflow-y:auto;margin-top:6px;display:flex;flex-direction:column;gap:4px">
+                  ${multiFiltered
+                    .slice(0, 60)
+                    .map((p) => {
+                      const inList = addedSet.has(p.id);
+                      const checked = Boolean(state.delivMultiChecked[p.id]);
+                      return `<label style="display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;background:#181b22;opacity:${inList ? '0.5' : '1'};cursor:pointer">
+                        <input type="checkbox" data-multi-chk="${escapeHtml(p.id)}" ${checked || inList ? 'checked' : ''} ${inList ? 'disabled' : ''} />
+                        <span class="text-xs" style="flex:1">[${escapeHtml(p.codigoTag)}] ${escapeHtml(p.nome)}</span>
+                        <span class="dim text-xs">${inList ? '✓' : `${escapeHtml(p.unidadePedido)}/${escapeHtml(p.unidadeContagem)}`}</span>
+                      </label>`;
+                    })
+                    .join('')}
+                </div>
+                <button type="button" class="btn btn-primary btn-sm btn-block mt-2" id="btn-multi-add" ${checkedIds.length === 0 ? 'disabled' : ''}>
+                  ${escapeHtml(t('stkMultiAddBtn', { n: checkedIds.length }))}
+                </button>
+              </div>`
+            : ''
+        }
+      </div>
+    `;
 
     const linesHtml = state.delivLines
       .map((line, idx) => {
@@ -683,24 +824,10 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
         return `
           <div class="stk-line-box" data-dline="${idx}">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-              <strong class="text-xs muted">#${idx + 1}</strong>
-              ${
-                state.delivLines.length > 1
-                  ? `<button type="button" class="btn btn-danger btn-sm" data-rm-dline="${idx}" style="min-height:26px;padding:2px 8px">×</button>`
-                  : ''
-              }
+              <strong class="text-xs">#${idx + 1} ${prod ? `[${escapeHtml(prod.codigoTag)}] ${escapeHtml(prod.nome)}` : ''}</strong>
+              <button type="button" class="btn btn-danger btn-sm" data-rm-dline="${idx}" style="min-height:26px;padding:2px 8px">×</button>
             </div>
             <div class="stk-form-grid">
-              <div class="stk-field span-2">
-                <label>${escapeHtml(t('stkProduct'))}</label>
-                <select class="input" data-dline-field="produtoId" data-dline-idx="${idx}">
-                  ${state.products
-                    .map(
-                      (p) => `<option value="${escapeHtml(p.id)}" ${p.id === line.produtoId ? 'selected' : ''}>[${escapeHtml(p.codigoTag)}] ${escapeHtml(p.nome)}</option>`
-                    )
-                    .join('')}
-                </select>
-              </div>
               <div class="stk-field">
                 <label>${escapeHtml(t('stkQty'))}</label>
                 <input class="input" type="number" step="any" min="0" value="${escapeHtml(line.quantidade)}" data-dline-field="quantidade" data-dline-idx="${idx}" />
@@ -728,6 +855,15 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
                 <label>${escapeHtml(t('stkBatchLot'))}</label>
                 <input class="input" type="text" value="${escapeHtml(line.lote)}" placeholder="LOT-01" data-dline-field="lote" data-dline-idx="${idx}" />
               </div>
+              ${
+                purchaseAllowed && line.precoNota !== undefined && line.precoNota !== ''
+                  ? `<div class="stk-field span-2" style="display:flex;align-items:center;gap:8px;flex-direction:row">
+                      <input type="checkbox" data-dline-cost-chk="${idx}" ${line.atualizarCusto ? 'checked' : ''} />
+                      <span class="muted text-xs" style="flex:1">${escapeHtml(t('stkUpdateCostLabel', { old: formatMoney(line.custoAtual ?? prod?.custoUnitario ?? 0, getCurrency()) }))}</span>
+                      <input class="input" type="number" step="0.01" min="0" style="width:95px" value="${escapeHtml(line.precoNota)}" ${line.atualizarCusto ? '' : 'disabled'} data-dline-field="precoNota" data-dline-idx="${idx}" />
+                    </div>`
+                  : ''
+              }
             </div>
           </div>
         `;
@@ -806,8 +942,10 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
         </div>
 
         <div class="mt-3">
+          ${aiBoxHtml}
+          ${unmatchedHtml}
+          ${multiPickerHtml}
           ${linesHtml}
-          <button type="button" class="btn btn-outline btn-block btn-sm" id="btn-add-dline">${escapeHtml(t('stkAddLine'))}</button>
         </div>
 
         <button type="submit" class="btn btn-success btn-block mt-3" ${state.busy || !state.suppliers.length || !state.products.length ? 'disabled' : ''}>
@@ -1576,18 +1714,209 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
     root.querySelector('#deliv-temp')?.addEventListener('input', (e) => {
       state.delivTemp = e.target.value;
     });
-    root.querySelector('#btn-add-dline')?.addEventListener('click', () => {
-      const p = state.products[0];
-      if (!p) return;
-      state.delivLines.push({
-        produtoId: p.id,
-        quantidade: '1',
-        modoUnidade: 'order',
-        dataValidade: '',
-        lote: '',
-        condicao: 'ok',
-      });
+    async function handleInvoicePhotoSelect(files) {
+      const list = Array.from(files || []);
+      for (const f of list) {
+        if (state.delivPhotos.length >= 4) break;
+        try {
+          const compressed = await compressShelfPhoto(f);
+          state.delivPhotos.push(compressed);
+        } catch (err) {
+          toast(err?.message || 'Image error', 'error');
+        }
+      }
       render();
+    }
+    root.querySelector('#deliv-cam-input')?.addEventListener('change', (e) => handleInvoicePhotoSelect(e.target.files));
+    root.querySelector('#deliv-gal-input')?.addEventListener('change', (e) => handleInvoicePhotoSelect(e.target.files));
+    root.querySelectorAll('[data-rm-deliv-photo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-rm-deliv-photo'));
+        state.delivPhotos.splice(idx, 1);
+        render();
+      });
+    });
+    root.querySelector('#btn-deliv-scan-ai')?.addEventListener('click', async () => {
+      if (state.delivPhotos.length === 0 || state.delivAiBusy) return;
+      state.delivAiBusy = true;
+      state.error = '';
+      render();
+      try {
+        const res = await analyzeStockInvoice({
+          photos: state.delivPhotos.map((p) => ({ mimeType: p.mimeType, base64: p.base64 })),
+        });
+        if (res.matchedSupplierId) state.delivSupplierId = res.matchedSupplierId;
+        if (res.deliveryNoteNumber) state.delivNote = res.deliveryNoteNumber;
+        if (res.temperatureC != null) state.delivTemp = String(res.temperatureC);
+        if (Array.isArray(res.matchedLines) && res.matchedLines.length > 0) {
+          state.delivLines = res.matchedLines.map((m) => ({
+            produtoId: m.produtoId,
+            quantidade: String(m.quantidade),
+            modoUnidade: m.modoUnidade || 'order',
+            dataValidade: m.dataValidade || '',
+            lote: m.lote || '',
+            condicao: m.condicao || 'ok',
+            custoAtual: m.custoAtual,
+            precoNota: res.canPurchase && m.precoNota > 0 ? String(m.precoNota) : '',
+            atualizarCusto: false,
+          }));
+        }
+        state.delivUnmatched = (res.unmatchedLines || []).map((u, i) => ({
+          uid: `u-${Date.now()}-${i}`,
+          rawDescription: u.rawDescription,
+          quantidade: u.quantidade,
+          unitLabel: u.unitLabel || 'case',
+          dataValidade: u.dataValidade || '',
+          lote: u.lote || '',
+          precoNota: res.canPurchase ? u.precoNota : null,
+        }));
+        const supHint = !res.matchedSupplierId && res.supplierNameRaw ? ` (${res.supplierNameRaw})` : '';
+        state.delivAiSummary = `AI: ${res.matchedLines?.length || 0} matched, ${state.delivUnmatched.length} to review${supHint}`;
+      } catch (err) {
+        state.error = err?.message || t('networkError');
+      } finally {
+        state.delivAiBusy = false;
+        render();
+      }
+    });
+    root.querySelectorAll('[data-u-link]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.getAttribute('data-u-link');
+        state.delivLinkUid = state.delivLinkUid === uid ? null : uid;
+        state.delivQuickUid = null;
+        render();
+      });
+    });
+    root.querySelectorAll('[data-u-create]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.getAttribute('data-u-create');
+        state.delivQuickUid = state.delivQuickUid === uid ? null : uid;
+        state.delivLinkUid = null;
+        render();
+      });
+    });
+    root.querySelectorAll('[data-u-ignore]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.getAttribute('data-u-ignore');
+        state.delivUnmatched = state.delivUnmatched.filter((x) => x.uid !== uid);
+        render();
+      });
+    });
+    root.querySelectorAll('[data-u-link-confirm]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.getAttribute('data-u-link-confirm');
+        const sel = root.querySelector(`#u-link-select-${uid}`);
+        const item = state.delivUnmatched.find((x) => x.uid === uid);
+        const prod = state.products.find((p) => p.id === sel?.value);
+        if (!item || !prod) return;
+        state.delivLines.push({
+          produtoId: prod.id,
+          quantidade: String(item.quantidade || 1),
+          modoUnidade: 'order',
+          dataValidade: item.dataValidade || '',
+          lote: item.lote || '',
+          condicao: 'ok',
+          custoAtual: canPurchase() ? prod.custoUnitario : null,
+          precoNota: canPurchase() && item.precoNota ? String(item.precoNota) : '',
+          atualizarCusto: false,
+        });
+        state.delivUnmatched = state.delivUnmatched.filter((x) => x.uid !== uid);
+        state.delivLinkUid = null;
+        render();
+      });
+    });
+    root.querySelectorAll('[data-u-qc-save]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.getAttribute('data-u-qc-save');
+        const item = state.delivUnmatched.find((x) => x.uid === uid);
+        if (!item) return;
+        const tag = root.querySelector(`#u-qc-tag-${uid}`)?.value?.trim()?.toUpperCase();
+        const zoneId = root.querySelector(`#u-qc-zone-${uid}`)?.value;
+        const nome = root.querySelector(`#u-qc-name-${uid}`)?.value?.trim();
+        const orderUnit = root.querySelector(`#u-qc-unit-${uid}`)?.value?.trim() || 'case';
+        const cost = parseFloat(root.querySelector(`#u-qc-cost-${uid}`)?.value || '0') || 0;
+        if (!tag || !zoneId || !nome) {
+          toast('Fill tag, zone, and name', 'error');
+          return;
+        }
+        try {
+          const createdRes = await createStockProduct({
+            zonaId: zoneId,
+            fornecedorId: state.delivSupplierId || null,
+            codigoTag: tag,
+            nome,
+            unidadeContagem: 'unit',
+            unidadePedido: orderUnit,
+            fatorConversao: 1,
+            custoUnitario: cost,
+            estoqueMinimo: 0,
+            estoqueAlvo: 0,
+            estoqueAtual: 0,
+          });
+          state.products = await getStockProducts();
+          const newId = createdRes?.id || state.products.find((p) => p.codigoTag === tag)?.id;
+          if (newId) {
+            state.delivLines.push({
+              produtoId: newId,
+              quantidade: String(item.quantidade || 1),
+              modoUnidade: 'order',
+              dataValidade: item.dataValidade || '',
+              lote: item.lote || '',
+              condicao: 'ok',
+            });
+          }
+          state.delivUnmatched = state.delivUnmatched.filter((x) => x.uid !== uid);
+          state.delivQuickUid = null;
+          render();
+        } catch (err) {
+          toast(err?.message || t('networkError'), 'error');
+        }
+      });
+    });
+    root.querySelector('#btn-toggle-multi')?.addEventListener('click', () => {
+      state.delivMultiOpen = !state.delivMultiOpen;
+      render();
+    });
+    root.querySelector('#deliv-multi-search')?.addEventListener('input', (e) => {
+      const pos = e.target.selectionStart || e.target.value.length;
+      state.delivMultiSearch = e.target.value;
+      render();
+      const inp = root.querySelector('#deliv-multi-search');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(pos, pos);
+      }
+    });
+    root.querySelectorAll('[data-multi-chk]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const pid = chk.getAttribute('data-multi-chk');
+        state.delivMultiChecked[pid] = chk.checked;
+        render();
+      });
+    });
+    root.querySelector('#btn-multi-add')?.addEventListener('click', () => {
+      const existing = new Set(state.delivLines.map((l) => l.produtoId));
+      const picked = state.products.filter((p) => state.delivMultiChecked[p.id] && !existing.has(p.id));
+      picked.forEach((p) => {
+        state.delivLines.push({
+          produtoId: p.id,
+          quantidade: '1',
+          modoUnidade: 'order',
+          dataValidade: '',
+          lote: '',
+          condicao: 'ok',
+        });
+      });
+      state.delivMultiChecked = {};
+      state.delivMultiOpen = false;
+      render();
+    });
+    root.querySelectorAll('[data-dline-cost-chk]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const idx = Number(chk.getAttribute('data-dline-cost-chk'));
+        if (state.delivLines[idx]) state.delivLines[idx].atualizarCusto = chk.checked;
+        render();
+      });
     });
     root.querySelectorAll('[data-rm-dline]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1614,30 +1943,44 @@ export function createStockView({ getUser, getSettings, getCurrency, toast }) {
     root.querySelector('#stk-delivery-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!state.delivSupplierId) return;
+      if (state.delivUnmatched.length > 0) {
+        state.error = t('stkInvResolveFirst');
+        render();
+        return;
+      }
       state.busy = true;
       state.error = '';
       render();
       try {
+        const purchaseAllowed = canPurchase();
         await createStockDelivery({
           fornecedorId: state.delivSupplierId,
           pedidoCompraId: state.delivPoId || null,
           notaEntrega: state.delivNote || null,
           temperaturaC: state.delivTemp !== '' ? parseFloat(state.delivTemp) : null,
           observacoes: state.delivObs || null,
-          itens: state.delivLines.map((l) => ({
-            produtoId: l.produtoId,
-            quantidade: parseFloat(l.quantidade) || 0,
-            modoUnidade: l.modoUnidade,
-            dataValidade: l.dataValidade || null,
-            lote: l.lote || null,
-            condicao: l.condicao,
-          })),
+          itens: state.delivLines.map((l) => {
+            const parsedCost = purchaseAllowed && l.atualizarCusto ? parseFloat(l.precoNota || '0') : null;
+            return {
+              produtoId: l.produtoId,
+              quantidade: parseFloat(l.quantidade) || 0,
+              modoUnidade: l.modoUnidade,
+              dataValidade: l.dataValidade || null,
+              lote: l.lote || null,
+              condicao: l.condicao,
+              atualizarCusto: Boolean(purchaseAllowed && l.atualizarCusto && parsedCost > 0),
+              novoCustoUnitario: parsedCost > 0 ? parsedCost : null,
+            };
+          }),
         });
         toast(t('stkDeliverySaved'), 'success');
         state.delivPoId = '';
         state.delivNote = '';
         state.delivTemp = '';
         state.delivLines = [];
+        state.delivPhotos = [];
+        state.delivUnmatched = [];
+        state.delivAiSummary = '';
         await loadAllData();
       } catch (err) {
         state.error = err?.message || t('networkError');

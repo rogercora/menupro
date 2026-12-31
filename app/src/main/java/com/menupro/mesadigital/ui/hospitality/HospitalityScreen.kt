@@ -122,7 +122,7 @@ fun HospitalityScreen(
         floatingActionButton = {
             if (isManager && (selectedTab == 0 || selectedTab == 1)) {
                 ExtendedFloatingActionButton(
-                    onClick = { prefillClient = null; showCreateEventDialog = true },
+                    onClick = { viewModel.clearDialogError(); prefillClient = null; showCreateEventDialog = true },
                     containerColor = AccentOrange,
                     contentColor = Color.White,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
@@ -130,7 +130,7 @@ fun HospitalityScreen(
                 )
             } else if (isManager && selectedTab == 2) {
                 ExtendedFloatingActionButton(
-                    onClick = { editingPkg = null; showCreatePkgDialog = true },
+                    onClick = { viewModel.clearDialogError(); editingPkg = null; showCreatePkgDialog = true },
                     containerColor = AccentOrange,
                     contentColor = Color.White,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
@@ -138,7 +138,7 @@ fun HospitalityScreen(
                 )
             } else if (isManager && selectedTab == 3) {
                 ExtendedFloatingActionButton(
-                    onClick = { showCreateClientDialog = true },
+                    onClick = { viewModel.clearDialogError(); showCreateClientDialog = true },
                     containerColor = AccentSky,
                     contentColor = Color.White,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
@@ -213,8 +213,8 @@ fun HospitalityScreen(
                 )
                 selectedTab == 1 -> QuotesEventsTab(
                     events = dash?.events.orEmpty(),
-                    onEditQuote = { quoteDialogEvent = it },
-                    onBilling = { billingDialogEvent = it },
+                    onEditQuote = { viewModel.clearDialogError(); quoteDialogEvent = it },
+                    onBilling = { viewModel.clearDialogError(); billingDialogEvent = it },
                     onCopyTrack = { ev ->
                         clipboard.setText(AnnotatedString(viewModel.trackUrl(ev.tokenAcompanhamento)))
                         viewModel.showToast(AppLocaleManager.t("Link de acompanhamento copiado!", "Tracking link copied!"))
@@ -227,12 +227,12 @@ fun HospitalityScreen(
                     onSaveConfig = { slug, hours, title, desc, ret ->
                         viewModel.saveConfig(slug, hours, title, desc, ret)
                     },
-                    onEditPkg = { editingPkg = it; showCreatePkgDialog = true },
+                    onEditPkg = { viewModel.clearDialogError(); editingPkg = it; showCreatePkgDialog = true },
                     onDeletePkg = { viewModel.deletePackage(it.id) }
                 )
                 selectedTab == 3 -> ClientsTab(
                     clients = dash?.clients.orEmpty(),
-                    onBookForClient = { c -> prefillClient = c; showCreateEventDialog = true },
+                    onBookForClient = { c -> viewModel.clearDialogError(); prefillClient = c; showCreateEventDialog = true },
                     onDeleteClient = { viewModel.deleteClient(it.id) }
                 )
             }
@@ -252,22 +252,30 @@ fun HospitalityScreen(
         QuoteEditorDialog(
             event = ev,
             packages = dash?.packages.orEmpty(),
+            isSaving = uiState.isSaving,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
             onSave = { status, items, adj, fee, kitchen, reply, chefNotes, po, collectTime ->
-                viewModel.saveQuote(ev.id, status, items, adj, fee, kitchen, reply, chefNotes, po, collectTime)
-                quoteDialogEvent = null
+                viewModel.saveQuote(ev.id, status, items, adj, fee, kitchen, reply, chefNotes, po, collectTime) {
+                    quoteDialogEvent = null
+                }
             },
-            onDismiss = { quoteDialogEvent = null }
+            onDismiss = { quoteDialogEvent = null; viewModel.clearDialogError() }
         )
     }
 
     billingDialogEvent?.let { ev ->
         BillingDialog(
             event = ev,
+            isSaving = uiState.isSaving,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
             onSave = { payStatus, method, ref, po ->
-                viewModel.updateBilling(ev.id, payStatus, method, ref, po)
-                billingDialogEvent = null
+                viewModel.updateBilling(ev.id, payStatus, method, ref, po) {
+                    billingDialogEvent = null
+                }
             },
-            onDismiss = { billingDialogEvent = null }
+            onDismiss = { billingDialogEvent = null; viewModel.clearDialogError() }
         )
     }
 
@@ -275,32 +283,44 @@ fun HospitalityScreen(
         CreateEventDialog(
             packages = dash?.packages.orEmpty(),
             prefill = prefillClient,
+            isSaving = uiState.isSaving,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
             onCreate = { org, cName, cEmail, po, title, date, start, collect, room, guests, pkgId, extras, notes, chefNotes, kitchen ->
-                viewModel.createInternalEvent(org, cName, cEmail, po, title, date, start, collect, room, guests, pkgId, extras, notes, chefNotes, kitchen)
-                showCreateEventDialog = false
+                viewModel.createInternalEvent(org, cName, cEmail, po, title, date, start, collect, room, guests, pkgId, extras, notes, chefNotes, kitchen) {
+                    showCreateEventDialog = false
+                }
             },
-            onDismiss = { showCreateEventDialog = false }
+            onDismiss = { showCreateEventDialog = false; viewModel.clearDialogError() }
         )
     }
 
     if (showCreatePkgDialog) {
         PackageEditorDialog(
             initial = editingPkg,
+            isSaving = uiState.isSaving,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
             onSave = { body ->
-                viewModel.upsertPackage(editingPkg?.id, body)
-                showCreatePkgDialog = false
+                viewModel.upsertPackage(editingPkg?.id, body) {
+                    showCreatePkgDialog = false
+                }
             },
-            onDismiss = { showCreatePkgDialog = false }
+            onDismiss = { showCreatePkgDialog = false; viewModel.clearDialogError() }
         )
     }
 
     if (showCreateClientDialog) {
         CreateClientDialog(
+            isSaving = uiState.isSaving,
+            serverError = uiState.dialogError,
+            onClearError = { viewModel.clearDialogError() },
             onCreate = { org, name, email, phone, po ->
-                viewModel.createClient(org, name, email, phone, po)
-                showCreateClientDialog = false
+                viewModel.createClient(org, name, email, phone, po) {
+                    showCreateClientDialog = false
+                }
             },
-            onDismiss = { showCreateClientDialog = false }
+            onDismiss = { showCreateClientDialog = false; viewModel.clearDialogError() }
         )
     }
 
@@ -794,9 +814,30 @@ private fun EventNotesDialog(
 }
 
 @Composable
+private fun HospDialogErrorBanner(error: String?) {
+    if (error.isNullOrBlank()) return
+    Surface(
+        color = AccentRed.copy(alpha = 0.16f),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            "⚠️ $error",
+            color = Color(0xFFFCA5A5),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(10.dp)
+        )
+    }
+}
+
+@Composable
 private fun QuoteEditorDialog(
     event: HospitalityEventApi,
     packages: List<HospitalityPackageApi>,
+    isSaving: Boolean = false,
+    serverError: String? = null,
+    onClearError: () -> Unit = {},
     onSave: (String?, List<HospitalityEventItemApi>, Double, Double, Boolean, String?, String?, String?, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -813,10 +854,11 @@ private fun QuoteEditorDialog(
     var newLinePrice by remember { mutableStateOf("0") }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text("${event.codigo} · ${t("Editar Orçamento", "Edit Quote")}") },
         text = {
             Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HospDialogErrorBanner(serverError)
                 items.forEachIndexed { idx, it ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${it.quantidade}× ${it.nome} (${formatMoney(it.precoUnitario)})", modifier = Modifier.weight(1f), fontSize = 12.sp)
@@ -857,21 +899,27 @@ private fun QuoteEditorDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    onSave(
-                        "quote_sent",
-                        items,
-                        adjustment.replace(",", ".").toDoubleOrNull() ?: 0.0,
-                        fee.replace(",", ".").toDoubleOrNull() ?: 0.0,
-                        involvesKitchen,
-                        reply.ifBlank { null },
-                        chefNotes.ifBlank { null },
-                        po.ifBlank { null },
-                        collectTime.ifBlank { null }
-                    )
-                }) { Text(t("Enviar Orçamento", "Send Quote")) }
-                Button(
+                OutlinedButton(
+                    enabled = !isSaving,
                     onClick = {
+                        onClearError()
+                        onSave(
+                            "quote_sent",
+                            items,
+                            adjustment.replace(",", ".").toDoubleOrNull() ?: 0.0,
+                            fee.replace(",", ".").toDoubleOrNull() ?: 0.0,
+                            involvesKitchen,
+                            reply.ifBlank { null },
+                            chefNotes.ifBlank { null },
+                            po.ifBlank { null },
+                            collectTime.ifBlank { null }
+                        )
+                    }
+                ) { Text(t("Enviar Orçamento", "Send Quote")) }
+                Button(
+                    enabled = !isSaving,
+                    onClick = {
+                        onClearError()
                         onSave(
                             "confirmed",
                             items,
@@ -885,16 +933,19 @@ private fun QuoteEditorDialog(
                         )
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
-                ) { Text(t("Confirmar Evento", "Confirm Event"), color = Color.White) }
+                ) { Text(if (isSaving) t("Salvando...", "Saving...") else t("Confirmar Evento", "Confirm Event"), color = Color.White) }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Fechar", "Close")) } }
+        dismissButton = { TextButton(enabled = !isSaving, onClick = onDismiss) { Text(t("Fechar", "Close")) } }
     )
 }
 
 @Composable
 private fun BillingDialog(
     event: HospitalityEventApi,
+    isSaving: Boolean = false,
+    serverError: String? = null,
+    onClearError: () -> Unit = {},
     onSave: (String, String, String?, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -904,10 +955,11 @@ private fun BillingDialog(
     var po by remember { mutableStateOf(event.costCentrePo.orEmpty()) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text("${event.codigo} · ${t("Faturamento B2B", "B2B Billing")}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HospDialogErrorBanner(serverError)
                 Text("${t("Total", "Total")}: ${formatMoney(event.totalFinal)}", fontWeight = FontWeight.Bold, color = AccentGreen)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("unbilled", "invoiced", "paid").forEach { st ->
@@ -919,16 +971,16 @@ private fun BillingDialog(
                         FilterChip(selected = method == m, onClick = { method = m }, label = { Text(m.replace("_", " ").uppercase()) })
                     }
                 }
-                OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text(t("Nº Fatura / Recibo", "Invoice Reference")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = po, onValueChange = { po = it }, label = { Text("Cost Centre / PO") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = ref, onValueChange = { ref = it; onClearError() }, label = { Text(t("Nº Fatura / Recibo", "Invoice Reference")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = po, onValueChange = { po = it; onClearError() }, label = { Text("Cost Centre / PO") }, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(payStatus, method, ref.ifBlank { null }, po.ifBlank { null }) }) {
-                Text(t("Salvar", "Save"))
+            Button(enabled = !isSaving, onClick = { onClearError(); onSave(payStatus, method, ref.ifBlank { null }, po.ifBlank { null }) }) {
+                Text(if (isSaving) t("Salvando...", "Saving...") else t("Salvar", "Save"))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Cancelar", "Cancel")) } }
+        dismissButton = { TextButton(enabled = !isSaving, onClick = onDismiss) { Text(t("Cancelar", "Cancel")) } }
     )
 }
 
@@ -936,6 +988,9 @@ private fun BillingDialog(
 private fun CreateEventDialog(
     packages: List<HospitalityPackageApi>,
     prefill: HospitalityClientApi?,
+    isSaving: Boolean = false,
+    serverError: String? = null,
+    onClearError: () -> Unit = {},
     onCreate: (String, String, String, String?, String, String, String, String?, String, Int, String?, List<PublicRequestExtraItemBody>, String?, String?, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -955,11 +1010,12 @@ private fun CreateEventDialog(
     var kitchen by remember { mutableStateOf(false) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text(t("Novo Evento Hospitality", "New Hospitality Event")) },
         text = {
             Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(t("Título do Evento *", "Event Title *")) }, modifier = Modifier.fillMaxWidth())
+                HospDialogErrorBanner(serverError)
+                OutlinedTextField(value = title, onValueChange = { title = it; onClearError() }, label = { Text(t("Título do Evento *", "Event Title *")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = org, onValueChange = { org = it }, label = { Text(t("Departamento / Empresa *", "Org / Dept *")) }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = cName, onValueChange = { cName = it }, label = { Text(t("Contato *", "Contact *")) }, modifier = Modifier.weight(1f))
@@ -995,8 +1051,9 @@ private fun CreateEventDialog(
         },
         confirmButton = {
             Button(
-                enabled = title.isNotBlank() && org.isNotBlank() && room.isNotBlank() && cName.isNotBlank(),
+                enabled = !isSaving && title.isNotBlank() && org.isNotBlank() && room.isNotBlank() && cName.isNotBlank(),
                 onClick = {
+                    onClearError()
                     onCreate(
                         org, cName, cEmail.ifBlank { "events@company.local" }, po.ifBlank { null },
                         title, date, start, collect.ifBlank { null }, room,
@@ -1004,15 +1061,18 @@ private fun CreateEventDialog(
                         notes.ifBlank { null }, chefNotes.ifBlank { null }, kitchen
                     )
                 }
-            ) { Text(t("Criar & Confirmar", "Create Event")) }
+            ) { Text(if (isSaving) t("Salvando...", "Saving...") else t("Criar & Confirmar", "Create Event")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Cancelar", "Cancel")) } }
+        dismissButton = { TextButton(enabled = !isSaving, onClick = onDismiss) { Text(t("Cancelar", "Cancel")) } }
     )
 }
 
 @Composable
 private fun PackageEditorDialog(
     initial: HospitalityPackageApi?,
+    isSaving: Boolean = false,
+    serverError: String? = null,
+    onClearError: () -> Unit = {},
     onSave: (UpsertHospitalityPackageBody) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1028,15 +1088,16 @@ private fun PackageEditorDialog(
     var selectedAllergens by remember { mutableStateOf(initial?.alergenos.orEmpty()) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text(if (initial == null) t("Novo Pacote / Extra", "New Package / Extra") else t("Editar Pacote / Extra", "Edit Package / Extra")) },
         text = {
             Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HospDialogErrorBanner(serverError)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = tipo == "package", onClick = { tipo = "package" }, label = { Text(t("Pacote (/pessoa)", "Package (/pp)")) })
                     FilterChip(selected = tipo == "extra", onClick = { tipo = "extra" }, label = { Text(t("Extra (/un)", "Extra (/unit)")) })
                 }
-                OutlinedTextField(value = nome, onValueChange = { nome = it }, label = { Text(t("Nome *", "Name *")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = nome, onValueChange = { nome = it; onClearError() }, label = { Text(t("Nome *", "Name *")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(t("Descrição", "Description")) }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = preco, onValueChange = { preco = it }, label = { Text(t("Preço", "Price")) }, modifier = Modifier.weight(1f))
@@ -1068,8 +1129,9 @@ private fun PackageEditorDialog(
         },
         confirmButton = {
             Button(
-                enabled = nome.isNotBlank(),
+                enabled = !isSaving && nome.isNotBlank(),
                 onClick = {
+                    onClearError()
                     onSave(
                         UpsertHospitalityPackageBody(
                             tipo = tipo,
@@ -1085,14 +1147,17 @@ private fun PackageEditorDialog(
                         )
                     )
                 }
-            ) { Text(t("Salvar", "Save")) }
+            ) { Text(if (isSaving) t("Salvando...", "Saving...") else t("Salvar", "Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Cancelar", "Cancel")) } }
+        dismissButton = { TextButton(enabled = !isSaving, onClick = onDismiss) { Text(t("Cancelar", "Cancel")) } }
     )
 }
 
 @Composable
 private fun CreateClientDialog(
+    isSaving: Boolean = false,
+    serverError: String? = null,
+    onClearError: () -> Unit = {},
     onCreate: (String, String, String, String?, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1103,24 +1168,25 @@ private fun CreateClientDialog(
     var po by remember { mutableStateOf("") }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text(t("Novo Cliente B2B / Departamento", "New B2B Client / Department")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = org, onValueChange = { org = it }, label = { Text(t("Empresa / Departamento *", "Org / Dept *")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(t("Contato *", "Contact Name *")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(t("E-mail *", "Email *")) }, modifier = Modifier.fillMaxWidth())
+                HospDialogErrorBanner(serverError)
+                OutlinedTextField(value = org, onValueChange = { org = it; onClearError() }, label = { Text(t("Empresa / Departamento *", "Org / Dept *")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = name, onValueChange = { name = it; onClearError() }, label = { Text(t("Contato *", "Contact Name *")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = email, onValueChange = { email = it; onClearError() }, label = { Text(t("E-mail *", "Email *")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text(t("Telefone", "Phone")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = po, onValueChange = { po = it }, label = { Text("Cost Centre / PO") }, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             Button(
-                enabled = org.isNotBlank() && name.isNotBlank() && email.isNotBlank(),
-                onClick = { onCreate(org, name, email, phone.ifBlank { null }, po.ifBlank { null }) }
-            ) { Text(t("Salvar", "Save")) }
+                enabled = !isSaving && org.isNotBlank() && name.isNotBlank() && email.isNotBlank(),
+                onClick = { onClearError(); onCreate(org, name, email, phone.ifBlank { null }, po.ifBlank { null }) }
+            ) { Text(if (isSaving) t("Salvando...", "Saving...") else t("Salvar", "Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Cancelar", "Cancel")) } }
+        dismissButton = { TextButton(enabled = !isSaving, onClick = onDismiss) { Text(t("Cancelar", "Cancel")) } }
     )
 }
 

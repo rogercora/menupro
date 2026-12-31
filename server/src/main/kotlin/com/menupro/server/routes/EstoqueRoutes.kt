@@ -24,6 +24,8 @@ import com.menupro.server.plugins.requireModule
 import com.menupro.server.plugins.resolveUserModulesMap
 import com.menupro.server.plugins.serializeUserModulesMap
 import com.menupro.server.services.EstoqueVisionService
+import com.menupro.server.services.InvoiceProductCandidate
+import com.menupro.server.services.InvoiceSupplierCandidate
 import com.menupro.server.services.ReconcileProductInput
 import com.menupro.server.services.STOCK_BATCH_STATUSES
 import com.menupro.server.services.STOCK_CATEGORIES
@@ -556,7 +558,58 @@ data class ReceiveDeliveryItemRequest(
     val dataValidade: String? = null, // YYYY-MM-DD
     val lote: String? = null,
     val condicao: String = "ok", // ok | damaged | rejected | short
-    val observacoes: String? = null
+    val observacoes: String? = null,
+    val atualizarCusto: Boolean = false,
+    val novoCustoUnitario: Double? = null
+)
+
+@Serializable
+data class AnalyzeInvoiceRequest(
+    val photos: List<AnalyzeShelfPhotoDTO>
+)
+
+@Serializable
+data class AnalyzeInvoiceMatchedLineDTO(
+    val produtoId: String,
+    val codigoTag: String,
+    val nome: String,
+    val rawDescription: String,
+    val quantidade: Double,
+    val modoUnidade: String = "order",
+    val unidadePedido: String,
+    val unidadeContagem: String,
+    val dataValidade: String? = null,
+    val lote: String? = null,
+    val condicao: String = "ok",
+    val custoAtual: Double? = null,
+    val precoNota: Double? = null,
+    val confidence: Double = 0.0
+)
+
+@Serializable
+data class AnalyzeInvoiceUnmatchedLineDTO(
+    val rawDescription: String,
+    val quantidade: Double,
+    val unitLabel: String = "case",
+    val dataValidade: String? = null,
+    val lote: String? = null,
+    val precoNota: Double? = null,
+    val confidence: Double = 0.0
+)
+
+@Serializable
+data class AnalyzeInvoiceResponseDTO(
+    val model: String,
+    val latencyMs: Long,
+    val canPurchase: Boolean = false,
+    val matchedSupplierId: String? = null,
+    val supplierNameRaw: String? = null,
+    val deliveryNoteNumber: String? = null,
+    val deliveryDate: String? = null,
+    val temperatureC: Double? = null,
+    val matchedLines: List<AnalyzeInvoiceMatchedLineDTO> = emptyList(),
+    val unmatchedLines: List<AnalyzeInvoiceUnmatchedLineDTO> = emptyList(),
+    val warnings: List<String> = emptyList()
 )
 
 @Serializable
@@ -2414,6 +2467,108 @@ fun Route.estoqueRoutes() {
                 call.respond(ApiResponse(success = true, data = list))
             }
 
+            post("/recebimentos/analisar-nota") {
+                val caller = call.requireStockOperationalAccess() ?: return@post
+                val req = runCatching { call.receive<AnalyzeInvoiceRequest>() }.getOrNull()
+                    ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResponse<AnalyzeInvoiceResponseDTO>(success = false, error = "Invalid payload"))
+
+                val (supCandidates, prodRows) = dbQuery {
+                    val sups = EstoqueFornecedores.selectAll()
+                        .where { (EstoqueFornecedores.lojaId eq caller.lojaUuid) and (EstoqueFornecedores.ativo eq true) }
+                        .orderBy(EstoqueFornecedores.nome)
+                        .map {
+                            InvoiceSupplierCandidate(
+                                id = it[EstoqueFornecedores.id].value.toString(),
+                                name = it[EstoqueFornecedores.nome]
+                            )
+                        }
+                    val prods = EstoqueProdutos.selectAll()
+                        .where { (EstoqueProdutos.lojaId eq caller.lojaUuid) and (EstoqueProdutos.ativo eq true) }
+                        .orderBy(EstoqueProdutos.codigoTag)
+                        .toList()
+                        .filter { caller.canAccessZone(it[EstoqueProdutos.zonaId]) }
+                    sups to prods
+                }
+
+                val prodById = prodRows.associateBy { it[EstoqueProdutos.id].value.toString() }
+                val prodCandidates = prodRows.map { p ->
+                    InvoiceProductCandidate(
+                        id = p[EstoqueProdutos.id].value.toString(),
+                        codeTag = p[EstoqueProdutos.codigoTag],
+                        name = p[EstoqueProdutos.nome],
+                        brand = p[EstoqueProdutos.marca],
+                        orderUnit = p[EstoqueProdutos.unidadePedido],
+                        countUnit = p[EstoqueProdutos.unidadeContagem]
+                    )
+                }
+
+                val visionResult = try {
+                    EstoqueVisionService.analyzeInvoice(
+                        suppliers = supCandidates,
+                        products = prodCandidates,
+                        photos = req.photos.map { VisionPhotoInput(it.mimeType, it.base64) },
+                        includePrices = caller.canPurchase
+                    )
+                } catch (e: VisionServiceException) {
+                    return@post call.respond(
+                        HttpStatusCode.fromValue(e.statusCode),
+                        ApiResponse<AnalyzeInvoiceResponseDTO>(success = false, error = e.message)
+                    )
+                }
+
+                val matchedDto = visionResult.parsed.matchedLines.mapNotNull { m ->
+                    val row = prodById[m.produtoId] ?: return@mapNotNull null
+                    val currentCost = row[EstoqueProdutos.custoUnitario].toCleanDouble(2)
+                    AnalyzeInvoiceMatchedLineDTO(
+                        produtoId = m.produtoId,
+                        codigoTag = row[EstoqueProdutos.codigoTag],
+                        nome = row[EstoqueProdutos.nome],
+                        rawDescription = m.rawDescription,
+                        quantidade = m.quantity,
+                        modoUnidade = m.unitMode,
+                        unidadePedido = row[EstoqueProdutos.unidadePedido],
+                        unidadeContagem = row[EstoqueProdutos.unidadeContagem],
+                        dataValidade = m.expiryDate,
+                        lote = m.batchLot,
+                        condicao = m.condition,
+                        custoAtual = if (caller.canPurchase) currentCost else null,
+                        precoNota = if (caller.canPurchase) m.unitPrice else null,
+                        confidence = m.confidence
+                    )
+                }
+
+                val unmatchedDto = visionResult.parsed.unmatchedLines.map { u ->
+                    AnalyzeInvoiceUnmatchedLineDTO(
+                        rawDescription = u.rawDescription,
+                        quantidade = u.quantity,
+                        unitLabel = u.unitLabel,
+                        dataValidade = u.expiryDate,
+                        lote = u.batchLot,
+                        precoNota = if (caller.canPurchase) u.unitPrice else null,
+                        confidence = u.confidence
+                    )
+                }
+
+                call.respond(
+                    ApiResponse(
+                        success = true,
+                        data = AnalyzeInvoiceResponseDTO(
+                            model = visionResult.model,
+                            latencyMs = visionResult.latencyMs,
+                            canPurchase = caller.canPurchase,
+                            matchedSupplierId = visionResult.parsed.matchedSupplierId,
+                            supplierNameRaw = visionResult.parsed.supplierNameRaw,
+                            deliveryNoteNumber = visionResult.parsed.deliveryNoteNumber,
+                            deliveryDate = visionResult.parsed.deliveryDate,
+                            temperatureC = visionResult.parsed.temperatureC,
+                            matchedLines = matchedDto,
+                            unmatchedLines = unmatchedDto,
+                            warnings = visionResult.parsed.warnings
+                        )
+                    )
+                )
+            }
+
             post("/recebimentos") {
                 val caller = call.requireStockOperationalAccess() ?: return@post
                 val req = runCatching { call.receive<CreateDeliveryRequest>() }.getOrNull()
@@ -2495,8 +2650,19 @@ fun Route.estoqueRoutes() {
 
                         if (cond != "rejected") {
                             val newStock = roundDouble(pRow[EstoqueProdutos.estoqueAtual].toCleanDouble(3) + qtyCount, 3)
+                            val updatedCost = if (
+                                caller.canPurchase &&
+                                item.atualizarCusto &&
+                                item.novoCustoUnitario != null &&
+                                item.novoCustoUnitario > 0.0
+                            ) {
+                                roundDouble(item.novoCustoUnitario, 2).toBd(2)
+                            } else null
                             EstoqueProdutos.update({ EstoqueProdutos.id eq pUuid }) {
                                 it[estoqueAtual] = newStock.toBd(3)
+                                if (updatedCost != null) {
+                                    it[custoUnitario] = updatedCost
+                                }
                                 it[updatedAt] = now
                             }
                             if (poUuid != null && pUuid in poLineMap) {

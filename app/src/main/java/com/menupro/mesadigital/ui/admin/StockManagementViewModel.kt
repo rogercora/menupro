@@ -7,6 +7,8 @@ import android.net.Uri
 import android.util.Base64
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.network.AnalyzeInvoiceBody
+import com.menupro.mesadigital.network.AnalyzeInvoiceResponseApi
 import com.menupro.mesadigital.network.AnalyzeShelfBody
 import com.menupro.mesadigital.network.AnalyzeShelfPhotoBody
 import com.menupro.mesadigital.network.ApiClient
@@ -74,10 +76,14 @@ data class StockManagementUiState(
     val sessionDetail: StockSessionDetailApi? = null,
     val edits: Map<String, StockItemEditDraft> = emptyMap(),
     val selectedPhotos: List<StockSelectedPhoto> = emptyList(),
-    // Pre-selected PO for delivery receiving
+    // Pre-selected PO & Invoice AI for delivery receiving
     val prefillDeliveryPo: PurchaseOrderApi? = null,
+    val invoicePhotos: List<StockSelectedPhoto> = emptyList(),
+    val isAnalyzingInvoice: Boolean = false,
+    val invoiceAnalysis: AnalyzeInvoiceResponseApi? = null,
     val successMessage: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val dialogError: String? = null
 )
 
 @HiltViewModel
@@ -233,10 +239,123 @@ class StockManagementViewModel @Inject constructor(
     }
 
     fun addPhotoUris(context: Context, uris: List<Uri>) {
+        appendCompressedPhotos(
+            context = context,
+            uris = uris,
+            current = { _uiState.value.selectedPhotos },
+            onUpdate = { _uiState.value = _uiState.value.copy(selectedPhotos = it) }
+        )
+    }
+
+    fun removePhoto(id: String) {
+        _uiState.value = _uiState.value.copy(
+            selectedPhotos = _uiState.value.selectedPhotos.filterNot { it.id == id }
+        )
+    }
+
+    fun addInvoicePhotoUris(context: Context, uris: List<Uri>) {
+        appendCompressedPhotos(
+            context = context,
+            uris = uris,
+            current = { _uiState.value.invoicePhotos },
+            onUpdate = { _uiState.value = _uiState.value.copy(invoicePhotos = it, dialogError = null) }
+        )
+    }
+
+    fun removeInvoicePhoto(id: String) {
+        _uiState.value = _uiState.value.copy(
+            invoicePhotos = _uiState.value.invoicePhotos.filterNot { it.id == id }
+        )
+    }
+
+    fun clearInvoiceStaging() {
+        _uiState.value = _uiState.value.copy(
+            invoicePhotos = emptyList(),
+            invoiceAnalysis = null,
+            isAnalyzingInvoice = false,
+            dialogError = null
+        )
+    }
+
+    fun setDialogErrorMessage(msg: String) {
+        _uiState.value = _uiState.value.copy(dialogError = msg)
+    }
+
+    fun analyzeInvoiceWithAi() {
+        val photos = _uiState.value.invoicePhotos
+        if (photos.isEmpty() || _uiState.value.isAnalyzingInvoice) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isAnalyzingInvoice = true, dialogError = null)
+            try {
+                val resp = apiClient.analyzeInvoicePhotos(
+                    AnalyzeInvoiceBody(photos = photos.map { AnalyzeShelfPhotoBody(it.mimeType, it.base64) })
+                )
+                if (resp.success && resp.data != null) {
+                    _uiState.value = _uiState.value.copy(
+                        invoiceAnalysis = resp.data,
+                        dialogError = null
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        dialogError = resp.error ?: resp.message ?: AppLocaleManager.t(
+                            "Falha ao ler nota fiscal com IA",
+                            "Failed to analyze invoice with AI"
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    dialogError = e.message ?: AppLocaleManager.t("Erro ao analisar nota", "Invoice AI error")
+                )
+            } finally {
+                _uiState.value = _uiState.value.copy(isAnalyzingInvoice = false)
+            }
+        }
+    }
+
+    fun quickCreateProductForInvoice(body: UpsertStockProductBody, onCreated: (StockProductApi) -> Unit) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, dialogError = null)
+            try {
+                val createResp = apiClient.createStockProduct(body)
+                if (!createResp.success) {
+                    _uiState.value = _uiState.value.copy(
+                        dialogError = createResp.error ?: createResp.message ?: AppLocaleManager.t("Erro ao cadastrar produto", "Failed to create product")
+                    )
+                    return@launch
+                }
+                val newId = createResp.data?.get("id")
+                val prodResp = apiClient.getStockProducts()
+                val updatedProducts = prodResp.data ?: _uiState.value.products
+                _uiState.value = _uiState.value.copy(products = updatedProducts, dialogError = null)
+                val created = updatedProducts.firstOrNull { p ->
+                    (newId != null && p.id == newId) || p.codigoTag.equals(body.codigoTag, ignoreCase = true)
+                }
+                if (created != null) {
+                    onCreated(created)
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        dialogError = AppLocaleManager.t("Produto criado, mas não foi possível recarregar a lista.", "Product created, but could not refresh list.")
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(dialogError = e.message ?: "Error")
+            } finally {
+                _uiState.value = _uiState.value.copy(isBusy = false)
+            }
+        }
+    }
+
+    private fun appendCompressedPhotos(
+        context: Context,
+        uris: List<Uri>,
+        current: () -> List<StockSelectedPhoto>,
+        onUpdate: (List<StockSelectedPhoto>) -> Unit
+    ) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            val current = _uiState.value.selectedPhotos.toMutableList()
-            val remainingSlots = (4 - current.size).coerceAtLeast(0)
+            val list = current().toMutableList()
+            val remainingSlots = (4 - list.size).coerceAtLeast(0)
             if (remainingSlots == 0) return@launch
 
             val encoded = withContext(Dispatchers.IO) {
@@ -244,15 +363,9 @@ class StockManagementViewModel @Inject constructor(
                     compressUriToBase64(context, uri)
                 }
             }
-            current.addAll(encoded)
-            _uiState.value = _uiState.value.copy(selectedPhotos = current)
+            list.addAll(encoded)
+            onUpdate(list)
         }
-    }
-
-    fun removePhoto(id: String) {
-        _uiState.value = _uiState.value.copy(
-            selectedPhotos = _uiState.value.selectedPhotos.filterNot { it.id == id }
-        )
     }
 
     fun analyzePhotosWithAi() {
@@ -378,20 +491,31 @@ class StockManagementViewModel @Inject constructor(
 
     // ==================== DELIVERIES & EXPIRY ====================
 
-    fun submitDelivery(body: CreateDeliveryBody) {
-        runAction {
-            val resp = apiClient.createStockDelivery(body)
-            if (resp.success) {
-                loadAll()
-                _uiState.value = _uiState.value.copy(
-                    prefillDeliveryPo = null,
-                    successMessage = AppLocaleManager.t(
-                        "Entrega registrada e estoque atualizado!",
-                        "Delivery recorded & stock updated!"
+    fun submitDelivery(body: CreateDeliveryBody, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, dialogError = null)
+            try {
+                val resp = apiClient.createStockDelivery(body)
+                if (resp.success) {
+                    loadAll()
+                    _uiState.value = _uiState.value.copy(
+                        prefillDeliveryPo = null,
+                        dialogError = null,
+                        successMessage = AppLocaleManager.t(
+                            "Entrega registrada e estoque atualizado!",
+                            "Delivery recorded & stock updated!"
+                        )
                     )
-                )
-            } else {
-                _uiState.value = _uiState.value.copy(error = resp.error ?: resp.message)
+                    onSuccess()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        dialogError = resp.error ?: resp.message ?: AppLocaleManager.t("Erro ao registrar entrega", "Failed to save delivery")
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(dialogError = e.message ?: "Error")
+            } finally {
+                _uiState.value = _uiState.value.copy(isBusy = false)
             }
         }
     }
@@ -412,15 +536,12 @@ class StockManagementViewModel @Inject constructor(
 
     // ==================== SETUP CRUD & TEAM ====================
 
-    fun saveZone(editId: String?, body: UpsertStockZoneBody) {
-        runAction {
-            val resp = if (editId == null) apiClient.createStockZone(body) else apiClient.updateStockZone(editId, body)
-            if (resp.success) {
-                loadAll()
-                _uiState.value = _uiState.value.copy(successMessage = AppLocaleManager.t("Zona salva!", "Zone saved!"))
-            } else {
-                _uiState.value = _uiState.value.copy(error = resp.error ?: resp.message)
-            }
+    fun saveZone(editId: String?, body: UpsertStockZoneBody, onSuccess: () -> Unit = {}) {
+        runDialogMutation(
+            okMsg = AppLocaleManager.t("Zona salva!", "Zone saved!"),
+            onSuccess = onSuccess
+        ) {
+            if (editId == null) apiClient.createStockZone(body) else apiClient.updateStockZone(editId, body)
         }
     }
 
@@ -432,15 +553,12 @@ class StockManagementViewModel @Inject constructor(
         }
     }
 
-    fun saveSupplier(editId: String?, body: UpsertStockSupplierBody) {
-        runAction {
-            val resp = if (editId == null) apiClient.createStockSupplier(body) else apiClient.updateStockSupplier(editId, body)
-            if (resp.success) {
-                loadAll()
-                _uiState.value = _uiState.value.copy(successMessage = AppLocaleManager.t("Fornecedor salvo!", "Supplier saved!"))
-            } else {
-                _uiState.value = _uiState.value.copy(error = resp.error ?: resp.message)
-            }
+    fun saveSupplier(editId: String?, body: UpsertStockSupplierBody, onSuccess: () -> Unit = {}) {
+        runDialogMutation(
+            okMsg = AppLocaleManager.t("Fornecedor salvo!", "Supplier saved!"),
+            onSuccess = onSuccess
+        ) {
+            if (editId == null) apiClient.createStockSupplier(body) else apiClient.updateStockSupplier(editId, body)
         }
     }
 
@@ -452,14 +570,41 @@ class StockManagementViewModel @Inject constructor(
         }
     }
 
-    fun saveProduct(editId: String?, body: UpsertStockProductBody) {
-        runAction {
-            val resp = if (editId == null) apiClient.createStockProduct(body) else apiClient.updateStockProduct(editId, body)
-            if (resp.success) {
-                loadAll()
-                _uiState.value = _uiState.value.copy(successMessage = AppLocaleManager.t("Produto salvo!", "Product saved!"))
-            } else {
-                _uiState.value = _uiState.value.copy(error = resp.error ?: resp.message)
+    fun saveProduct(editId: String?, body: UpsertStockProductBody, onSuccess: () -> Unit = {}) {
+        runDialogMutation(
+            okMsg = AppLocaleManager.t("Produto salvo!", "Product saved!"),
+            onSuccess = onSuccess
+        ) {
+            if (editId == null) apiClient.createStockProduct(body) else apiClient.updateStockProduct(editId, body)
+        }
+    }
+
+    fun clearDialogError() {
+        _uiState.value = _uiState.value.copy(dialogError = null)
+    }
+
+    private fun runDialogMutation(
+        okMsg: String,
+        onSuccess: () -> Unit,
+        call: suspend () -> com.menupro.mesadigital.network.ApiResponse<*>
+    ) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, dialogError = null)
+            try {
+                val resp = call()
+                if (resp.success) {
+                    loadAll()
+                    _uiState.value = _uiState.value.copy(dialogError = null, successMessage = okMsg)
+                    onSuccess()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        dialogError = resp.error ?: resp.message ?: AppLocaleManager.t("Erro ao salvar", "Failed to save")
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(dialogError = e.message ?: "Error")
+            } finally {
+                _uiState.value = _uiState.value.copy(isBusy = false)
             }
         }
     }

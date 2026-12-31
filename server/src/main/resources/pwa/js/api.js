@@ -547,6 +547,11 @@ export async function createStockDelivery(payload) {
   return res?.data || null;
 }
 
+export async function analyzeStockInvoice(payload) {
+  const res = await apiRequest('/api/estoque/recebimentos/analisar-nota', { method: 'POST', body: payload });
+  return res?.data || null;
+}
+
 export async function getStockExpiryBatches() {
   const res = await apiRequest('/api/estoque/validades');
   return Array.isArray(res?.data) ? res.data : [];

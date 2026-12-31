@@ -27,6 +27,7 @@ data class HospitalityUiState(
     val isSaving: Boolean = false,
     val dashboard: HospitalityDashboardApi? = null,
     val error: String? = null,
+    val dialogError: String? = null,
     val message: String? = null
 )
 
@@ -135,9 +136,10 @@ class HospitalityViewModel @Inject constructor(
         managerReply: String?,
         chefNotes: String?,
         costCentrePo: String?,
-        collectTime: String?
+        collectTime: String?,
+        onSuccess: () -> Unit = {}
     ) {
-        runMutation(AppLocaleManager.t("Orçamento salvo!", "Quote updated!")) {
+        runMutation(AppLocaleManager.t("Orçamento salvo!", "Quote updated!"), isDialog = true, onSuccess = onSuccess) {
             val res = apiClient.updateHospitalityQuote(
                 eventId,
                 UpdateHospitalityQuoteBody(
@@ -156,8 +158,15 @@ class HospitalityViewModel @Inject constructor(
         }
     }
 
-    fun updateBilling(eventId: String, status: String, method: String, ref: String?, costCentre: String?) {
-        runMutation(AppLocaleManager.t("Faturamento atualizado!", "Billing updated!")) {
+    fun updateBilling(
+        eventId: String,
+        status: String,
+        method: String,
+        ref: String?,
+        costCentre: String?,
+        onSuccess: () -> Unit = {}
+    ) {
+        runMutation(AppLocaleManager.t("Faturamento atualizado!", "Billing updated!"), isDialog = true, onSuccess = onSuccess) {
             val res = apiClient.updateHospitalityBilling(
                 eventId,
                 UpdateHospitalityBillingBody(
@@ -186,9 +195,10 @@ class HospitalityViewModel @Inject constructor(
         extras: List<PublicRequestExtraItemBody>,
         notes: String?,
         chefNotes: String?,
-        involvesKitchen: Boolean
+        involvesKitchen: Boolean,
+        onSuccess: () -> Unit = {}
     ) {
-        runMutation(AppLocaleManager.t("Evento criado!", "Event created!")) {
+        runMutation(AppLocaleManager.t("Evento criado!", "Event created!"), isDialog = true, onSuccess = onSuccess) {
             val res = apiClient.createHospitalityEvent(
                 CreateInternalHospitalityEventBody(
                     organizacaoNome = orgName,
@@ -214,8 +224,8 @@ class HospitalityViewModel @Inject constructor(
         }
     }
 
-    fun upsertPackage(id: String?, body: UpsertHospitalityPackageBody) {
-        runMutation(AppLocaleManager.t("Pacote salvo!", "Package saved!")) {
+    fun upsertPackage(id: String?, body: UpsertHospitalityPackageBody, onSuccess: () -> Unit = {}) {
+        runMutation(AppLocaleManager.t("Pacote salvo!", "Package saved!"), isDialog = true, onSuccess = onSuccess) {
             val res = if (id == null) apiClient.createHospitalityPackage(body)
             else apiClient.updateHospitalityPackage(id, body)
             if (!res.success) res.error ?: "Error" else null
@@ -245,8 +255,15 @@ class HospitalityViewModel @Inject constructor(
         }
     }
 
-    fun createClient(org: String, contact: String, email: String, phone: String?, costCentre: String?) {
-        runMutation(AppLocaleManager.t("Cliente B2B salvo!", "B2B client saved!")) {
+    fun createClient(
+        org: String,
+        contact: String,
+        email: String,
+        phone: String?,
+        costCentre: String?,
+        onSuccess: () -> Unit = {}
+    ) {
+        runMutation(AppLocaleManager.t("Cliente B2B salvo!", "B2B client saved!"), isDialog = true, onSuccess = onSuccess) {
             val res = apiClient.createHospitalityClient(
                 UpsertHospitalityClientBody(
                     organizacaoNome = org,
@@ -267,16 +284,29 @@ class HospitalityViewModel @Inject constructor(
         }
     }
 
-    private fun runMutation(okMsg: String, block: suspend () -> String?) {
+    fun clearDialogError() {
+        _uiState.value = _uiState.value.copy(dialogError = null)
+    }
+
+    private fun runMutation(
+        okMsg: String,
+        isDialog: Boolean = false,
+        onSuccess: () -> Unit = {},
+        block: suspend () -> String?
+    ) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSaving = true, error = null)
+            _uiState.value = _uiState.value.copy(isSaving = true, error = null, dialogError = null)
             val err = block()
             _uiState.value = _uiState.value.copy(
                 isSaving = false,
-                error = err,
+                error = if (isDialog) null else err,
+                dialogError = if (isDialog) err else null,
                 message = if (err == null) okMsg else null
             )
-            if (err == null) loadDashboard(silent = true)
+            if (err == null) {
+                loadDashboard(silent = true)
+                onSuccess()
+            }
         }
     }
 
