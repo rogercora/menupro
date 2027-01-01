@@ -1679,14 +1679,56 @@ class ApiClient @Inject constructor(
 
     // ==================== REPORTS ENDPOINTS ====================
 
-    suspend fun getCompleteReport(periodo: String = "hoje"): ApiResponse<RelatorioCompletoApi> {
+    suspend fun getFinancialDashboard(): ApiResponse<AdminFinancialDashboardApi> {
+        return try {
+            client.get("$baseUrl/api/relatorios/dashboard") {
+                addAuthHeader()
+            }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun getCompleteReport(
+        periodo: String = "hoje",
+        dataInicio: String? = null,
+        dataFim: String? = null
+    ): ApiResponse<RelatorioCompletoApi> {
         return try {
             client.get("$baseUrl/api/relatorios/completo") {
                 addAuthHeader()
                 url {
                     parameters.append("periodo", periodo)
+                    if (!dataInicio.isNullOrBlank()) parameters.append("dataInicio", dataInicio)
+                    if (!dataFim.isNullOrBlank()) parameters.append("dataFim", dataFim)
                 }
             }.body()
+        } catch (e: Exception) {
+            ApiResponse(success = false, error = e.message)
+        }
+    }
+
+    suspend fun downloadReportCsv(
+        periodo: String = "hoje",
+        dataInicio: String? = null,
+        dataFim: String? = null,
+        lang: String = "pt"
+    ): ApiResponse<String> {
+        return try {
+            val response = client.get("$baseUrl/api/relatorios/export-csv") {
+                addAuthHeader()
+                url {
+                    parameters.append("periodo", periodo)
+                    parameters.append("lang", lang)
+                    if (!dataInicio.isNullOrBlank()) parameters.append("dataInicio", dataInicio)
+                    if (!dataFim.isNullOrBlank()) parameters.append("dataFim", dataFim)
+                }
+            }
+            if (response.status.value in 200..299) {
+                ApiResponse(success = true, data = response.body<String>())
+            } else {
+                ApiResponse(success = false, error = "Erro HTTP ${response.status.value}")
+            }
         } catch (e: Exception) {
             ApiResponse(success = false, error = e.message)
         }
@@ -1876,10 +1918,16 @@ class ApiClient @Inject constructor(
 
     // ==================== NETWORK OWNER (ADMIN_REDE) ENDPOINTS ====================
 
-    suspend fun getNetworkOverview(periodo: String = "hoje"): ApiResponse<NetworkOverviewApi> {
+    suspend fun getNetworkOverview(
+        periodo: String = "hoje",
+        dataInicio: String? = null,
+        dataFim: String? = null
+    ): ApiResponse<NetworkOverviewApi> {
         return try {
             client.get("$baseUrl/api/rede/overview") {
                 parameter("periodo", periodo)
+                if (!dataInicio.isNullOrBlank()) parameter("dataInicio", dataInicio)
+                if (!dataFim.isNullOrBlank()) parameter("dataFim", dataFim)
                 addAuthHeader()
             }.body()
         } catch (e: Exception) {
@@ -3308,7 +3356,41 @@ data class RelatorioResumoApi(
     val valorCancelados: Double = 0.0,
     val evasoesPerdasCount: Int = 0,
     val evasoesPerdasValor: Double = 0.0,
-    val ticketMedio: Double = 0.0
+    val ticketMedio: Double = 0.0,
+    val hospitalityFaturamento: Double = 0.0,
+    val hospitalityEventosCount: Int = 0,
+    val estoqueEntregasCusto: Double = 0.0,
+    val estoqueEntregasCount: Int = 0
+)
+
+@Serializable
+data class RelatorioComparativoApi(
+    val disponivel: Boolean = false,
+    val periodoAnteriorLabel: String? = null,
+    val faturamentoAnterior: Double = 0.0,
+    val pedidosAnterior: Int = 0,
+    val ticketAnterior: Double = 0.0,
+    val faturamentoDeltaPct: Double? = null,
+    val pedidosDeltaPct: Double? = null,
+    val ticketDeltaPct: Double? = null
+)
+
+@Serializable
+data class AdminFinancialDashboardApi(
+    val geradoEm: String = "",
+    val resumoHoje: RelatorioResumoApi = RelatorioResumoApi(),
+    val faturamentoOntem: Double = 0.0,
+    val pedidosOntem: Int = 0,
+    val deltaFaturamentoPct: Double? = null,
+    val deltaPedidosPct: Double? = null,
+    val porFormaPagamentoHoje: List<RelatorioBreakdownApi> = emptyList(),
+    val porCanalHoje: List<RelatorioBreakdownApi> = emptyList(),
+    val ultimos7Dias: List<RelatorioSerieDiariaApi> = emptyList(),
+    val topProdutos7d: List<RelatorioProdutoApi> = emptyList(),
+    val hospitalityMesValor: Double = 0.0,
+    val hospitalityMesCount: Int = 0,
+    val estoqueComprasMesValor: Double = 0.0,
+    val estoqueEntregasMesCount: Int = 0
 )
 
 @Serializable
@@ -3402,8 +3484,11 @@ data class RelatorioCompletoApi(
     val periodo: String = "hoje",
     val dataInicioLabel: String = "",
     val dataFimLabel: String = "",
+    val dataInicioIso: String = "",
+    val dataFimIso: String = "",
     val geradoEm: String = "",
     val resumo: RelatorioResumoApi = RelatorioResumoApi(),
+    val comparativo: RelatorioComparativoApi = RelatorioComparativoApi(),
     val porFormaPagamento: List<RelatorioBreakdownApi> = emptyList(),
     val porCanal: List<RelatorioBreakdownApi> = emptyList(),
     val evolucaoDiaria: List<RelatorioSerieDiariaApi> = emptyList(),

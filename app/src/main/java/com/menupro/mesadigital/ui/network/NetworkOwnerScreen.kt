@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.menupro.mesadigital.network.NetworkBranchSummaryApi
 import com.menupro.mesadigital.network.NetworkCurrencyTotalApi
+import com.menupro.mesadigital.ui.components.PeriodFilterWithCustomRangeBar
 import com.menupro.mesadigital.ui.i18n.t
 import java.text.NumberFormat
 import java.util.Locale
@@ -120,28 +121,15 @@ fun NetworkOwnerScreen(
         ) {
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Period filter chips
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PeriodChip(
-                    label = t("Hoje", "Today"),
-                    selected = uiState.selectedPeriod == "hoje",
-                    onClick = { viewModel.selectPeriod("hoje") }
-                )
-                PeriodChip(
-                    label = t("7 Dias", "7 Days"),
-                    selected = uiState.selectedPeriod == "7d",
-                    onClick = { viewModel.selectPeriod("7d") }
-                )
-                PeriodChip(
-                    label = t("30 Dias", "30 Days"),
-                    selected = uiState.selectedPeriod == "30d",
-                    onClick = { viewModel.selectPeriod("30d") }
-                )
-            }
+            // Period filter chips + Date X -> Date Y
+            PeriodFilterWithCustomRangeBar(
+                selectedPeriod = uiState.selectedPeriod,
+                customStartIso = uiState.customStartDate,
+                customEndIso = uiState.customEndDate,
+                includeAllTime = false,
+                onSelectPreset = { viewModel.selectPeriod(it) },
+                onApplyCustomRange = { startIso, endIso -> viewModel.selectCustomRange(startIso, endIso) }
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 

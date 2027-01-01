@@ -1,14 +1,17 @@
 package com.menupro.mesadigital.ui.admin
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,10 +21,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,7 +39,6 @@ import com.menupro.mesadigital.network.RelatorioCompletoApi
 import com.menupro.mesadigital.network.RelatorioEquipeApi
 import com.menupro.mesadigital.network.RelatorioOperacaoApi
 import com.menupro.mesadigital.network.RelatorioProdutoApi
-import com.menupro.mesadigital.network.RelatorioSerieDiariaApi
 import com.menupro.mesadigital.network.RelatorioStaffApi
 import com.menupro.mesadigital.printer.EscPosBuilder
 import com.menupro.mesadigital.printer.EscPosDocument
@@ -42,20 +46,31 @@ import com.menupro.mesadigital.printer.PrintResult
 import com.menupro.mesadigital.printer.PrinterConfig
 import com.menupro.mesadigital.printer.ReportBreakdownLine
 import com.menupro.mesadigital.printer.ThermalPrinterManager
+import com.menupro.mesadigital.ui.components.CapsuleBarChart
+import com.menupro.mesadigital.ui.components.ChartBarPoint
+import com.menupro.mesadigital.ui.components.ChartPalette
+import com.menupro.mesadigital.ui.components.DeltaBadgePill
+import com.menupro.mesadigital.ui.components.DottedRadialGauge
+import com.menupro.mesadigital.ui.components.GradientProgressBarRow
+import com.menupro.mesadigital.ui.components.MultiArcGaugeCard
+import com.menupro.mesadigital.ui.components.PeriodFilterWithCustomRangeBar
+import com.menupro.mesadigital.ui.components.RadialRingSlice
+import com.menupro.mesadigital.ui.components.SmoothSplineAreaChart
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
 import com.menupro.mesadigital.ui.printer.PrintPreviewDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.automirrored.filled.ShowChart
+import kotlin.math.roundToInt
 
 private val AccentOrange = Color(0xFFFF6B35)
 private val CardBg = Color(0xFF222222)
@@ -69,11 +84,14 @@ private val TealAccent = Color(0xFF00BCD4)
 data class ReportsUiState(
     val isLoading: Boolean = false,
     val selectedPeriodo: String = "hoje",
+    val customStartDate: String? = null,
+    val customEndDate: String? = null,
     val selectedTab: Int = 0,
     val report: RelatorioCompletoApi? = null,
     val printerConfig: PrinterConfig = PrinterConfig(),
     val previewDocument: EscPosDocument? = null,
     val isPrinting: Boolean = false,
+    val isExportingCsv: Boolean = false,
     val printStatusMessage: String? = null,
     val error: String? = null
 )
@@ -116,14 +134,26 @@ class ReportsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(selectedTab = index)
     }
 
-    fun loadReport(periodo: String = _uiState.value.selectedPeriodo, showSpinner: Boolean = true) {
+    fun loadReport(
+        periodo: String = _uiState.value.selectedPeriodo,
+        dataInicio: String? = _uiState.value.customStartDate,
+        dataFim: String? = _uiState.value.customEndDate,
+        showSpinner: Boolean = true
+    ) {
         viewModelScope.launch {
+            val isCustom = periodo == "custom"
             _uiState.value = _uiState.value.copy(
                 isLoading = showSpinner,
                 selectedPeriodo = periodo,
+                customStartDate = if (isCustom) dataInicio else null,
+                customEndDate = if (isCustom) dataFim else null,
                 error = null
             )
-            val resp = apiClient.getCompleteReport(periodo)
+            val resp = apiClient.getCompleteReport(
+                periodo = periodo,
+                dataInicio = if (isCustom) dataInicio else null,
+                dataFim = if (isCustom) dataFim else null
+            )
             if (resp.success && resp.data != null) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -141,12 +171,73 @@ class ReportsViewModel @Inject constructor(
         }
     }
 
+    fun loadCustomRange(startIso: String, endIso: String) {
+        loadReport(periodo = "custom", dataInicio = startIso, dataFim = endIso, showSpinner = true)
+    }
+
+    fun exportCsv(context: Context) {
+        if (_uiState.value.isExportingCsv) return
+        val curState = _uiState.value
+        val isCustom = curState.selectedPeriodo == "custom"
+        val lang = if (AppLocaleManager.current.isEnglish) "en" else "pt"
+
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isExportingCsv = true, error = null)
+            val resp = apiClient.downloadReportCsv(
+                periodo = curState.selectedPeriodo,
+                dataInicio = if (isCustom) curState.customStartDate else null,
+                dataFim = if (isCustom) curState.customEndDate else null,
+                lang = lang
+            )
+            if (resp.success && resp.data != null) {
+                try {
+                    val fileUri = withContext(Dispatchers.IO) {
+                        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+                        val startTag = curState.report?.dataInicioIso?.ifBlank { null } ?: "report"
+                        val endTag = curState.report?.dataFimIso?.ifBlank { null } ?: "export"
+                        val file = File(dir, "mesadigital-$startTag-$endTag.csv")
+                        file.writeText(resp.data, Charsets.UTF_8)
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    }
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_STREAM, fileUri)
+                        putExtra(
+                            Intent.EXTRA_SUBJECT,
+                            AppLocaleManager.t("Relatório MesaDigital Pro", "MesaDigital Pro Report")
+                        )
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(
+                            shareIntent,
+                            AppLocaleManager.t("Exportar Relatório CSV", "Export CSV Report")
+                        )
+                    )
+                    _uiState.value = _uiState.value.copy(isExportingCsv = false)
+                } catch (e: Exception) {
+                    _uiState.value = _uiState.value.copy(
+                        isExportingCsv = false,
+                        error = e.message ?: AppLocaleManager.t("Erro ao exportar CSV", "CSV export failed")
+                    )
+                }
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isExportingCsv = false,
+                    error = resp.error ?: AppLocaleManager.t("Erro ao baixar CSV", "Failed to download CSV")
+                )
+            }
+        }
+    }
+
     private fun periodLabel(code: String): String = when (code) {
         "hoje" -> AppLocaleManager.t("Hoje", "Today")
         "7d" -> AppLocaleManager.t("7 dias", "7 days")
         "30d" -> AppLocaleManager.t("30 dias", "30 days")
+        "mes_atual" -> AppLocaleManager.t("Mês Atual", "This Month")
         "mes_anterior" -> AppLocaleManager.t("Mês Anterior", "Last Month")
         "todos" -> AppLocaleManager.t("Todos", "All Time")
+        "custom" -> AppLocaleManager.t("Período Personalizado", "Custom Date Range")
         else -> code
     }
 
@@ -247,6 +338,7 @@ fun ReportsScreen(
     viewModel: ReportsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.error) {
@@ -255,14 +347,6 @@ fun ReportsScreen(
             viewModel.clearError()
         }
     }
-
-    val periodos = listOf(
-        "hoje" to t("Hoje", "Today"),
-        "7d" to t("7 dias", "7 days"),
-        "30d" to t("30 dias", "30 days"),
-        "mes_anterior" to t("Mês Anterior", "Last Month"),
-        "todos" to t("Todos", "All Time")
-    )
 
     val tabs = listOf(
         t("Resumo", "Overview"),
@@ -294,6 +378,21 @@ fun ReportsScreen(
                     }
                 },
                 actions = {
+                    OutlinedButton(
+                        onClick = { viewModel.exportCsv(context) },
+                        enabled = uiState.report != null && !uiState.isLoading && !uiState.isExportingCsv,
+                        border = BorderStroke(1.dp, ChartPalette.Cyan.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) {
+                        if (uiState.isExportingCsv) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ChartPalette.Cyan)
+                        } else {
+                            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp), tint = ChartPalette.Cyan)
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text("CSV", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
                     Button(
                         onClick = { viewModel.openPrintSummary() },
                         enabled = uiState.report != null && !uiState.isLoading,
@@ -339,33 +438,16 @@ fun ReportsScreen(
                 .background(Brush.verticalGradient(listOf(Color(0xFF1A1A1A), Color(0xFF121212))))
                 .padding(padding)
         ) {
-            // Period filter chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                periodos.forEach { (code, label) ->
-                    val selected = uiState.selectedPeriodo == code
-                    FilterChip(
-                        selected = selected,
-                        onClick = { viewModel.loadReport(code) },
-                        label = {
-                            Text(
-                                label,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) Color.White else Color.LightGray
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AccentOrange,
-                            containerColor = CardBg
-                        )
-                    )
-                }
-            }
+            // Period filter chips + Date X -> Date Y
+            PeriodFilterWithCustomRangeBar(
+                selectedPeriod = uiState.selectedPeriodo,
+                customStartIso = uiState.customStartDate,
+                customEndIso = uiState.customEndDate,
+                includeAllTime = true,
+                onSelectPreset = { viewModel.loadReport(it) },
+                onApplyCustomRange = { startIso, endIso -> viewModel.loadCustomRange(startIso, endIso) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            )
 
             // Tab row
             TabRow(
@@ -450,6 +532,7 @@ fun ReportsScreen(
 @Composable
 private fun OverviewTab(report: RelatorioCompletoApi) {
     val r = report.resumo
+    val comp = report.comparativo
     val appLocale = LocalAppLocale.current
     val enabledMethods = remember(appLocale.metodosPagamento) {
         appLocale.metodosPagamento.map { it.trim().lowercase() }.toSet()
@@ -460,11 +543,85 @@ private fun OverviewTab(report: RelatorioCompletoApi) {
             code != "pix" || "pix" in enabledMethods || row.valor > 0.0
         }
     }
+    val paymentRingSlices = remember(visiblePaymentMethods, appLocale) {
+        visiblePaymentMethods.take(3).mapIndexed { idx, row ->
+            RadialRingSlice(
+                label = AppLocaleManager.paymentMethodLabel(row.codigo, appLocale.isEnglish),
+                percent = row.percentual,
+                valueText = AppLocaleManager.formatCurrency(row.valor, appLocale),
+                color = methodColor(row.codigo, idx)
+            )
+        }
+    }
+    val chartPoints = remember(report.evolucaoDiaria) {
+        report.evolucaoDiaria.map { d -> ChartBarPoint(label = d.data, value = d.faturamento, count = d.pedidos) }
+    }
+    var trendModeBar by remember { mutableStateOf(true) }
+
+    val paidRate = if (r.totalPedidos > 0) ((r.pedidosPagos.toDouble() / r.totalPedidos) * 100.0).roundToInt() else 0
+    val cardShare = if (r.totalRecebido > 0.0) {
+        val digital = visiblePaymentMethods
+            .filter { it.codigo.lowercase() in setOf("credito", "debito", "pix", "online", "chip_pin") }
+            .sumOf { it.valor }
+        ((digital / r.totalRecebido) * 100.0).roundToInt()
+    } else 0
+    val cancelRate = if (r.totalPedidos + r.pedidosCancelados > 0) {
+        ((r.pedidosCancelados.toDouble() / (r.totalPedidos + r.pedidosCancelados)) * 100.0).roundToInt()
+    } else 0
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (comp.disponivel) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = ChartPalette.SurfaceDark),
+                    border = BorderStroke(1.dp, ChartPalette.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = t(
+                                "Comparativo vs ${comp.periodoAnteriorLabel ?: "período anterior"}",
+                                "Comparison vs ${comp.periodoAnteriorLabel ?: "previous period"}"
+                            ),
+                            color = Color(0xFF9CA3AF),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(t("Faturamento ant.", "Prev. revenue"), color = Color.Gray, fontSize = 11.sp)
+                                Text(formatMoney(comp.faturamentoAnterior), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Spacer(Modifier.height(4.dp))
+                                DeltaBadgePill(comp.faturamentoDeltaPct)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(t("Pedidos ant.", "Prev. orders"), color = Color.Gray, fontSize = 11.sp)
+                                Text("${comp.pedidosAnterior}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Spacer(Modifier.height(4.dp))
+                                DeltaBadgePill(comp.pedidosDeltaPct)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(t("Ticket ant.", "Prev. ticket"), color = Color.Gray, fontSize = 11.sp)
+                                Text(formatMoney(comp.ticketAnterior), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Spacer(Modifier.height(4.dp))
+                                DeltaBadgePill(comp.ticketDeltaPct)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // KPI Grid — 2 rows x 3 cards
         item {
             Row(
@@ -529,19 +686,53 @@ private fun OverviewTab(report: RelatorioCompletoApi) {
             }
         }
 
-        // Payment Methods breakdown
+        // Dotted Radial Health Gauges
+        item {
+            SectionCard(title = t("Indicadores de Saúde", "Performance Gauges"), icon = Icons.Default.Speed) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    DottedRadialGauge(
+                        percent = paidRate,
+                        label = t("Taxa Pagos", "Paid Rate"),
+                        accentColor = ChartPalette.Emerald
+                    )
+                    DottedRadialGauge(
+                        percent = cardShare,
+                        label = t("Cartão / Pix", "Card / Digital"),
+                        accentColor = ChartPalette.Cyan
+                    )
+                    DottedRadialGauge(
+                        percent = cancelRate,
+                        label = t("Cancelados", "Cancelled"),
+                        accentColor = if (cancelRate > 10) ChartPalette.Coral else ChartPalette.Amber
+                    )
+                }
+            }
+        }
+
+        // Payment Methods breakdown (Concentric Rings + Gradient Progress Bars)
         item {
             SectionCard(title = t("Por Forma de Pagamento", "Payment Methods"), icon = Icons.Default.Payment) {
                 if (visiblePaymentMethods.isEmpty()) {
                     EmptySectionHint(t("Nenhum pagamento confirmado no período.", "No confirmed payments in this period."))
                 } else {
+                    MultiArcGaugeCard(
+                        centerValue = formatMoney(r.totalRecebido),
+                        centerSubtitle = t("Recebido", "Received"),
+                        slices = paymentRingSlices
+                    )
+                    Spacer(Modifier.height(14.dp))
                     visiblePaymentMethods.forEachIndexed { idx, row ->
-                        BreakdownBarRow(
+                        val col = methodColor(row.codigo, idx)
+                        GradientProgressBarRow(
+                            index = idx,
                             label = AppLocaleManager.paymentMethodLabel(row.codigo, appLocale.isEnglish),
                             countText = t("${row.quantidade} pag.", "${row.quantidade} txn"),
                             valueText = formatMoney(row.valor),
                             percent = row.percentual,
-                            color = methodColor(row.codigo, idx)
+                            gradientColors = listOf(col, col.copy(alpha = 0.7f))
                         )
                         if (idx < visiblePaymentMethods.lastIndex) Spacer(Modifier.height(10.dp))
                     }
@@ -562,18 +753,19 @@ private fun OverviewTab(report: RelatorioCompletoApi) {
                             "delivery" -> "Delivery"
                             else -> row.codigo.replaceFirstChar { it.uppercase() }
                         }
-                        val chColor = when (row.codigo.lowercase()) {
-                            "mesa" -> BlueInfo
-                            "para_levar" -> AmberWarn
-                            "delivery" -> AccentOrange
-                            else -> TealAccent
+                        val chGrad = when (row.codigo.lowercase()) {
+                            "mesa" -> listOf(ChartPalette.Sky, ChartPalette.Cyan)
+                            "para_levar" -> listOf(ChartPalette.Amber, ChartPalette.Orange)
+                            "delivery" -> listOf(ChartPalette.Orange, ChartPalette.Coral)
+                            else -> listOf(ChartPalette.Mint, ChartPalette.Emerald)
                         }
-                        BreakdownBarRow(
+                        GradientProgressBarRow(
+                            index = idx,
                             label = chLabel,
                             countText = t("${row.quantidade} ped.", "${row.quantidade} ord"),
                             valueText = formatMoney(row.valor),
                             percent = row.percentual,
-                            color = chColor
+                            gradientColors = chGrad
                         )
                         if (idx < report.porCanal.lastIndex) Spacer(Modifier.height(10.dp))
                     }
@@ -581,13 +773,97 @@ private fun OverviewTab(report: RelatorioCompletoApi) {
             }
         }
 
-        // Daily trend
+        // Daily trend (Switchable Capsule Bars & Smooth Spline Curve)
         item {
             SectionCard(title = t("Evolução Diária", "Daily Trend"), icon = Icons.AutoMirrored.Filled.ShowChart) {
-                if (report.evolucaoDiaria.isEmpty()) {
+                if (chartPoints.isEmpty()) {
                     EmptySectionHint(t("Sem movimentação diária no período.", "No daily activity in this period."))
                 } else {
-                    DailyTrendBars(report.evolucaoDiaria)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = trendModeBar,
+                            onClick = { trendModeBar = true },
+                            label = { Text(t("Barras", "Bars"), fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AccentOrange,
+                                selectedLabelColor = Color.White,
+                                containerColor = TrackBg,
+                                labelColor = Color.LightGray
+                            )
+                        )
+                        FilterChip(
+                            selected = !trendModeBar,
+                            onClick = { trendModeBar = false },
+                            label = { Text(t("Curva de Área", "Area Curve"), fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ChartPalette.Cyan,
+                                selectedLabelColor = Color.White,
+                                containerColor = TrackBg,
+                                labelColor = Color.LightGray
+                            )
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (trendModeBar) {
+                        CapsuleBarChart(points = chartPoints, height = 148.dp)
+                    } else {
+                        SmoothSplineAreaChart(points = chartPoints, height = 148.dp)
+                    }
+                }
+            }
+        }
+
+        // Separate Auxiliary Financial Context (Hospitality B2B & Stock Receiving)
+        val showHosp = appLocale.isModuleEnabled("hospitality") && r.hospitalityEventosCount > 0
+        val showStock = appLocale.isModuleEnabled("estoque") && r.estoqueEntregasCount > 0
+        if (showHosp || showStock) {
+            item {
+                SectionCard(
+                    title = t("Hospitality & Estoque (Separado do Caixa)", "Hospitality & Stock (Non-POS)"),
+                    icon = Icons.Default.Layers
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (showHosp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    t("Hospitality B2B (${r.hospitalityEventosCount} evento(s))", "Hospitality B2B (${r.hospitalityEventosCount} event(s))"),
+                                    color = Color.White,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    formatMoney(r.hospitalityFaturamento),
+                                    color = ChartPalette.Emerald,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                        if (showStock) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    t("Entregas de Estoque (${r.estoqueEntregasCount}x)", "Stock Deliveries (${r.estoqueEntregasCount}x)"),
+                                    color = Color.White,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    if (appLocale.isUserModuleEnabled("compras")) formatMoney(r.estoqueEntregasCusto)
+                                    else t("${r.estoqueEntregasCount} entrega(s)", "${r.estoqueEntregasCount} delivery(s)"),
+                                    color = ChartPalette.Amber,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1112,50 +1388,6 @@ private fun BreakdownBarRow(
 }
 
 @Composable
-private fun DailyTrendBars(items: List<RelatorioSerieDiariaApi>) {
-    val maxVal = items.maxOfOrNull { it.faturamento }?.takeIf { it > 0.0 } ?: 1.0
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach { day ->
-            val fraction = (day.faturamento / maxVal).toFloat().coerceIn(0f, 1f)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    day.data,
-                    color = Color.LightGray,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.width(48.dp)
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(TrackBg)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(AccentOrange)
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    t("${day.pedidos}p · ${formatMoney(day.faturamento)}", "${day.pedidos}o · ${formatMoney(day.faturamento)}"),
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun ProductRankRow(rank: Int, prod: RelatorioProdutoApi, maxQty: Int) {
     val fraction = (prod.quantidade.toFloat() / maxQty.toFloat()).coerceIn(0f, 1f)
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1220,7 +1452,7 @@ private fun ProductRankRow(rank: Int, prod: RelatorioProdutoApi, maxQty: Int) {
 
 @Composable
 private fun CategoryBreakdownRow(cat: RelatorioCategoriaApi, index: Int) {
-    val palette = listOf(AccentOrange, BlueInfo, GreenOk, AmberWarn, TealAccent, Color(0xFF9C27B0))
+    val palette = listOf(AccentOrange, BlueInfo, GreenOk, AmberWarn, TealAccent, ChartPalette.Coral)
     val label = cat.nome.ifBlank { t("Sem categoria", "Uncategorised") }
     BreakdownBarRow(
         label = label,
@@ -1318,10 +1550,10 @@ private fun MiniStatTile(
 
 private fun methodColor(code: String, index: Int): Color = when (code.trim().lowercase()) {
     "pix" -> TealAccent
-    "credito" -> BlueInfo
-    "debito" -> Color(0xFF5C6BC0)
-    "dinheiro" -> GreenOk
-    "voucher" -> AmberWarn
-    else -> listOf(AccentOrange, BlueInfo, GreenOk, AmberWarn)[index % 4]
+    "credito" -> ChartPalette.Cyan
+    "debito" -> ChartPalette.Sky
+    "dinheiro" -> ChartPalette.Emerald
+    "voucher" -> ChartPalette.Amber
+    else -> listOf(AccentOrange, ChartPalette.Cyan, ChartPalette.Emerald, AmberWarn)[index % 4]
 }
 

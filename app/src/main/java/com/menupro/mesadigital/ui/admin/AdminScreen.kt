@@ -22,11 +22,13 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.network.AdminFinancialDashboardApi
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.ExpedienteAtualApi
 import com.menupro.mesadigital.network.RealtimeClient
 import com.menupro.mesadigital.network.StockDashboardApi
 import com.menupro.mesadigital.repository.AuthRepository
+import com.menupro.mesadigital.ui.components.ExecutiveFinancialPanel
 import com.menupro.mesadigital.ui.i18n.AppLocaleManager
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 
 data class AdminDashboardUiState(
     val expedienteAtual: ExpedienteAtualApi? = null,
+    val financialDashboard: AdminFinancialDashboardApi? = null,
     val stockDashboard: StockDashboardApi? = null,
     val isNetworkOwner: Boolean = false,
     val isReturningToNetwork: Boolean = false,
@@ -116,6 +119,12 @@ class AdminDashboardViewModel @Inject constructor(
                 val stockResp = apiClient.getStockDashboard()
                 if (stockResp.success && stockResp.data != null) {
                     _uiState.value = _uiState.value.copy(stockDashboard = stockResp.data)
+                }
+            }
+            if (AppLocaleManager.current.isUserModuleEnabled("relatorios")) {
+                val finResp = apiClient.getFinancialDashboard()
+                if (finResp.success && finResp.data != null) {
+                    _uiState.value = _uiState.value.copy(financialDashboard = finResp.data)
                 }
             }
         }
@@ -255,7 +264,7 @@ fun AdminScreen(
         AdminMenuItem(t("Estoque", "Stock"), stockSubtitle, Icons.Default.Inventory2, "stock", if (stockAlertsCount > 0) Color(0xFFF59E0B) else Color(0xFF0284C7)),
         AdminMenuItem(t("Compras (POs)", "Purchasing (POs)"), t("Pedidos a fornecedores", "Supplier purchase orders"), Icons.Default.ShoppingCart, "purchasing", Color(0xFFFF6B35)),
         AdminMenuItem(t("Hospitality", "Hospitality"), t("Eventos & catering B2B", "B2B events & catering"), Icons.Default.Celebration, "hospitality", Color(0xFF10B981)),
-        AdminMenuItem(t("Gerente", "Manager"), t("Painel operacional", "Operations panel"), Icons.Default.SupervisorAccount, "manager", Color(0xFF9C27B0)),
+        AdminMenuItem(t("Gerente", "Manager"), t("Painel operacional", "Operations panel"), Icons.Default.SupervisorAccount, "manager", Color(0xFF0EA5E9)),
     ).filter { item ->
         when (item.route) {
             "mesa_preview" -> isTotem || appLocale.isModuleEnabled("mesas")
@@ -276,7 +285,7 @@ fun AdminScreen(
         AdminMenuItem(t("Cargos / Roles", "Roles & Positions"), t("Criar cargos e acessos", "Create roles & permissions"), Icons.Default.Badge, "roles", Color(0xFFFF6B35)),
         AdminMenuItem(t("Mesas", "Tables"), t("Configurar mesas", "Configure tables"), Icons.Default.TableBar, "tables", Color(0xFF2196F3)),
         AdminMenuItem(t("Produtos", "Products"), t("Cardápio e preços", "Menu & prices"), Icons.AutoMirrored.Filled.MenuBook, "products", Color(0xFFFF9800)),
-        AdminMenuItem(t("Categorias", "Categories"), t("Organizar cardápio", "Organise menu"), Icons.Default.Category, "categories", Color(0xFF9C27B0)),
+        AdminMenuItem(t("Categorias", "Categories"), t("Organizar cardápio", "Organise menu"), Icons.Default.Category, "categories", Color(0xFF14B8A6)),
         AdminMenuItem(t("Pedidos", "Orders"), t("Histórico de pedidos", "Order history"), Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
         AdminMenuItem(t("Avaliações", "Reviews"), t("Notas e comentários", "Ratings & feedback"), Icons.Default.Star, "feedback", Color(0xFFFFB300)),
         AdminMenuItem(t("Gorjetas", "Tips"), t("Rateio e funcionários", "Tip pool & staff"), Icons.Default.VolunteerActivism, "tips", Color(0xFF4CAF50)),
@@ -442,6 +451,20 @@ fun AdminScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                // Executive Financial Panel (Revenue, Gauges, 7-Day Bars & Payment Mix)
+                if (appLocale.isUserModuleEnabled("relatorios") && dashState.financialDashboard != null) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        ExecutiveFinancialPanel(
+                            dashboard = dashState.financialDashboard!!,
+                            showHospitalityContext = appLocale.isModuleEnabled("hospitality"),
+                            showPurchasingCostContext = appLocale.isUserModuleEnabled("compras"),
+                            onOpenReports = onNavigateToReports,
+                            onOpenHospitality = onNavigateToHospitality,
+                            onOpenPurchasing = onNavigateToPurchasing
+                        )
                     }
                 }
 

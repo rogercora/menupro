@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.menupro.mesadigital.network.FeedbackSummaryApi
 import com.menupro.mesadigital.ui.cashier.TipsPoolDialog
+import com.menupro.mesadigital.ui.components.ExecutiveFinancialPanel
 import com.menupro.mesadigital.ui.i18n.LocalAppLocale
 import com.menupro.mesadigital.ui.i18n.formatMoney
 import com.menupro.mesadigital.ui.i18n.t
@@ -106,7 +107,7 @@ fun ManagerScreen(
         ManagerMenuItem(t("Reservas", "Reservations"), t("Agenda de mesas", "Table bookings"), Icons.Default.EventSeat, "reservations", Color(0xFF3F51B5)),
         ManagerMenuItem(t("Delivery", "Delivery"), t("Entregas e entregadores", "Dispatch & couriers"), Icons.Default.DeliveryDining, "delivery", Color(0xFFFF5722)),
         ManagerMenuItem(t("Mesas", "Tables"), t("Gerenciar mesas", "Manage tables"), Icons.Default.TableBar, "tables", Color(0xFF2196F3)),
-        ManagerMenuItem(t("Produtos", "Products"), t("Cardápio e disponibilidade", "Menu & availability"), Icons.AutoMirrored.Filled.MenuBook, "products", Color(0xFF9C27B0)),
+        ManagerMenuItem(t("Produtos", "Products"), t("Cardápio e disponibilidade", "Menu & availability"), Icons.AutoMirrored.Filled.MenuBook, "products", Color(0xFFF59E0B)),
         ManagerMenuItem(t("Pedidos", "Orders"), t("Histórico do dia", "Order history"), Icons.Default.Receipt, "orders", Color(0xFF00BCD4)),
         ManagerMenuItem(t("Avaliações", "Reviews"), t("Notas e comentários", "Ratings & feedback"), Icons.Default.Star, "feedback", Color(0xFFFFB300)),
         ManagerMenuItem(t("Gorjetas", "Tips"), t("Rateio e funcionários", "Tip pool & staff"), Icons.Default.VolunteerActivism, "tips", Color(0xFF4CAF50)),
@@ -192,180 +193,197 @@ fun ManagerScreen(
                 )
                 .padding(padding)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 160.dp),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
                 // Alert banner for unpaid walkouts / detached accounts
                 if (uiState.evasoesPendentesCount > 0) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp)
-                            .clickable { onNavigateToCashier() },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF44336).copy(alpha = 0.22f)),
-                        border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFF44336))
-                    ) {
-                        Row(
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .clickable { onNavigateToCashier() },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF44336).copy(alpha = 0.22f)),
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFF44336))
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF5252))
-                                Spacer(Modifier.width(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF5252))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = t(
+                                            "${uiState.evasoesPendentesCount} conta(s) sem pagamento (${formatMoney(uiState.evasoesPendentesValor)})",
+                                            "${uiState.evasoesPendentesCount} unpaid bill(s) (${formatMoney(uiState.evasoesPendentesValor)})"
+                                        ),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                }
                                 Text(
-                                    text = t(
-                                        "${uiState.evasoesPendentesCount} conta(s) sem pagamento (${formatMoney(uiState.evasoesPendentesValor)})",
-                                        "${uiState.evasoesPendentesCount} unpaid bill(s) (${formatMoney(uiState.evasoesPendentesValor)})"
-                                    ),
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
+                                    text = t("Ver no Caixa →", "View in Till →"),
+                                    color = Color(0xFFFF8A80),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
                                 )
                             }
-                            Text(
-                                text = t("Ver no Caixa →", "View in Till →"),
-                                color = Color(0xFFFF8A80),
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
-                            )
                         }
                     }
                 }
 
                 if (appLocale.isUserModuleEnabled("estoque") && stockDash != null && (stockBadgeCount != null || stockDash.restockNeededCount > 0)) {
-                    val expTotal = stockDash.expirySummary.expiredCount + stockDash.expirySummary.expiringSoonCount
-                    val showRestockCost = appLocale.isUserModuleEnabled("compras")
-                    val bannerText = if (showRestockCost) {
-                        t(
-                            "Estoque: ${stockDash.lowStockCount} baixo · $expTotal validade(s) · Repor ${formatMoney(stockDash.restockEstimatedTotal)}",
-                            "Stock: ${stockDash.lowStockCount} low · $expTotal expiry · Restock ${formatMoney(stockDash.restockEstimatedTotal)}"
-                        )
-                    } else {
-                        t(
-                            "Estoque: ${stockDash.lowStockCount} abaixo do mín. · $expTotal validade(s)",
-                            "Stock: ${stockDash.lowStockCount} below min · $expTotal expiry"
-                        )
-                    }
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 10.dp)
-                            .clickable { onNavigateToStock() },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF59E0B).copy(alpha = 0.16f)),
-                        border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFFF59E0B))
-                    ) {
-                        Row(
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        val expTotal = stockDash.expirySummary.expiredCount + stockDash.expirySummary.expiringSoonCount
+                        val showRestockCost = appLocale.isUserModuleEnabled("compras")
+                        val bannerText = if (showRestockCost) {
+                            t(
+                                "Estoque: ${stockDash.lowStockCount} baixo · $expTotal validade(s) · Repor ${formatMoney(stockDash.restockEstimatedTotal)}",
+                                "Stock: ${stockDash.lowStockCount} low · $expTotal expiry · Restock ${formatMoney(stockDash.restockEstimatedTotal)}"
+                            )
+                        } else {
+                            t(
+                                "Estoque: ${stockDash.lowStockCount} abaixo do mín. · $expTotal validade(s)",
+                                "Stock: ${stockDash.lowStockCount} below min · $expTotal expiry"
+                            )
+                        }
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .clickable { onNavigateToStock() },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF59E0B).copy(alpha = 0.16f)),
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFFF59E0B))
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.Inventory2, contentDescription = null, tint = Color(0xFFFBBF24))
-                                Spacer(Modifier.width(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.Inventory2, contentDescription = null, tint = Color(0xFFFBBF24))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = bannerText,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
                                 Text(
-                                    text = bannerText,
-                                    color = Color.White,
+                                    text = t("Ver Estoque →", "View Stock →"),
+                                    color = Color(0xFFFDE68A),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
                             }
-                            Text(
-                                text = t("Ver Estoque →", "View Stock →"),
-                                color = Color(0xFFFDE68A),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                        }
+                    }
+                }
+
+                // Executive Financial Panel & Module-Gated Revenue
+                val showFinancial = appLocale.isUserModuleEnabled("relatorios")
+                if (showFinancial && uiState.financialDashboard != null) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        ExecutiveFinancialPanel(
+                            dashboard = uiState.financialDashboard!!,
+                            showHospitalityContext = appLocale.isUserModuleEnabled("hospitality"),
+                            showPurchasingCostContext = appLocale.isUserModuleEnabled("compras"),
+                            onOpenReports = onNavigateToReports,
+                            onOpenHospitality = onNavigateToHospitality,
+                            onOpenPurchasing = onNavigateToPurchasing
+                        )
+                    }
+                }
+
+                // Operational live stats row (money hidden unless `relatorios` module is enabled)
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        QuickStatCard(
+                            label = t("Pedidos Hoje", "Orders Today"),
+                            value = uiState.pedidosHoje.toString(),
+                            icon = Icons.Default.ShoppingCart,
+                            color = Color(0xFFFF6B35),
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickStatCard(
+                            label = t("Mesas Ocupadas", "Occupied Tables"),
+                            value = uiState.mesasOcupadas,
+                            icon = Icons.Default.TableBar,
+                            color = Color(0xFF4CAF50),
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (showFinancial && uiState.financialDashboard == null) {
+                            QuickStatCard(
+                                label = t("Faturamento", "Revenue"),
+                                value = formatMoney(uiState.faturamentoHoje),
+                                icon = Icons.Default.AttachMoney,
+                                color = Color(0xFF2196F3),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (appLocale.isModuleEnabled("avaliacoes")) {
+                            val fb = uiState.feedbackSummary
+                            val ratingLabel = if (fb != null && fb.totalAvaliacoes > 0) {
+                                "%.1f (%d)".format(fb.mediaNotas, fb.totalAvaliacoes)
+                            } else {
+                                "--"
+                            }
+                            QuickStatCard(
+                                label = t("Avaliações", "Reviews"),
+                                value = ratingLabel,
+                                icon = Icons.Default.Star,
+                                color = Color(0xFFFFD700),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onNavigateToFeedback() }
                             )
                         }
                     }
                 }
 
-                // Quick stats row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    QuickStatCard(
-                        label = t("Pedidos Hoje", "Orders Today"),
-                        value = uiState.pedidosHoje.toString(),
-                        icon = Icons.Default.ShoppingCart,
-                        color = Color(0xFFFF6B35),
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickStatCard(
-                        label = t("Mesas Ocupadas", "Occupied Tables"),
-                        value = uiState.mesasOcupadas,
-                        icon = Icons.Default.TableBar,
-                        color = Color(0xFF4CAF50),
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickStatCard(
-                        label = t("Faturamento", "Revenue"),
-                        value = formatMoney(uiState.faturamentoHoje),
-                        icon = Icons.Default.AttachMoney,
-                        color = Color(0xFF2196F3),
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (appLocale.isModuleEnabled("avaliacoes")) {
-                        val fb = uiState.feedbackSummary
-                        val ratingLabel = if (fb != null && fb.totalAvaliacoes > 0) {
-                            "%.1f (%d)".format(fb.mediaNotas, fb.totalAvaliacoes)
-                        } else {
-                            "--"
-                        }
-                        QuickStatCard(
-                            label = t("Avaliações", "Reviews"),
-                            value = ratingLabel,
-                            icon = Icons.Default.Star,
-                            color = Color(0xFFFFD700),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onNavigateToFeedback() }
-                        )
-                    }
-                }
-                
-                // Menu grid
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 160.dp),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    items(menuItems) { item ->
-                        ManagerMenuCard(
-                            item = item,
-                            onClick = {
-                                when (item.route) {
-                                    "kitchen" -> onNavigateToKitchen()
-                                    "waiter" -> onNavigateToWaiter()
-                                    "cashier" -> onNavigateToCashier()
-                                    "transactions" -> onNavigateToTransactions()
-                                    "reservations" -> onNavigateToReservations()
-                                    "delivery" -> onNavigateToDelivery()
-                                    "tables" -> onNavigateToTables()
-                                    "products" -> onNavigateToProducts()
-                                    "orders" -> onNavigateToOrders()
-                                    "feedback" -> onNavigateToFeedback()
-                                    "tips" -> onNavigateToTips()
-                                    "loyalty" -> onNavigateToLoyalty()
-                                    "kiosk" -> onNavigateToKiosk()
-                                    "printer" -> onNavigateToPrinter()
-                                    "reports" -> onNavigateToReports()
-                                    "stock" -> onNavigateToStock()
-                                    "purchasing" -> onNavigateToPurchasing()
-                                    "hospitality" -> onNavigateToHospitality()
-                                    "settings" -> onNavigateToSettings()
-                                }
+                items(menuItems) { item ->
+                    ManagerMenuCard(
+                        item = item,
+                        onClick = {
+                            when (item.route) {
+                                "kitchen" -> onNavigateToKitchen()
+                                "waiter" -> onNavigateToWaiter()
+                                "cashier" -> onNavigateToCashier()
+                                "transactions" -> onNavigateToTransactions()
+                                "reservations" -> onNavigateToReservations()
+                                "delivery" -> onNavigateToDelivery()
+                                "tables" -> onNavigateToTables()
+                                "products" -> onNavigateToProducts()
+                                "orders" -> onNavigateToOrders()
+                                "feedback" -> onNavigateToFeedback()
+                                "tips" -> onNavigateToTips()
+                                "loyalty" -> onNavigateToLoyalty()
+                                "kiosk" -> onNavigateToKiosk()
+                                "printer" -> onNavigateToPrinter()
+                                "reports" -> onNavigateToReports()
+                                "stock" -> onNavigateToStock()
+                                "purchasing" -> onNavigateToPurchasing()
+                                "hospitality" -> onNavigateToHospitality()
+                                "settings" -> onNavigateToSettings()
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
         }

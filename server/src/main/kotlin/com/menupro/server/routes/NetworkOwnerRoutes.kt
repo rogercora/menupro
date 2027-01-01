@@ -46,7 +46,7 @@ import java.util.UUID
 private val netJson = Json { ignoreUnknownKeys = true }
 private val VALID_NET_COUNTRIES = setOf("BR", "UK")
 private val VALID_NET_MODES = setOf("mesa_pos_pago", "totem_pre_pago")
-private val VALID_NET_PERIODS = setOf("hoje", "7d", "30d")
+private val VALID_NET_PERIODS = setOf("hoje", "7d", "30d", "mes_atual", "mes_anterior")
 
 @Serializable
 data class NetworkCurrencyTotalDTO(
@@ -91,6 +91,8 @@ data class NetworkOverviewDTO(
     val moeda: String = "BRL",
     val simboloMoeda: String = "R$",
     val periodo: String = "hoje",
+    val dataInicioLabel: String = "",
+    val dataFimLabel: String = "",
     val totalLojas: Int = 0,
     val lojasAtivas: Int = 0,
     val lojasSuspensas: Int = 0,
@@ -227,8 +229,10 @@ fun Route.networkOwnerRoutes() {
                         ApiResponse<NetworkOverviewDTO>(success = false, error = "Usuário inválido")
                     )
 
-                val periodo = call.request.queryParameters["periodo"]?.trim()?.lowercase()
+                val periodoRaw = call.request.queryParameters["periodo"]?.trim()?.lowercase()
                     ?.takeIf { it in VALID_NET_PERIODS } ?: "hoje"
+                val dataInicioRaw = call.request.queryParameters["dataInicio"]?.trim()?.takeIf { it.isNotBlank() }
+                val dataFimRaw = call.request.queryParameters["dataFim"]?.trim()?.takeIf { it.isNotBlank() }
 
                 try {
                     val outcome = dbQuery {
@@ -261,6 +265,17 @@ fun Route.networkOwnerRoutes() {
                         val orgIdioma = if (orgIsUk) "en-GB" else "pt-BR"
                         val orgMoeda = if (orgIsUk) "GBP" else "BRL"
                         val orgSimbolo = if (orgIsUk) "£" else "R$"
+                        val orgZoneId = if (orgIsUk) ZoneId.of("Europe/London") else ZoneId.of("America/Sao_Paulo")
+                        val orgWindow = resolveReportDateWindow(
+                            periodoRaw = periodoRaw,
+                            dataInicioRaw = dataInicioRaw,
+                            dataFimRaw = dataFimRaw,
+                            storeZone = orgZoneId
+                        )
+                        val lblFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(orgZoneId)
+                        val dataInicioLabel = orgWindow.startInstant?.let { lblFmt.format(it) } ?: ""
+                        val dataFimLabel = orgWindow.endInstant?.let { lblFmt.format(it.minusSeconds(1)) }
+                            ?: lblFmt.format(Instant.now())
 
                         val lojaRows = Lojas.selectAll()
                             .where { Lojas.organizacaoId eq orgUuid }
@@ -277,7 +292,9 @@ fun Route.networkOwnerRoutes() {
                                     idioma = orgIdioma,
                                     moeda = orgMoeda,
                                     simboloMoeda = orgSimbolo,
-                                    periodo = periodo
+                                    periodo = orgWindow.periodo,
+                                    dataInicioLabel = dataInicioLabel,
+                                    dataFimLabel = dataFimLabel
                                 )
                             )
                         }
@@ -291,12 +308,17 @@ fun Route.networkOwnerRoutes() {
                             parseBranchMeta(cfgByLoja[lid]?.get(ConfiguracoesSistema.integracoesJson))
                         }
 
-                        val startByLoja = lojaIds.associateWith { lid ->
+                        val windowByLoja = lojaIds.associateWith { lid ->
                             val tzStr = metaByLoja[lid]?.fusoHorario ?: "America/Sao_Paulo"
                             val zoneId = runCatching { ZoneId.of(tzStr) }.getOrElse { ZoneId.of("UTC") }
-                            periodStartInstant(zoneId, periodo)
+                            resolveReportDateWindow(
+                                periodoRaw = periodoRaw,
+                                dataInicioRaw = dataInicioRaw,
+                                dataFimRaw = dataFimRaw,
+                                storeZone = zoneId
+                            )
                         }
-                        val minStartInstant = startByLoja.values.minOrNull() ?: Instant.now()
+                        val minStartInstant = windowByLoja.values.mapNotNull { it.startInstant }.minOrNull() ?: Instant.EPOCH
 
                         val pedidosByLoja = Pedidos.selectAll()
                             .where {
@@ -314,9 +336,13 @@ fun Route.networkOwnerRoutes() {
                         val branchDtos = lojaRows.map { row ->
                             val lid = row[Lojas.id].value
                             val meta = metaByLoja[lid] ?: parseBranchMeta(null)
-                            val branchStart = startByLoja[lid] ?: minStartInstant
-                            val branchOrders = pedidosByLoja[lid].orEmpty()
-                                .filter { !it[Pedidos.horaPedido].isBefore(branchStart) }
+                            val branchWin = windowByLoja[lid]
+                            val branchStart = branchWin?.startInstant ?: minStartInstant
+                            val branchEnd = branchWin?.endInstant
+                            val branchOrders = pedidosByLoja[lid].orEmpty().filter { order ->
+                                val ts = order[Pedidos.horaPedido]
+                                !ts.isBefore(branchStart) && (branchEnd == null || ts.isBefore(branchEnd))
+                            }
 
                             val validOrders = branchOrders.filter { it[Pedidos.status] != "cancelado" }
                             val paidOrders = validOrders.filter { it[Pedidos.statusPagamento] == "pago" }
@@ -363,7 +389,9 @@ fun Route.networkOwnerRoutes() {
                                 idioma = orgIdioma,
                                 moeda = orgMoeda,
                                 simboloMoeda = orgSimbolo,
-                                periodo = periodo,
+                                periodo = orgWindow.periodo,
+                                dataInicioLabel = dataInicioLabel,
+                                dataFimLabel = dataFimLabel,
                                 totalLojas = branchDtos.size,
                                 lojasAtivas = branchDtos.count { it.ativa },
                                 lojasSuspensas = branchDtos.count { !it.ativa },
@@ -379,6 +407,11 @@ fun Route.networkOwnerRoutes() {
                     }
 
                     call.respond(outcome.first, outcome.second)
+                } catch (e: IllegalArgumentException) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<NetworkOverviewDTO>(success = false, error = e.message ?: "Período inválido")
+                    )
                 } catch (e: Exception) {
                     call.application.log.error("Error loading network overview", e)
                     call.respond(
@@ -513,6 +546,11 @@ fun Route.networkOwnerRoutes() {
                     }
 
                     call.respond(outcome.first, outcome.second)
+                } catch (e: IllegalArgumentException) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<NetworkOverviewDTO>(success = false, error = e.message ?: "Período inválido")
+                    )
                 } catch (e: Exception) {
                     call.application.log.error("Error switching network branch", e)
                     call.respond(
@@ -606,6 +644,11 @@ fun Route.networkOwnerRoutes() {
                     }
 
                     call.respond(outcome.first, outcome.second)
+                } catch (e: IllegalArgumentException) {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiResponse<NetworkOverviewDTO>(success = false, error = e.message ?: "Período inválido")
+                    )
                 } catch (e: Exception) {
                     call.application.log.error("Error returning to network dashboard", e)
                     call.respond(

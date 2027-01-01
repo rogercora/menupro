@@ -3,5 +3,8 @@
     <cache-path
         name="captured_photos"
         path="camera_photos/" />
+    <cache-path
+        name="report_exports"
+        path="reports/" />
 </paths>
 

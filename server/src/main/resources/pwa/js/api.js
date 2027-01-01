@@ -343,8 +343,11 @@ export async function postHospitalityMessage(eventId, mensagem, canal = 'interna
 }
 
 // Network Owner
-export async function getNetworkOverview(periodo = 'hoje') {
-  const res = await apiRequest(`/api/rede/overview?periodo=${encodeURIComponent(periodo)}`);
+export async function getNetworkOverview(periodo = 'hoje', dataInicio = '', dataFim = '') {
+  const qs = new URLSearchParams({ periodo });
+  if (periodo === 'custom' && dataInicio) qs.set('dataInicio', dataInicio);
+  if (periodo === 'custom' && dataFim) qs.set('dataFim', dataFim);
+  const res = await apiRequest(`/api/rede/overview?${qs.toString()}`);
   return res?.data || null;
 }
 
@@ -380,9 +383,26 @@ export async function returnToNetwork() {
 }
 
 // Store Reports
-export async function getFullReport(periodo = 'hoje') {
-  const res = await apiRequest(`/api/relatorios/completo?periodo=${encodeURIComponent(periodo)}`);
+export async function getFullReport(periodo = 'hoje', dataInicio = '', dataFim = '') {
+  const qs = new URLSearchParams({ periodo });
+  if (periodo === 'custom' && dataInicio) qs.set('dataInicio', dataInicio);
+  if (periodo === 'custom' && dataFim) qs.set('dataFim', dataFim);
+  const res = await apiRequest(`/api/relatorios/completo?${qs.toString()}`);
   return res?.data || null;
+}
+
+export async function downloadReportCsvFile(periodo = 'hoje', dataInicio = '', dataFim = '', lang = 'pt') {
+  const qs = new URLSearchParams({ periodo, lang });
+  if (periodo === 'custom' && dataInicio) qs.set('dataInicio', dataInicio);
+  if (periodo === 'custom' && dataFim) qs.set('dataFim', dataFim);
+  const token = loadSession()?.token;
+  const res = await fetch(`/api/relatorios/export-csv?${qs.toString()}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new ApiError(`HTTP ${res.status}`, res.status);
+  }
+  return res.text();
 }
 
 // Stock, AI Vision, Goods Receiving, Expiry & Purchase Orders

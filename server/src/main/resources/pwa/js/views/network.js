@@ -5,12 +5,25 @@ const PERIODS = [
   { key: 'hoje', labelKey: 'repPeriodToday' },
   { key: '7d', labelKey: 'repPeriod7d' },
   { key: '30d', labelKey: 'repPeriod30d' },
+  { key: 'mes_atual', labelKey: 'repPeriodCurMonth' },
+  { key: 'mes_anterior', labelKey: 'repPeriodPrevMonth' },
 ];
+
+function netIsoDate(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 export function createNetworkView({ toast, onBranchSelected, onOverviewLoaded }) {
   let root = null;
   let data = null;
   let periodo = 'hoje';
+  let showCustomBar = false;
+  let customStart = netIsoDate(-6);
+  let customEnd = netIsoDate(0);
+  let dateError = '';
   let searchQuery = '';
   let loading = false;
   let errorMsg = '';
@@ -23,7 +36,7 @@ export function createNetworkView({ toast, onBranchSelected, onOverviewLoaded })
       render();
     }
     try {
-      data = await getNetworkOverview(periodo);
+      data = await getNetworkOverview(periodo, customStart, customEnd);
       onOverviewLoaded?.(data);
       errorMsg = '';
     } catch (err) {
@@ -144,15 +157,43 @@ export function createNetworkView({ toast, onBranchSelected, onOverviewLoaded })
     if (!root) return;
 
     const periodChips = `
-      <div class="chips mb-3">
+      <div class="chips mb-2">
         ${PERIODS.map(
           (p) => `
-            <button type="button" class="chip ${periodo === p.key ? 'active' : ''}" data-period="${p.key}">
+            <button type="button" class="chip ${periodo === p.key && !showCustomBar ? 'active' : ''}" data-period="${p.key}">
               ${escapeHtml(t(p.labelKey))}
             </button>
           `
         ).join('')}
+        <button type="button" class="chip ${periodo === 'custom' || showCustomBar ? 'active' : ''}" data-toggle-custom="1">
+          📅 ${escapeHtml(t('repPeriodCustom'))}
+        </button>
       </div>
+      ${
+        showCustomBar
+          ? `
+            <div class="date-range-panel">
+              <div class="form-field">
+                <label class="text-xs muted">${escapeHtml(t('repDateFrom'))}</label>
+                <input id="net-date-start" type="date" class="input" value="${escapeHtml(customStart)}" />
+              </div>
+              <div class="form-field">
+                <label class="text-xs muted">${escapeHtml(t('repDateTo'))}</label>
+                <input id="net-date-end" type="date" class="input" value="${escapeHtml(customEnd)}" />
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="net-apply-dates">
+                ${escapeHtml(t('repApplyDates'))}
+              </button>
+              ${dateError ? `<div class="text-xs" style="color:#FCA5A5;width:100%">${escapeHtml(dateError)}</div>` : ''}
+            </div>
+          `
+          : ''
+      }
+      ${
+        data?.dataInicioLabel && data?.dataFimLabel
+          ? `<div class="text-xs muted mb-2">${escapeHtml(data.dataInicioLabel)} — ${escapeHtml(data.dataFimLabel)}</div>`
+          : ''
+      }
     `;
 
     if (loading && !data) {
@@ -231,11 +272,45 @@ export function createNetworkView({ toast, onBranchSelected, onOverviewLoaded })
     root.querySelectorAll('[data-period]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-period');
+        showCustomBar = false;
+        dateError = '';
         if (next && next !== periodo) {
           periodo = next;
           load();
+        } else {
+          render();
         }
       });
+    });
+
+    root.querySelector('[data-toggle-custom]')?.addEventListener('click', () => {
+      showCustomBar = !showCustomBar;
+      dateError = '';
+      render();
+    });
+
+    root.querySelector('#net-date-start')?.addEventListener('change', (e) => {
+      customStart = e.target.value;
+      dateError = '';
+    });
+    root.querySelector('#net-date-end')?.addEventListener('change', (e) => {
+      customEnd = e.target.value;
+      dateError = '';
+    });
+
+    root.querySelector('#net-apply-dates')?.addEventListener('click', () => {
+      const sVal = root.querySelector('#net-date-start')?.value || customStart;
+      const eVal = root.querySelector('#net-date-end')?.value || customEnd;
+      if (!sVal || !eVal || sVal > eVal) {
+        dateError = t('repInvalidDateRange');
+        render();
+        return;
+      }
+      customStart = sVal;
+      customEnd = eVal;
+      periodo = 'custom';
+      dateError = '';
+      load();
     });
 
     root.querySelector('[data-retry]')?.addEventListener('click', () => load());

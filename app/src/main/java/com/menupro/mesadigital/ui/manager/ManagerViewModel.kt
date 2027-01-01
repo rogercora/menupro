@@ -2,6 +2,7 @@ package com.menupro.mesadigital.ui.manager
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.menupro.mesadigital.network.AdminFinancialDashboardApi
 import com.menupro.mesadigital.network.ApiClient
 import com.menupro.mesadigital.network.ExpedienteAtualApi
 import com.menupro.mesadigital.network.FeedbackSummaryApi
@@ -28,6 +29,7 @@ data class ManagerUiState(
     val evasoesPendentesCount: Int = 0,
     val evasoesPendentesValor: Double = 0.0,
     val expedienteAtual: ExpedienteAtualApi? = null,
+    val financialDashboard: AdminFinancialDashboardApi? = null,
     val feedbackSummary: FeedbackSummaryApi? = null,
     val tipsOverview: GorjetasOverviewApi? = null,
     val stockDashboard: StockDashboardApi? = null,
@@ -80,6 +82,9 @@ class ManagerViewModel @Inject constructor(
                 val stockResp = if (AppLocaleManager.current.isUserModuleEnabled("estoque")) {
                     apiClient.getStockDashboard()
                 } else null
+                val finResp = if (AppLocaleManager.current.isUserModuleEnabled("relatorios")) {
+                    apiClient.getFinancialDashboard()
+                } else null
 
                 val exp = expResp.data
                 val feedbackData = fbResp.data
@@ -96,6 +101,7 @@ class ManagerViewModel @Inject constructor(
                     evasoesPendentesCount = exp?.evasoesPendentesCount ?: 0,
                     evasoesPendentesValor = exp?.evasoesPendentesValor ?: 0.0,
                     expedienteAtual = exp,
+                    financialDashboard = finResp?.data ?: _uiState.value.financialDashboard,
                     feedbackSummary = feedbackData,
                     tipsOverview = tipsData,
                     stockDashboard = stockResp?.data ?: _uiState.value.stockDashboard

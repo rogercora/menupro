@@ -18,6 +18,8 @@ data class NetworkOwnerUiState(
     val isLoading: Boolean = false,
     val switchingLojaId: String? = null,
     val selectedPeriod: String = "hoje",
+    val customStartDate: String? = null,
+    val customEndDate: String? = null,
     val searchQuery: String = "",
     val overview: NetworkOverviewApi? = null,
     val error: String? = null
@@ -48,14 +50,24 @@ class NetworkOwnerViewModel @Inject constructor(
         loadOverview("hoje")
     }
 
-    fun loadOverview(period: String = _uiState.value.selectedPeriod) {
+    fun loadOverview(
+        period: String = _uiState.value.selectedPeriod,
+        dataInicio: String? = _uiState.value.customStartDate,
+        dataFim: String? = _uiState.value.customEndDate
+    ) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 isLoading = true,
                 selectedPeriod = period,
+                customStartDate = if (period == "custom") dataInicio else null,
+                customEndDate = if (period == "custom") dataFim else null,
                 error = null
             )
-            val resp = apiClient.getNetworkOverview(period)
+            val resp = apiClient.getNetworkOverview(
+                periodo = period,
+                dataInicio = if (period == "custom") dataInicio else null,
+                dataFim = if (period == "custom") dataFim else null
+            )
             if (resp.success && resp.data != null) {
                 AppLocaleManager.applyCountryLock(resp.data.pais)
                 _uiState.value = _uiState.value.copy(
@@ -76,7 +88,11 @@ class NetworkOwnerViewModel @Inject constructor(
 
     fun selectPeriod(period: String) {
         if (period == _uiState.value.selectedPeriod && _uiState.value.overview != null) return
-        loadOverview(period)
+        loadOverview(period, null, null)
+    }
+
+    fun selectCustomRange(startIso: String, endIso: String) {
+        loadOverview("custom", startIso, endIso)
     }
 
     fun updateSearch(query: String) {
